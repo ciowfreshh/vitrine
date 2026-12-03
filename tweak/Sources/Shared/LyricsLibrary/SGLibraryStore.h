@@ -9,6 +9,9 @@
 - (BOOL)remove:(NSString *)trackID error:(NSError **)error;
 - (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)url error:(NSError **)error;
+// Scan records use separate atomic files and do not touch the track index.
+- (NSDictionary *)scanRecord:(NSString *)name account:(NSString *)account error:(NSError **)error;
+- (BOOL)saveScanRecord:(NSDictionary *)value name:(NSString *)name account:(NSString *)account error:(NSError **)error;
 @end
 
 SGLibraryStore *SGLibraryLocalStore(void);

@@ -39,25 +39,43 @@ static NSString *trackID(NSUInteger index) { return [NSString stringWithFormat:@
 @interface SGMockScanner : SGLibraryScanner
 @property SGLibraryStore *fixtureStore;
 @property NSMutableArray<NSString *> *requests;
+@property NSMutableArray<NSNumber *> *pages;
 @property NSTimeInterval time, lastRateLimit, minimumDelay;
+@property NSUInteger suspendAfterTrack;
+@property BOOL suspendBeforeSecondPage, suspended;
 @end
 
 @implementation SGMockScanner
 - (SGLibraryStore *)store { return self.fixtureStore; }
 - (NSTimeInterval)uptime { return self.time; }
 - (void)after:(NSTimeInterval)delay perform:(dispatch_block_t)action {
+    if (delay == 0.75 && self.suspendAfterTrack && self.requests.count == self.suspendAfterTrack) {
+        self.suspended = YES;
+        return;
+    }
     self.time += delay;
     dispatch_async(dispatch_get_main_queue(), action);
 }
 - (void)loadRequest:(NSURLRequest *)request reply:(void (^)(id, NSHTTPURLResponse *))reply {
     NSURL *url = request.URL;
+    if ([url.path isEqual:@"/v1/me"]) {
+        reply(@{@"id": @"fixture-account"}, [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:nil headerFields:nil]);
+        return;
+    }
     if ([url.path isEqual:@"/v1/me/tracks"]) {
+        BOOL secondPage = [url.query containsString:@"offset=50"];
+        [self.pages addObject:secondPage ? @50 : @0];
+        if (secondPage && self.suspendBeforeSecondPage) {
+            self.suspended = YES;
+            return;
+        }
         NSMutableArray *items = [NSMutableArray array];
-        for (NSUInteger i = 1; i <= 84; i++) {
+        for (NSUInteger i = secondPage ? 51 : 1; i <= (secondPage ? 84 : 50); i++) {
             NSString *uri = [@"spotify:track:" stringByAppendingString:trackID(i)];
             [items addObject:@{@"track": @{@"uri": uri, @"name": @"Test", @"artists": @[@"Test"]}}];
         }
-        reply(@{@"items": items}, [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:nil headerFields:nil]);
+        id next = secondPage ? (id)NSNull.null : @"https://api.spotify.com/v1/me/tracks?limit=50&offset=50";
+        reply(@{@"items": items, @"next": next}, [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:nil headerFields:nil]);
         return;
     }
     NSString *identifier = url.lastPathComponent;
@@ -75,15 +93,26 @@ static NSString *trackID(NSUInteger index) { return [NSString stringWithFormat:@
 }
 @end
 
-static void testScanner(NSURL *root) {
+static SGMockScanner *mockScanner(NSURL *directory) {
     SGMockScanner *scanner = [SGMockScanner new];
-    scanner.fixtureStore = [[SGLibraryStore alloc] initWithDirectory:[root URLByAppendingPathComponent:@"scan"]];
+    scanner.fixtureStore = [[SGLibraryStore alloc] initWithDirectory:directory];
     scanner.requests = [NSMutableArray array];
+    scanner.pages = [NSMutableArray array];
     scanner.minimumDelay = DBL_MAX;
-    [scanner startWithSource:nil];
+    return scanner;
+}
+
+static void waitForScanner(SGMockScanner *scanner) {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15];
-    while (scanner.running && [deadline timeIntervalSinceNow] > 0)
+    while (scanner.running && !scanner.suspended && [deadline timeIntervalSinceNow] > 0)
         [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+}
+
+static void testScanner(NSURL *root) {
+    NSURL *directory = [root URLByAppendingPathComponent:@"scan"];
+    SGMockScanner *scanner = mockScanner(directory);
+    [scanner startWithSource:nil];
+    waitForScanner(scanner);
     check(!scanner.running && scanner.requests.count == 88, @"real scanner loop automatically retries and finishes");
     check(scanner.minimumDelay >= 12, @"scanner honors Retry-After across Spotify requests");
     check([scanner.requests.lastObject isEqual:trackID(82)] &&
@@ -91,6 +120,27 @@ static void testScanner(NSURL *root) {
     check([[scanner.fixtureStore track:trackID(82) error:nil][@"status"] isEqual:@"original"] &&
           [scanner.progress containsString:@"84 có lời gốc"], @"all recovered lyrics are persisted and counted once");
     puts("PASS: scanner continues past 82, honors Retry-After, recovers 503 and retries deferred track");
+
+    directory = [root URLByAppendingPathComponent:@"interrupted"];
+    SGMockScanner *discovery = mockScanner(directory);
+    discovery.suspendBeforeSecondPage = YES;
+    [discovery startWithSource:nil];
+    waitForScanner(discovery);
+    check(discovery.suspended && [discovery.pages isEqual:@[@0, @50]], @"first page was committed before interruption");
+
+    SGMockScanner *lyrics = mockScanner(directory);
+    lyrics.suspendAfterTrack = 14;
+    [lyrics resumeIfNeeded];
+    waitForScanner(lyrics);
+    check(lyrics.suspended && [lyrics.pages isEqual:@[@50]] && lyrics.requests.count == 14,
+          @"relaunch resumes discovery at the pending page");
+
+    SGMockScanner *reopened = mockScanner(directory);
+    [reopened resumeIfNeeded];
+    waitForScanner(reopened);
+    check(!reopened.running && !reopened.pages.count && [reopened.requests.firstObject isEqual:trackID(15)] &&
+          [reopened.progress containsString:@"84 có lời gốc"], @"relaunch resumes the exact lyrics cursor and keeps counts");
+    puts("PASS: new scanner instances resume both pagination and the next unprocessed song");
 }
 
 static NSDictionary *fixture(NSUInteger index) {
@@ -146,14 +196,17 @@ int main(void) {
         store = [[SGLibraryStore alloc] initWithDirectory:storeURL];
         check(store.summaries.count == 2100, @"relaunch 2,100 tracks");
         NSURL *backup = temporary(root, @"liked.zip");
-        check([store exportIDs:ids toURL:backup error:nil], @"export all with missing records");
+        check([store exportIDs:ids toURL:backup error:nil], @"export named songs with lyrics");
+        NSUInteger exported = 2100 - 2100 / 13;
         SGLibraryZIP *zip = [[SGLibraryZIP alloc] initWithData:[NSData dataWithContentsOfURL:backup] error:nil];
-        check(zip.names.count == 2101, @"one manifest and 2,100 track files");
+        check(zip.names.count == exported + 1, @"one manifest and only songs with lyrics");
         NSArray *manifest = SGLibraryDocument(SGLibraryReadJSON([zip dataForName:@"manifest.json" error:nil], nil), nil);
-        check(manifest.count == 2100 && [manifest[12][@"status"] isEqual:@"missing"], @"manifest preserves missing status");
+        check(manifest.count == exported && ![[manifest valueForKey:@"trackId"] containsObject:trackID(13)], @"missing tracks are excluded");
         NSDictionary *original = SGLibraryReadJSON([zip dataForName:[NSString stringWithFormat:@"tracks/%@.json", ids[0]] error:nil], nil);
         check(!original[@"token"] && [original[@"lines"] count] == 2, @"export original and exclude unknown fields");
         NSURL *single = temporary(root, @"edited.json");
+        check([store exportIDs:@[ids[0]] toURL:single error:nil] &&
+              [SGLibraryReadJSON([NSData dataWithContentsOfURL:single], nil) isEqual:original], @"one track exports as a standalone JSON");
         writeJSON(translatedTrack(original), single);
         check([[store importURL:single error:nil][@"translated"] intValue] == 1, @"import translations");
         NSDictionary *saved = [store track:ids[0] error:nil];
@@ -182,11 +235,11 @@ int main(void) {
         badZIP.length -= 1;
         check(![[SGLibraryZIP alloc] initWithData:badZIP error:nil], @"truncated ZIP rejected");
         SGLibraryStore *restored = [[SGLibraryStore alloc] initWithDirectory:temporary(root, @"restore")];
-        check([[restored importURL:backup error:nil][@"imported"] integerValue] == 2100, @"ZIP round trip");
+        check([[restored importURL:backup error:nil][@"imported"] unsignedIntegerValue] == exported, @"ZIP round trip");
         check([restored remove:trackID(5) error:nil], @"delete local record");
         restored = [[SGLibraryStore alloc] initWithDirectory:temporary(root, @"restore")];
-        check(restored.summaries.count == 2099 && ![restored track:trackID(5) error:nil], @"local delete persisted");
-        check([[restored importURL:backup error:nil][@"errors"] integerValue] == 0 && restored.summaries.count == 2100,
+        check(restored.summaries.count == exported - 1 && ![restored track:trackID(5) error:nil], @"local delete persisted");
+        check([[restored importURL:backup error:nil][@"errors"] integerValue] == 0 && restored.summaries.count == exported,
               @"retry is idempotent after interruption and restores deleted copy");
         NSString *next;
         NSDictionary *page = @{@"pages": @[@{@"tracks": @[@{@"uri": original[@"uri"], @"metadata": @{@"name": @"Tên bài"}},
@@ -223,6 +276,9 @@ int main(void) {
         check(overlay.count == 2 && overlay[0].words == scanLines[0].words &&
               [overlay[0].translation isEqual:@"Dòng thứ nhất"] && [overlay[1].translation isEqual:@"Dòng điệp khúc"],
               @"inline player displays the imported translations on separate original lines");
+        NSArray *differentOriginal = @[scanLines[0]];
+        check(SGLibraryOverlayTranslations(differentOriginal, importedLines) == differentOriginal,
+              @"a different source keeps its original lyrics in the player");
         check(!SGLibrarySpotifyOriginal(fixture(13), @{@"lyrics": @{@"lines": @[]}}), @"empty network lyrics stay missing");
         [NSFileManager.defaultManager removeItemAtURL:root error:nil];
         puts("PASS: Spotify original lyrics fixture and inline translations; 2100 tracks, JSON/ZIP round trip, playback line timing, missing, duplicates, invalid data, deletion and resume");

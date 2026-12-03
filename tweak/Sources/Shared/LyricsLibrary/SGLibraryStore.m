@@ -79,13 +79,24 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
 }
 
 - (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url error:(NSError **)error {
+    BOOL single = [url.pathExtension.lowercaseString isEqualToString:@"json"];
     SGLibraryZIPWriter *zip = [SGLibraryZIPWriter new];
     NSMutableArray *manifest = [NSMutableArray arrayWithCapacity:ids.count];
+    NSDictionary *individual;
     for (NSString *trackID in [NSOrderedSet orderedSetWithArray:ids]) @autoreleasepool {
         NSDictionary *track = [self track:trackID error:error];
         if (!track) {
             if (error && !*error) SGLibraryError(error, @"Thiếu bài hát trong bộ nhớ. Hãy làm mới danh sách.");
             return NO;
+        }
+        if (!SGLibraryHasNamedLyrics(track)) continue;
+        if (single) {
+            if (individual) {
+                SGLibraryError(error, @"Chỉ có thể xuất một bài hát vào mỗi tệp JSON.");
+                return NO;
+            }
+            individual = track;
+            continue;
         }
         NSString *name = [NSString stringWithFormat:@"tracks/%@.json", trackID];
         if (![zip addData:SGLibraryJSON(track, error) name:name error:error]) return NO;
@@ -93,9 +104,45 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         summary[@"file"] = name;
         [manifest addObject:summary];
     }
+    if (single && individual) return [SGLibraryJSON(individual, error) writeToURL:url options:NSDataWritingAtomic error:error];
+    if (!manifest.count) {
+        SGLibraryError(error, @"Không có bài hát có lời và đủ thông tin để xuất.");
+        return NO;
+    }
     NSData *metadata = SGLibraryJSON(@{@"format": SGLibraryFormat, @"version": @1, @"tracks": manifest}, error);
     if (![zip addData:metadata name:@"manifest.json" error:error]) return NO;
     return [[zip finish] writeToURL:url options:NSDataWritingAtomic error:error];
+}
+
+- (NSURL *)scanURL:(NSString *)name account:(NSString *)account {
+    NSData *data = [account dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data.length || data.length > 256) return nil;
+    NSString *component = [[data base64EncodedStringWithOptions:0] stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    NSURL *folder = [_directory URLByAppendingPathComponent:@"Scans" isDirectory:YES];
+    folder = [folder URLByAppendingPathComponent:component isDirectory:YES];
+    return [folder URLByAppendingPathComponent:[name stringByAppendingString:@".json"]];
+}
+
+- (NSDictionary *)scanRecord:(NSString *)name account:(NSString *)account error:(NSError **)error {
+    NSURL *url = [self scanURL:name account:account];
+    if (!url || ![NSFileManager.defaultManager fileExistsAtPath:url.path]) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
+    id value = data ? SGLibraryReadJSON(data, error) : nil;
+    if ([value isKindOfClass:NSDictionary.class]) return value;
+    if (value) SGLibraryError(error, @"Tiến độ quét không đúng định dạng.");
+    return nil;
+}
+
+- (BOOL)saveScanRecord:(NSDictionary *)value name:(NSString *)name account:(NSString *)account error:(NSError **)error {
+    NSURL *url = [self scanURL:name account:account];
+    if (!url) {
+        SGLibraryError(error, @"Không xác định được tài khoản Spotify.");
+        return NO;
+    }
+    NSData *data = SGLibraryJSON(value, error);
+    return data && [NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+                                             withIntermediateDirectories:YES attributes:nil error:error] &&
+        [data writeToURL:url options:NSDataWritingAtomic error:error];
 }
 
 - (NSDictionary *)importURL:(NSURL *)url error:(NSError **)error {

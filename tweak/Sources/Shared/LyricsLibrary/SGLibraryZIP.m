@@ -129,38 +129,59 @@ invalid:
     return self;
 }
 
+static NSData *deflated(NSData *data) {
+    if (!data.length) return nil;
+    z_stream stream = {0};
+    if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) return nil;
+    NSMutableData *output = [NSMutableData dataWithLength:data.length];
+    stream.next_in = (Bytef *)data.bytes;
+    stream.avail_in = (uInt)data.length;
+    stream.next_out = output.mutableBytes;
+    stream.avail_out = (uInt)output.length;
+    BOOL smaller = deflate(&stream, Z_FINISH) == Z_STREAM_END && stream.total_out < data.length;
+    output.length = stream.total_out;
+    deflateEnd(&stream);
+    return smaller ? output : nil;
+}
+
 - (BOOL)addData:(NSData *)data name:(NSString *)name error:(NSError **)error {
     NSData *nameData = [name dataUsingEncoding:NSUTF8StringEncoding];
-    if (!validName(name) || [_names containsObject:name] || _names.count >= countLimit || !data ||
-        data.length > entryLimit || _data.length + _directory.length + data.length + 200 > zipLimit) {
+    if (!validName(name) || [_names containsObject:name] || _names.count >= countLimit || !data || data.length > entryLimit) {
         SGLibraryError(error, @"Không thể thêm tệp vào ZIP vì tên hoặc dung lượng không hợp lệ.");
+        return NO;
+    }
+    NSData *compressed = deflated(data);
+    NSData *payload = compressed ?: data;
+    if (_data.length + _directory.length + payload.length + 200 > zipLimit) {
+        SGLibraryError(error, @"Tệp ZIP vượt giới hạn dung lượng. Hãy xuất thành nhiều lượt.");
         return NO;
     }
     uint32_t offset = (uint32_t)_data.length, size = (uint32_t)data.length;
     uint32_t crc = (uint32_t)crc32(0, data.bytes, (uInt)data.length);
     uint16_t nameLength = (uint16_t)nameData.length;
+    uint16_t method = compressed ? 8 : 0;
 
     appendLong(_data, 0x04034b50);
     appendWord(_data, 20);
     appendWord(_data, 0);
-    appendWord(_data, 0);
+    appendWord(_data, method);
     appendLong(_data, 0x00210000);
     appendLong(_data, crc);
-    appendLong(_data, size);
+    appendLong(_data, (uint32_t)payload.length);
     appendLong(_data, size);
     appendWord(_data, nameLength);
     appendWord(_data, 0);
     [_data appendData:nameData];
-    [_data appendData:data];
+    [_data appendData:payload];
 
     appendLong(_directory, 0x02014b50);
     appendWord(_directory, 20);
     appendWord(_directory, 20);
     appendWord(_directory, 0);
-    appendWord(_directory, 0);
+    appendWord(_directory, method);
     appendLong(_directory, 0x00210000);
     appendLong(_directory, crc);
-    appendLong(_directory, size);
+    appendLong(_directory, (uint32_t)payload.length);
     appendLong(_directory, size);
     appendWord(_directory, nameLength);
     for (NSUInteger i = 0; i < 4; i++) appendWord(_directory, 0);

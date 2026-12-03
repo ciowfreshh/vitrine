@@ -409,7 +409,8 @@ typedef struct {
         _activeLibraryLines = original;
         return;
     }
-    _activeLibraryLines = SGLibraryOverlayTranslations(_libraryPlaybackBase, _libraryLines);
+    NSArray *overlay = SGLibraryOverlayTranslations(_libraryPlaybackBase, _libraryLines);
+    _activeLibraryLines = overlay == _libraryPlaybackBase ? nil : overlay;
 }
 
 - (void)libraryPlaybackChanged:(NSNotification *)notification {
@@ -842,8 +843,9 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 // What a line shows besides its words: what the song has, of what the lyrics menu has switched on.
 - (SGKaraokeStyle *)styleNow {
     BOOL romanised = SGFlag(SGKeyLyricsRomanised, NO);
-    BOOL replace = romanised && SGFlag(SGKeyLyricsRomanisedReplace, NO);
-    SGKaraokeStyle *style = [[SGKaraokeStyle alloc] initWithSize:_fontSize order:SGRLyricsTextOrder()
+    BOOL replace = !_activeLibraryLines && romanised && SGFlag(SGKeyLyricsRomanisedReplace, NO);
+    NSArray *order = _activeLibraryLines ? @[@(SGRLyricsTextLyrics), @(SGRLyricsTextTranslation), @(SGRLyricsTextPronunciation)] : SGRLyricsTextOrder();
+    SGKaraokeStyle *style = [[SGKaraokeStyle alloc] initWithSize:_fontSize order:order
                                                      pronunciation:!replace && _hasSpoken && SGFlag(SGRKeyLyricsPronunciation, NO)
                                                        translation:_hasTranslation && (_activeLibraryLines || SGFlag(SGRKeyLyricsTranslation, NO))
                                                          romanised:romanised && !replace];

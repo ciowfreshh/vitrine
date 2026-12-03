@@ -4,6 +4,7 @@ extern NSString *const SGLibraryFormat;
 extern NSString *const SGLibraryErrorDomain;
 
 BOOL SGLibraryTrackID(id value);
+BOOL SGLibraryHasNamedLyrics(NSDictionary *track);
 NSDictionary *SGLibraryTrack(id value, NSError **error);
 NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSError **error);
 NSDictionary *SGLibraryTrackSummary(NSDictionary *track);

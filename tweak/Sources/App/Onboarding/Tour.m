@@ -159,161 +159,9 @@ static UIView *tipsCard(NSArray<UIView *> *rows) {
 
 @end
 
-#pragma mark - the logo
-
-// Vitrine's icon in live glass: reeds of glass over a warm glow, the shop window of icons/Vitrine.png.
-// The tour opens on it, each reed flying in and landing beside the last, before the page comes in
-// under it. Glass shows and hides by its effect, never by an alpha (Redesigned/Kit/SGRGlass.h).
-@interface SGTourLogo : UIView
-// The state before the landing: the frame alone, no glass, no glow, the reeds out of place.
-- (void)prepare;
-// Plays the landing, then runs `landed` as the last reed starts to settle; under Reduce Motion the reeds
-// and the glow fade in where they are.
-- (void)landThen:(void (^)(void))landed;
-@end
-
-@implementation SGTourLogo {
-    CAGradientLayer *_glow;
-    UIView *_pane;
-    NSArray<UIVisualEffectView *> *_reeds;
-    NSArray<CAGradientLayer *> *_flutes;
-}
-
-static const NSUInteger kReeds = 5;
-
-// Clear glass, the style for what sits over something bright, so the glow keeps its light through it.
-static UIVisualEffect *reedEffect(void) {
-    Class glass = NSClassFromString(@"UIGlassEffect");
-    if ([glass respondsToSelector:@selector(effectWithStyle:)]) return [glass effectWithStyle:1];
-    return SGGlassEffect();
-}
-static const CGFloat kLogoRadius = 22;
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    if (!(self = [super initWithFrame:frame])) return nil;
-    self.isAccessibilityElement = YES;
-    self.accessibilityLabel = @"Vitrine";
-    self.accessibilityTraits = UIAccessibilityTraitImage;
-
-    _pane = [UIView new];
-    _pane.clipsToBounds = YES;
-    _pane.layer.cornerRadius = kLogoRadius;
-    _pane.layer.cornerCurve = kCACornerCurveContinuous;
-    _pane.layer.borderWidth = 1;
-    _pane.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.28].CGColor;
-    [self addSubview:_pane];
-
-    // The icon's palette: a light core going to Apple Music red, then violet, then the dark around it.
-    _glow = [CAGradientLayer layer];
-    _glow.type = kCAGradientLayerRadial;
-    _glow.colors = @[(id)[UIColor colorWithRed:1 green:0.93 blue:0.9 alpha:1].CGColor,
-                     (id)[UIColor colorWithRed:0.98 green:0.18 blue:0.28 alpha:1].CGColor,
-                     (id)[UIColor colorWithRed:0.55 green:0.2 blue:0.85 alpha:1].CGColor,
-                     (id)[UIColor colorWithRed:0.08 green:0.04 blue:0.1 alpha:1].CGColor];
-    _glow.locations = @[@0, @0.35, @0.7, @1];
-    _glow.startPoint = CGPointMake(0.45, 0.5);
-    _glow.endPoint = CGPointMake(1.05, 1.1);
-    [_pane.layer addSublayer:_glow];
-
-    // Each reed is a flute: shade where its curve turns away on the right, a line of light on the left.
-    NSMutableArray<UIVisualEffectView *> *reeds = [NSMutableArray array];
-    NSMutableArray<CAGradientLayer *> *flutes = [NSMutableArray array];
-    for (NSUInteger i = 0; i < kReeds; i++) {
-        UIVisualEffectView *reed = [[UIVisualEffectView alloc] initWithEffect:reedEffect()];
-        reed.userInteractionEnabled = NO;
-        reed.clipsToBounds = YES;
-        CAGradientLayer *flute = [CAGradientLayer layer];
-        flute.startPoint = CGPointMake(0, 0.5);
-        flute.endPoint = CGPointMake(1, 0.5);
-        flute.colors = @[(id)[UIColor colorWithWhite:1 alpha:0].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.45].CGColor,
-                         (id)[UIColor colorWithWhite:1 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0].CGColor,
-                         (id)[UIColor colorWithWhite:0 alpha:0.35].CGColor];
-        flute.locations = @[@0.08, @0.16, @0.3, @0.6, @1];
-        [reed.contentView.layer addSublayer:flute];
-        [flutes addObject:flute];
-        [_pane addSubview:reed];
-        [reeds addObject:reed];
-    }
-    _reeds = reeds;
-    _flutes = flutes;
-    return self;
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    _pane.frame = self.bounds;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _glow.frame = _pane.bounds;
-    CGFloat width = self.bounds.size.width / kReeds, height = self.bounds.size.height;
-    for (NSUInteger i = 0; i < kReeds; i++) {
-        UIVisualEffectView *reed = _reeds[i];
-        // Frames are laid out under the identity transform the landing ends on.
-        CGAffineTransform transform = reed.transform;
-        reed.transform = CGAffineTransformIdentity;
-        reed.frame = CGRectMake(i * width, 0, width, height);
-        reed.transform = transform;
-        _flutes[i].frame = reed.bounds;
-    }
-    [CATransaction commit];
-}
-
-- (void)prepare {
-    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
-    _glow.opacity = 0;
-    for (NSUInteger i = 0; i < kReeds; i++) {
-        _reeds[i].effect = nil;
-        _reeds[i].contentView.alpha = 0;
-        // Alternate reeds come from above and below, the middle one from furthest, so the pane closes
-        // on itself rather than sliding in from one side.
-        CGFloat from = (i % 2 ? -1 : 1) * (28 + 10 * (CGFloat)(2 - labs((long)i - 2)));
-        if (!reduce) _reeds[i].transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, from), 0.94, 0.94);
-    }
-}
-
-- (void)landThen:(void (^)(void))landed {
-    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
-
-    CABasicAnimation *glow = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    glow.fromValue = @0;
-    glow.toValue = @1;
-    glow.duration = 0.5;
-    glow.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.23 :1 :0.32 :1];
-    _glow.opacity = 1;
-    [_glow addAnimation:glow forKey:@"in"];
-
-    if (reduce) {
-        [UIView animateWithDuration:0.3 animations:^{
-            for (UIVisualEffectView *reed in self->_reeds) {
-                reed.effect = reedEffect();
-                reed.contentView.alpha = 1;
-            }
-        }];
-        if (landed) landed();
-        return;
-    }
-    // A landing has a little give: damping 0.8, the reeds 50 ms apart.
-    const NSTimeInterval stagger = 0.05, flight = 0.55;
-    for (NSUInteger i = 0; i < kReeds; i++) {
-        UIVisualEffectView *reed = _reeds[i];
-        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:flight dampingRatio:0.8 animations:^{
-            reed.transform = CGAffineTransformIdentity;
-            reed.effect = reedEffect();
-            reed.contentView.alpha = 1;
-        }];
-        [animator startAnimationAfterDelay:0.1 + i * stagger];
-    }
-    if (landed) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.1 + (kReeds - 1) * stagger + flight * 0.5) * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), landed);
-    }
-}
-
-@end
-
 #pragma mark - the tour
 
-// One page, the two choices worth making now under Vitrine's logo: the redesign or Spotify's own look, and
+// One page, the two choices worth making now under the heading: the redesign or Spotify's own look, and
 // Spotify without its ads. Everything else waits in Mod Settings; a card of pointers names what people miss there.
 @interface SGOnboardingController : UIViewController
 @end
@@ -330,9 +178,9 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     return line;
 }
 
-// The three switches at the top of the Premium, ads & privacy page, which the No ads card sets together.
+// The switches at the top of the Premium, ads & privacy page, which the No ads card sets together.
 static NSArray<NSString *> *adKeys(void) {
-    return @[SGKeyHideAds, SGKeyHideUpsells, SGKeyFakePremium];
+    return @[SGKeyHideAds, SGKeyHideUpsells];
 }
 
 static BOOL adFree(void) {
@@ -341,7 +189,7 @@ static BOOL adFree(void) {
 }
 
 @implementation SGOnboardingController {
-    SGTourLogo *_logo;
+    UILabel *_logo;
     SGLookCard *_redesigned, *_legacy, *_adsCard, *_sponsorBlockCard;
     UISwitch *_ads, *_sponsorBlock;
     UIStackView *_column;
@@ -435,9 +283,12 @@ static BOOL adFree(void) {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
 
-    _logo = [SGTourLogo new];
+    _logo = [UILabel new];
+    _logo.text = @"syna.lol";
+    _logo.font = [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle];
+    _logo.textColor = UIColor.whiteColor;
+    _logo.adjustsFontForContentSizeCategory = YES;
     _logo.translatesAutoresizingMaskIntoConstraints = NO;
-    // The column stretches its children to its width; the logo keeps its square inside a strip.
     UIView *strip = [UIView new];
     [strip addSubview:_logo];
 
@@ -460,22 +311,22 @@ static BOOL adFree(void) {
     _legacy.selected = !redesigned;
     _note = [self noteView];
 
-    // Spotify without its ads: one switch for Hide ads, Hide upsells and Spoof Premium. Off leaves each as it
-    // is; the tour again shows on only while all three are. They are read at launch, so on ends in a restart.
+    // Spotify without its ads: one switch for Hide ads and Hide upsells. Off leaves each as it
+    // is; the tour again shows on only while both are. They are read at launch, so on ends in a restart.
     _ads = [UISwitch new];
     _ads.onTintColor = SGGreen();
     _ads.on = adFree();
     _adsCard = [[SGLookCard alloc] initWithSymbol:@"speaker.slash" title:@"Không quảng cáo"
-                                         subtitle:@"Ẩn quảng cáo, ẩn lời mời nâng cấp và bật mô phỏng Premium." accessory:_ads];
+                                         subtitle:@"Ẩn quảng cáo trong giao diện và lời mời nâng cấp." accessory:_ads];
     [_adsCard addTarget:self action:@selector(toggleAds) forControlEvents:UIControlEventTouchUpInside];
     _adsCard.isAccessibilityElement = YES;
     _adsCard.accessibilityLabel = @"Không quảng cáo";
-    _adsCard.accessibilityHint = @"Ẩn quảng cáo, ẩn lời mời nâng cấp và bật mô phỏng Premium.";
+    _adsCard.accessibilityHint = @"Ẩn quảng cáo trong giao diện và lời mời nâng cấp.";
     _adsCard.accessibilityValue = _ads.on ? @"Bật" : @"Tắt";
     if (@available(iOS 17.0, *)) _adsCard.accessibilityTraits = UIAccessibilityTraitToggleButton;
     else _adsCard.accessibilityTraits = UIAccessibilityTraitButton;
     UILabel *adsText = [UILabel new];
-    adsText.text = @"Các công tắc trong mục Premium, quảng cáo và quyền riêng tư có hiệu lực sau khi mở lại ứng dụng. Mô phỏng Premium chưa được kiểm thử, có thể buộc bạn đăng nhập lại và không có lợi cho tài khoản Premium. Máy chủ vẫn quản lý chế độ ngoại tuyến, chất lượng âm thanh và phiên đăng nhập.";
+    adsText.text = @"Tùy chọn có hiệu lực sau khi mở lại ứng dụng.";
     UIStackView *adsNote = noteLine(SGSymbolView(@"info.circle.fill", 15, UIImageSymbolWeightSemibold, 22), adsText);
     adsNote.arrangedSubviews.firstObject.tintColor = SGGrey();
     adsNote.layoutMargins = UIEdgeInsetsMake(4, 4, 0, 4);
@@ -494,7 +345,7 @@ static BOOL adFree(void) {
     if (@available(iOS 17.0, *)) _sponsorBlockCard.accessibilityTraits = UIAccessibilityTraitToggleButton;
     else _sponsorBlockCard.accessibilityTraits = UIAccessibilityTraitButton;
     UILabel *sponsorBlockText = [UILabel new];
-    sponsorBlockText.text = @"Bỏ qua các đoạn người nghe gửi lên sponsor.ajay.app và hiện nút Hoàn tác sau mỗi lần bỏ qua. Tập mới hoặc ít người nghe có thể chưa được đánh dấu. Xem danh mục và hành vi trong Cài đặt Vitrine > Premium, quảng cáo và quyền riêng tư.";
+    sponsorBlockText.text = @"Bỏ qua các đoạn người nghe gửi lên sponsor.ajay.app và hiện nút Hoàn tác sau mỗi lần bỏ qua. Tập mới hoặc ít người nghe có thể chưa được đánh dấu. Xem danh mục và hành vi trong Tính năng nâng cao > Premium, quảng cáo và quyền riêng tư.";
     UIStackView *sponsorBlockNote = noteLine(SGSymbolView(@"info.circle.fill", 15, UIImageSymbolWeightSemibold, 22), sponsorBlockText);
     sponsorBlockNote.arrangedSubviews.firstObject.tintColor = SGGrey();
     sponsorBlockNote.layoutMargins = UIEdgeInsetsMake(4, 4, 0, 4);
@@ -551,8 +402,7 @@ static BOOL adFree(void) {
         [_logo.leadingAnchor constraintEqualToAnchor:strip.leadingAnchor],
         [_logo.topAnchor constraintEqualToAnchor:strip.topAnchor],
         [_logo.bottomAnchor constraintEqualToAnchor:strip.bottomAnchor],
-        [_logo.widthAnchor constraintEqualToConstant:88],
-        [_logo.heightAnchor constraintEqualToConstant:88],
+        [_logo.trailingAnchor constraintLessThanOrEqualToAnchor:strip.trailingAnchor],
         [_primary.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kMargin],
         [_primary.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kMargin],
         [_primary.bottomAnchor constraintEqualToAnchor:footer.topAnchor constant:-12],
@@ -562,9 +412,7 @@ static BOOL adFree(void) {
     ]];
     [self refresh];
 
-    // The tour opens on the logo alone; the page waits under it until the reeds land.
     _page = @[heading, _redesigned, _legacy, _note, _adsCard, adsNote, _sponsorBlockCard, sponsorBlockNote, tipsHeading, tips, _primary, footer];
-    [_logo prepare];
     BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
     for (UIView *view in _page) {
         view.alpha = 0;
@@ -577,17 +425,13 @@ static BOOL adFree(void) {
     if (_landed) return;
     _landed = YES;
     NSArray<UIView *> *page = _page;
-    [_logo landThen:^{
-        // A strong ease out, critically damped, 40 ms between the parts. Under Reduce Motion the page
-        // only fades, as nothing was moved out of place.
-        for (NSUInteger i = 0; i < page.count; i++) {
-            UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.45 dampingRatio:1 animations:^{
-                page[i].alpha = 1;
-                page[i].transform = CGAffineTransformIdentity;
-            }];
-            [animator startAnimationAfterDelay:i * 0.04];
-        }
-    }];
+    for (NSUInteger i = 0; i < page.count; i++) {
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.45 dampingRatio:1 animations:^{
+            page[i].alpha = 1;
+            page[i].transform = CGAffineTransformIdentity;
+        }];
+        [animator startAnimationAfterDelay:i * 0.04];
+    }
 }
 
 - (void)picked:(SGLookCard *)card {

@@ -1,0 +1,46 @@
+name: Spotify SYNA Beta 18 validation
+
+on:
+  push:
+    branches: [syna-spotify-beta18]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lyrics-library:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: scripts/check-layers.sh tweak/Sources
+      - run: harness/lyrics-library/check.sh
+
+  tweak:
+    runs-on: macos-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+      - run: brew install make dpkg ldid
+      - name: Supply an empty flag table for the compile check
+        run: |
+          cat > tweak/Sources/Shared/Flags/SGFlagList.m <<'EOF'
+          #import "Flags.h"
+          const SGFlagDef SGFlagTable[] = {{0}};
+          const NSUInteger SGFlagCount = 0;
+          EOF
+      - run: env -u MAKELEVEL gmake -C tweak

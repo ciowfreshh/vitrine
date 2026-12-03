@@ -48,8 +48,8 @@ static SGProblem version(void) {
     NSArray<NSString *> *likely = SGSpotifyLikelyWorksVersions;
     NSString *also = !likely.count ? @""
         : [NSString stringWithFormat:@", and %@ likely %@ too", joined(likely, @"and"), likely.count == 1 ? @"works" : @"work"];
-    return @[[NSString stringWithFormat:@"Spotify %@ nằm ngoài các phiên bản Vitrine hỗ trợ", SGSpotifyVersion()],
-             [NSString stringWithFormat:@"Vitrine hỗ trợ Spotify %@%@. Phiên bản khác có thể hiển thị sai, lỗi một số tính năng hoặc thoát đột ngột. Hãy dùng Spotify %@.",
+    return @[[NSString stringWithFormat:@"Spotify %@ nằm ngoài các phiên bản syna.lol hỗ trợ", SGSpotifyVersion()],
+             [NSString stringWithFormat:@"syna.lol hỗ trợ Spotify %@%@. Phiên bản khác có thể hiển thị sai, lỗi một số tính năng hoặc thoát đột ngột. Hãy dùng Spotify %@.",
                  joined(SGSpotifySupportedVersions, @"and"), also,
                  joined([SGSpotifySupportedVersions arrayByAddingObjectsFromArray:likely], @"or")]];
 }
@@ -75,13 +75,13 @@ static BOOL withoutAppChanges(void) {
 
 static SGProblem appChanges(void) {
     return @[@"Installed without Vitrine's app changes",
-             [NSString stringWithFormat:@"Một số tính năng cần thay đổi ở ứng dụng khi tạo IPA. Bản hiện tại thiếu các thay đổi đó nên %@. Hãy build IPA bằng Vitrine.",
+             [NSString stringWithFormat:@"Một số tính năng cần thay đổi ở ứng dụng khi tạo IPA. Bản hiện tại thiếu các thay đổi đó nên %@. Tính năng này cần bản IPA đã được đóng gói đầy đủ.",
                  joined(missingAppChanges(), @"and")]];
 }
 
 static SGProblem fellBack(void) {
     return @[@"The redesign did not start",
-             [NSString stringWithFormat:@"Spotify mở giao diện thiết kế mới thất bại trên iOS %@ nên đã trở lại giao diện gốc. Bạn có thể bật lại trong Cài đặt Vitrine.",
+             [NSString stringWithFormat:@"Spotify mở giao diện thiết kế mới thất bại trên iOS %@ nên đã trở lại giao diện gốc. Bạn có thể bật lại trong Tính năng nâng cao.",
                  UIDevice.currentDevice.systemVersion]];
 }
 
@@ -164,7 +164,7 @@ NSArray<SGModRow *> *SGEnvironmentWarningRows(void) {
     if (withoutAppChanges())
         [rows addObject:SGWarningRow(@"Installed without the app changes", @"Tap for what that does", ^{ tell(@[appChanges()]); })];
     if (chromaLeftovers().count)
-        [rows addObject:SGWarningRow(@"Chroma left files behind", [NSString stringWithFormat:@"Vitrine không dùng %@ này. Chạm để xóa", sizeOf(chromaLeftovers())], ^{ offerCleanup(); })];
+        [rows addObject:SGWarningRow(@"Chroma left files behind", [NSString stringWithFormat:@"syna.lol không dùng %@ này. Chạm để xóa", sizeOf(chromaLeftovers())], ^{ offerCleanup(); })];
     return rows;
 }
 

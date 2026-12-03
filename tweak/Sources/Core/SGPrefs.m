@@ -57,6 +57,7 @@ BOOL SGEnabled(NSString *key) {
 }
 
 BOOL SGHidden(NSString *key) {
+    if ([key isEqualToString:@"spotifyglass.adblock.premium"]) return NO;
     return SGFlag(key, NO);
 }
 

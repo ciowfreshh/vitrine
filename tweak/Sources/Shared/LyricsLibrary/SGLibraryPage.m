@@ -5,8 +5,6 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-static NSString *const sourceKey = @"spotifyglass.synaLibrary.authorizedSource";
-
 static NSString *statusTitle(NSString *status) {
     if ([status isEqual:@"translated"]) return @"Đã dịch";
     if ([status isEqual:@"original"]) return @"Có lời gốc";
@@ -59,6 +57,7 @@ static NSString *statusTitle(NSString *status) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     SGDressPageBar(self);
+    [SGLibraryScanner.shared resumeIfNeeded];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -86,7 +85,11 @@ static NSString *statusTitle(NSString *status) {
 - (void)refresh {
     NSUInteger revision = ++_refresh;
     dispatch_async(SGLibraryQueue(), ^{
-        NSArray *results = [SGLibraryLocalStore() summaries];
+        NSSet *liked = SGLibraryScannedLikedIDs();
+        NSMutableArray *results = [NSMutableArray array];
+        for (NSDictionary *track in [SGLibraryLocalStore() summaries]) {
+            if (SGLibraryHasNamedLyrics(track) && (!liked || [liked containsObject:track[@"trackId"]])) [results addObject:track];
+        }
         NSSet *ids = [NSSet setWithArray:[results valueForKey:@"trackId"]];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_refresh) return;
@@ -137,7 +140,7 @@ static NSString *statusTitle(NSString *status) {
 - (void)updateMenu {
     __weak typeof(self) weakSelf = self;
     NSMutableArray *filters = [NSMutableArray array];
-    for (NSString *value in @[@"all", @"original", @"translated", @"missing", @"error"]) {
+    for (NSString *value in @[@"all", @"original", @"translated"]) {
         BOOL all = [value isEqual:@"all"];
         UIAction *action = [UIAction actionWithTitle:all ? @"Mọi trạng thái" : statusTitle(value)
             image:nil identifier:nil handler:^(__kindof UIAction *item) {
@@ -171,7 +174,7 @@ static NSString *statusTitle(NSString *status) {
     SGLibraryScanner *scanner = SGLibraryScanner.shared;
     if (scanner.isRunning) [scanner pause];
     else {
-        NSString *address = [NSUserDefaults.standardUserDefaults stringForKey:sourceKey];
+        NSString *address = [NSUserDefaults.standardUserDefaults stringForKey:SGLibrarySourcePreference];
         [scanner startWithSource:address.length ? [NSURL URLWithString:address] : nil];
     }
 }
@@ -186,10 +189,10 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)editSource {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Nguồn lời được cấp phép"
-        message:@"Nhập địa chỉ HTTPS của kho lời mà bạn có quyền tải và xuất. Kho trả một tệp <Spotify track ID>.json theo định dạng Thư viện cho mỗi bài. Bỏ trống để tự lấy lời từ Spotify và các nguồn đã bật trong Vitrine."
+        message:@"Nhập địa chỉ HTTPS của kho lời mà bạn có quyền tải và xuất. Kho trả một tệp <Spotify track ID>.json theo định dạng Thư viện cho mỗi bài. Bỏ trống để tự lấy lời từ Spotify và các nguồn đã bật trong Tính năng nâng cao."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.text = [NSUserDefaults.standardUserDefaults stringForKey:sourceKey];
+        field.text = [NSUserDefaults.standardUserDefaults stringForKey:SGLibrarySourcePreference];
         field.placeholder = @"https://";
         field.keyboardType = UIKeyboardTypeURL;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -205,8 +208,8 @@ static NSString *statusTitle(NSString *status) {
             [self alert:@"Địa chỉ không hợp lệ" message:@"Dùng một địa chỉ HTTPS đầy đủ, không kèm thông tin xác thực."];
             return;
         }
-        if (address.length) [NSUserDefaults.standardUserDefaults setObject:parts.URL.absoluteString forKey:sourceKey];
-        else [NSUserDefaults.standardUserDefaults removeObjectForKey:sourceKey];
+        if (address.length) [NSUserDefaults.standardUserDefaults setObject:parts.URL.absoluteString forKey:SGLibrarySourcePreference];
+        else [NSUserDefaults.standardUserDefaults removeObjectForKey:SGLibrarySourcePreference];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -228,25 +231,13 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)exportIDs:(NSArray *)ids {
     if (_busy || !ids.count || SGLibraryScanner.shared.isRunning) return;
-    NSSet *selected = [NSSet setWithArray:ids];
-    BOOL hasLyrics = NO;
-    for (NSDictionary *record in _all) {
-        if ([selected containsObject:record[@"trackId"]] &&
-            ([record[@"status"] isEqual:@"original"] || [record[@"status"] isEqual:@"translated"])) {
-            hasLyrics = YES;
-            break;
-        }
-    }
-    if (!hasLyrics) {
-        [self alert:@"Chưa có lời để xuất" message:@"Quét lại hoặc chọn bài có lời gốc trước khi xuất ZIP để dịch."];
-        return;
-    }
     _busy = YES;
     [self updateMenu];
     dispatch_async(SGLibraryQueue(), ^{
         NSError *error;
         NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-        NSURL *url = [folder URLByAppendingPathComponent:@"Spotify_SYNA_Loi_bai_hat.zip"];
+        NSString *name = ids.count == 1 ? [ids.firstObject stringByAppendingString:@".json"] : @"Spotify_SYNA_Loi_bai_hat.zip";
+        NSURL *url = [folder URLByAppendingPathComponent:name];
         BOOL ok = [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] &&
             [SGLibraryLocalStore() exportIDs:ids toURL:url error:&error];
         if (!ok) [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
@@ -254,7 +245,8 @@ static NSString *statusTitle(NSString *status) {
             self->_busy = NO;
             [self updateMenu];
             if (!ok) {
-                [self alert:@"Xuất không thành công" message:@"Không thể tạo ZIP từ dữ liệu đã chọn."];
+                NSString *message = [error.domain isEqual:SGLibraryErrorDomain] ? error.localizedDescription : @"Không thể tạo tệp lời bài hát.";
+                [self alert:@"Xuất không thành công" message:message];
                 return;
             }
             self->_export = folder;
@@ -366,6 +358,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 @implementation SGLibraryPlayingPage {
     NSTimer *_timer;
     NSString *_track;
+    NSDictionary *_song;
     NSArray<SGKaraokeLine *> *_lines;
     NSInteger _active;
     NSUInteger _revision;
@@ -415,9 +408,11 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     NSString *track = _track;
     NSUInteger revision = ++_revision;
     dispatch_async(SGLibraryQueue(), ^{
-        NSArray *lines = SGLibraryKaraokeLines([SGLibraryLocalStore() track:track error:nil]);
+        NSDictionary *song = [SGLibraryLocalStore() track:track error:nil];
+        NSArray *lines = SGLibraryKaraokeLines(song);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_revision) return;
+            self->_song = song;
             self->_lines = lines;
             self->_active = -1;
             [self.tableView reloadData];
@@ -430,6 +425,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     NSString *current = SGKaraokePlayingTrack();
     if (current != _track && ![current isEqual:_track]) {
         _track = current;
+        _song = nil;
         _lines = nil;
         [self.tableView reloadData];
         [self reloadLyrics];
@@ -448,14 +444,20 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return MAX(_lines.count, 1u); }
 
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (!SGLibraryHasNamedLyrics(_song)) return nil;
+    return [NSString stringWithFormat:@"%@ · %@", _song[@"title"], [_song[@"artists"] componentsJoinedByString:@", "]];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"line"];
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"line"];
     UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
     SGKaraokeLine *line = _lines.count ? _lines[indexPath.row] : nil;
-    content.text = line ? (SGLibraryShowsTranslation() && line.translation.length ? line.translation : SGKaraokeLineText(line))
-                        : @"Thư viện chưa có lời cho bài đang phát.";
+    content.text = line ? SGKaraokeLineText(line) : @"Thư viện chưa có lời cho bài đang phát.";
+    content.secondaryText = SGLibraryShowsTranslation() ? line.translation : nil;
     content.textProperties.numberOfLines = 0;
+    content.secondaryTextProperties.numberOfLines = 0;
     content.textProperties.color = line && indexPath.row == _active ? UIColor.systemGreenColor : UIColor.labelColor;
     cell.contentConfiguration = content;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;

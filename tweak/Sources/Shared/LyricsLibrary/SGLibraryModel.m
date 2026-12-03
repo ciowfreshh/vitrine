@@ -33,6 +33,23 @@ static NSString *nullableText(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
+BOOL SGLibraryHasNamedLyrics(NSDictionary *track) {
+    if (![@[@"original", @"translated"] containsObject:track[@"status"] ?: @""]) return NO;
+    NSCharacterSet *whitespace = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    if (![track[@"title"] stringByTrimmingCharactersInSet:whitespace].length) return NO;
+    BOOL named = NO;
+    for (NSString *artist in track[@"artists"]) {
+        if ([artist stringByTrimmingCharactersInSet:whitespace].length) named = YES;
+    }
+    if (!named) return NO;
+    if (!track[@"lines"]) return [track[@"hasLyrics"] boolValue];
+    for (NSDictionary *line in track[@"lines"]) {
+        NSString *words = [line[@"text"] stringByTrimmingCharactersInSet:whitespace];
+        if (words.length && ![words isEqual:@"♪"]) return YES;
+    }
+    return NO;
+}
+
 NSDictionary *SGLibraryTrack(id value, NSError **error) {
     if (![value isKindOfClass:NSDictionary.class]) {
         SGLibraryError(error, @"Dữ liệu bài hát phải là một đối tượng JSON.");
@@ -130,7 +147,9 @@ NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSE
 }
 
 NSDictionary *SGLibraryTrackSummary(NSDictionary *track) {
-    return [track dictionaryWithValuesForKeys:@[@"trackId", @"uri", @"title", @"artists", @"source", @"language", @"status"]];
+    NSMutableDictionary *summary = [[track dictionaryWithValuesForKeys:@[@"trackId", @"uri", @"title", @"artists", @"source", @"language", @"status"]] mutableCopy];
+    summary[@"hasLyrics"] = @(SGLibraryHasNamedLyrics(track));
+    return summary;
 }
 
 NSData *SGLibraryJSON(id object, NSError **error) {

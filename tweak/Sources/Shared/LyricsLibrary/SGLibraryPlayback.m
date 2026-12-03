@@ -35,12 +35,12 @@ NSArray<SGKaraokeLine *> *SGLibraryKaraokeLines(NSDictionary *record) {
 
 
 NSArray<SGKaraokeLine *> *SGLibraryOverlayTranslations(NSArray<SGKaraokeLine *> *original, NSArray<SGKaraokeLine *> *imported) {
-    if (!original.count || original.count != imported.count) return imported;
+    if (!original.count) return imported;
+    if (original.count != imported.count) return original;
     NSMutableArray<SGKaraokeLine *> *merged = [NSMutableArray arrayWithCapacity:original.count];
     for (NSUInteger i = 0; i < original.count; i++) {
         SGKaraokeLine *base = original[i], *library = imported[i];
-        if (base.start != library.start || (base.timing == SGKaraokeTimingNone) != (library.timing == SGKaraokeTimingNone) ||
-            ![SGLibraryLineText(base) isEqual:SGKaraokeLineText(library)]) return imported;
+        if (![SGLibraryLineText(base) isEqual:SGKaraokeLineText(library)]) return original;
         SGKaraokeLine *line = [base copy];
         line.translation = library.translation;
         line.translationMade = NO;

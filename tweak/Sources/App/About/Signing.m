@@ -10,6 +10,7 @@
 #import "Settings/SGPageStyle.h"
 #import "About.h"
 #import "App/Onboarding/Onboarding.h"
+#import <Security/Security.h>
 #import <dlfcn.h>
 
 
@@ -130,6 +131,23 @@ static NSDictionary *profile(void) {
 static NSDate *dateIn(NSString *key) {
     id date = profile()[key];
     return [date isKindOfClass:NSDate.class] ? date : nil;
+}
+
+NSString *SGSigningCertificateName(void) {
+    NSDictionary *information = profile();
+    NSArray *certificates = information[@"DeveloperCertificates"];
+    if ([certificates isKindOfClass:NSArray.class] && certificates.count == 1 &&
+        [certificates.firstObject isKindOfClass:NSData.class]) {
+        SecCertificateRef certificate = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)certificates.firstObject);
+        if (certificate) {
+            NSString *name = CFBridgingRelease(SecCertificateCopySubjectSummary(certificate));
+            CFRelease(certificate);
+            if (name.length) return name;
+        }
+    }
+    NSArray *teams = information[@"TeamIdentifier"];
+    NSString *team = information[@"TeamName"] ?: ([teams isKindOfClass:NSArray.class] ? teams.firstObject : nil);
+    return team.length ? team : nil;
 }
 
 static NSDate *expiry(void) {
