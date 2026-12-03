@@ -1,0 +1,113 @@
+name: Build Spotify SYNA for iPhone
+
+on:
+  push:
+    branches: [syna-beta18-iphone-build]
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install tools
+        run: |
+          brew install make dpkg ldid openssl@3
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+
+      - name: Verify the Spotify 9.1.90 input used by Beta 17
+        run: |
+          mkdir -p ipa
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://github.com/codeboy2012/PwEevee/releases/download/v3.1.6.1/com.spotify.client_9.1.90_und3fined.ipa' \
+            --output ipa/spotify.ipa
+          echo '409601a58953818eea17edb92963d10256ae6fcf00c69954105e5becc08ec296  ipa/spotify.ipa' | shasum -a 256 -c -
+
+      - name: Package and check Spotify SYNA
+        run: |
+          test "$(cat version.txt)" = '1.0.0-beta.18'
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify SYNA' -o out/Spotify_SYNA_Beta1.ipa
+          unzip -tq out/Spotify_SYNA_Beta1.ipa
+          python3 - out/Spotify_SYNA_Beta1.ipa <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info = [path for path in ipa.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', path)]
+              if len(info) != 1:
+                  raise SystemExit('Expected one app in the packaged IPA')
+              app = plistlib.loads(ipa.read(info[0]))
+              expected = {
+                  'CFBundleIdentifier': 'com.spotify.client',
+                  'CFBundleShortVersionString': '9.1.90',
+                  'CFBundleDisplayName': 'Spotify SYNA',
+              }
+              for key, value in expected.items():
+                  if app.get(key) != value:
+                      raise SystemExit(f'Unexpected {key}: {app.get(key)!r}')
+              if not any(path.endswith('/spotifyglass.dylib') for path in ipa.namelist()):
+                  raise SystemExit('Missing SYNA tweak')
+          PY
+          shasum -a 256 out/Spotify_SYNA_Beta1.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the IPA for private delivery
+        run: |
+          cat > "$RUNNER_TEMP/syna-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUGfB1GPncFQbGVh8tEkGw80n0k2kwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXU1lOQS1wZXJzb25hbC1JUEEtYnVpbGQwHhcNMjYxMjAz
+          MTUyMTU5WhcNMjYxMjA2MTUyMTU5WjAiMSAwHgYDVQQDDBdTWU5BLXBlcnNvbmFs
+          LUlQQS1idWlsZDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAPsjmPC2
+          80jVMBceOENDDBm2TH7qwcRTZYGPHDgtykWvnv2ndxzYq0m0H+phgGQ39lF7cdPN
+          xyYSrNyk5QZefMogPT/iV6PuqFnRtE+WkG82JVmB17NA7/NdS5u3V0HrXMfQujAU
+          H8KmhWotda3jnmtG0CQS9z9zkOI79uSUZSDUjQbtgLz2id+NM6d6LpIzaNW55eqh
+          xjkrbZzbWFxgqJ/rlBXU0hBYGz+yKEQpYOINZ5LfX6aACSWEBMPcKGWM8vVnU3SF
+          PUQxFpJhdWKX7Kc41xSjcZpVCCkjkuLaPJ6NKleu2zCUsmmCWw+soUQmesk3SzMX
+          tbApphJmQxYYm1m5lQhA4e95fjYhaWxXnCmWgkAXPkC96jL2V+6Oq6VtcUeIsAtv
+          ja/bSawfBA0lh/OuUC0I7TpmxVG+QEKMQP5av0kIseZQemncCbm2vim70/6pY2TF
+          EO8zsULVFcfDLRNwZKC/kBlmWWMQec93DyryteY7ysJKlNUOpRgyBFL+JwIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUPfxBf4DlPf8Ygoj+Vqe+KiAjjRkwHwYDVR0jBBgwFoAU
+          PfxBf4DlPf8Ygoj+Vqe+KiAjjRkwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAie4aLro314q9rEiOxZPGXPgeHNlyxnudB8ycB4/0jRtkYvHIByf8
+          dTp6MMqnb34DUNyuoyuZdivoBvybSuBbEq5HQlOXTCjE5akhg03JQJQY/FIIA1dF
+          0VJ3YsUn0UqCHl54EDrj8tlyGSdK3OdHqlyCm4L4b7wNpxq4Bq6+k97OpA56jGhp
+          drha4+LThl/v+/Lpo7XgoNgCN9dcHu7h4QDVJn/PvrcHzrZXHYFnofuPCnIQqBKK
+          zP+aI50sYBsZeo2rmkyBI8vmilK1gtQn6D9jO6vRdAf/ZKz2mUroBMkh8vKKNJD5
+          s3kY3CvpNH2RfJGYwlHvLFVKQStVFXxP3fW8D14+Gz9E1FfVgwAPnzCo+mFfJhh/
+          LrT1WJY5vejiu4eEVnH7EmEWltJKEhIQiIvpfyLQ2SUKjzmpIxbwoz6ZMfpcEkzZ
+          hvEdetlvEYGmXc8/3KTuTqIKXZfuDJaBntMrn05v3hMXjCt6THK2zsbrvP9sE96Y
+          KTto81AUPIvg
+          -----END CERTIFICATE-----
+          PEM
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/Spotify_SYNA_Beta1.ipa -out out/Spotify_SYNA_Beta1.ipa.cms "$RUNNER_TEMP/syna-recipient.pem"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Spotify_SYNA_Beta1_encrypted
+          path: out/Spotify_SYNA_Beta1.ipa.cms
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
