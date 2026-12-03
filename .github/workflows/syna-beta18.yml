@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   lyrics-library:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,7 +19,7 @@ jobs:
       - run: harness/lyrics-library/check.sh
 
   tweak:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       THEOS: ${{ github.workspace }}/theos
     steps:
