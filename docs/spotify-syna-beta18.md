@@ -24,3 +24,5 @@ Ví dụ một dòng sau khi dịch.
 ```
 
 Trang **Giới thiệu bản mod** đọc phiên bản Spotify và thông tin ký từ ứng dụng. Khi có hồ sơ ký, trang hiển thị tên chứng chỉ hoặc nhóm ký và ngày hết hạn. Phần giấy phép giữ ghi công các dự án gốc.
+
+Workflow đóng gói của nhánh SYNA nhận bản Spotify 9.2.4 được cấp quyền để chỉnh sửa. Workflow kiểm tra ứng dụng đầu vào rồi lưu `Spotify_SYNA_Beta1.ipa` trong Artifacts của GitHub Actions.

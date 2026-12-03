@@ -1,17 +1,15 @@
-name: Build IPA from your own Spotify IPA
+name: Build Spotify SYNA IPA
 
 on:
   workflow_dispatch:
     inputs:
       ipa_url:
-        description: "Direct link to a decrypted Spotify IPA"
+        description: "HTTPS link to an authorized Spotify 9.2.4 build input"
         required: true
         type: string
-      upload_method:
-        description: "Where to put the result"
-        default: artifacts
-        type: choice
-        options: [artifacts, filebin, both]
+
+permissions:
+  contents: read
 
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -21,6 +19,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: levibostian/action-hide-sensitive-inputs@v1
 
@@ -33,34 +33,42 @@ jobs:
           repository: theos/theos
           path: theos
           submodules: recursive
+          persist-credentials: false
 
       - name: Install tools
         run: |
           brew install make dpkg ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
-      - name: Download IPA
+      - name: Verify Spotify build input
+        env:
+          SYNA_SPOTIFY_INPUT: ${{ inputs.ipa_url }}
         run: |
           mkdir -p ipa
-          curl -fsSL "${{ inputs.ipa_url }}" -o ipa/spotify.ipa
-          case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA"; exit 1 ;; esac
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --url "$SYNA_SPOTIFY_INPUT" --output ipa/spotify.ipa
+          python3 - <<'PY'
+          import plistlib
+          import re
+          import zipfile
 
-      - run: make release
+          with zipfile.ZipFile("ipa/spotify.ipa") as ipa:
+              info = [path for path in ipa.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", path)]
+              if len(info) != 1:
+                  raise SystemExit("Expected one application in the input IPA")
+              app = plistlib.loads(ipa.read(info[0]))
+              if app.get("CFBundleIdentifier") != "com.spotify.client" or app.get("CFBundleShortVersionString") != "9.2.4":
+                  raise SystemExit("Expected Spotify 9.2.4")
+          PY
+
+      - name: Package Spotify SYNA
+        run: |
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify SYNA' -o out/Spotify_SYNA_Beta1.ipa
+          unzip -tq out/Spotify_SYNA_Beta1.ipa
+          shasum -a 256 out/Spotify_SYNA_Beta1.ipa | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v5
-        if: inputs.upload_method != 'filebin'
         with:
-          name: vitrine.ipa
-          path: out/*.ipa
+          name: Spotify_SYNA_Beta1
+          path: out/Spotify_SYNA_Beta1.ipa
           if-no-files-found: error
-
-      - name: Upload to filebin.net
-        if: inputs.upload_method != 'artifacts'
-        run: |
-          BIN="vitrine-${{ github.run_id }}"
-          echo "### filebin.net download" >> "$GITHUB_STEP_SUMMARY"
-          for f in out/*.ipa; do
-            curl -fsS -X POST -H "Content-Type: application/octet-stream" --data-binary "@$f" "https://filebin.net/$BIN/$(basename "$f")" >/dev/null
-            echo "- https://filebin.net/$BIN/$(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
-          done
-          echo "- _filebin deletes bins after a few days of inactivity, download promptly._" >> "$GITHUB_STEP_SUMMARY"

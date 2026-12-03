@@ -34,7 +34,7 @@ static BOOL otherVersion(void) {
 
 static SGProblem eevee(void) {
     return @[@"EeveeSpotify is injected too",
-             @"Vitrine already blocks ads and brings lyrics, and EeveeSpotify hooks the same parts of Spotify. With both, Spotify can freeze as it starts or show the wrong lyrics. Sign Spotify again without EeveeSpotify."];
+             @"EeveeSpotify có thể xung đột với syna.lol khi mở ứng dụng hoặc hiển thị lời bài hát."];
 }
 
 // "a", "a and b", "a, b and c", with `word` for the last join.
@@ -74,7 +74,7 @@ static BOOL withoutAppChanges(void) {
 }
 
 static SGProblem appChanges(void) {
-    return @[@"Installed without Vitrine's app changes",
+    return @[@"Bản cài thiếu thành phần của syna.lol",
              [NSString stringWithFormat:@"Một số tính năng cần thay đổi ở ứng dụng khi tạo IPA. Bản hiện tại thiếu các thay đổi đó nên %@. Tính năng này cần bản IPA đã được đóng gói đầy đủ.",
                  joined(missingAppChanges(), @"and")]];
 }

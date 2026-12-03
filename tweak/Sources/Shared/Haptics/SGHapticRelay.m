@@ -44,7 +44,7 @@ BOOL SGHapticAddonShare(UIView *view) {
     static UIDocumentInteractionController *share;
     share = [UIDocumentInteractionController interactionControllerWithURL:package];
     share.UTI = @"org.debian.deb-archive";
-    share.name = @"Vitrine Addon";
+    share.name = @"Tiện ích rung syna.lol";
     CGRect at = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 1, 1);
     BOOL shown = [share presentOptionsMenuFromRect:at inView:view animated:YES];
     SGLog(@"music haptics: the add-on's .deb handed to the system's Open In (%@)", shown ? @"shown" : @"nothing takes it");
@@ -102,8 +102,8 @@ static void offerUpdate(void) {
         UIViewController *top = SGTopController();
         if (!top || !SGHapticAddonOutdated() || [top isKindOfClass:UIAlertController.class]) return;
         [defaults setInteger:kSGRelayAddonBuild forKey:kUpdateOfferedKey];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Update Vitrine Addon"
-            message:@"This Vitrine comes with a newer Vitrine Addon than the one installed. Tap Update, pick Sileo or Filza, install it, then respring."
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Cập nhật tiện ích rung"
+            message:@"Bản syna.lol này có kèm phiên bản tiện ích mới hơn."
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
@@ -115,9 +115,9 @@ static void offerUpdate(void) {
 void SGHapticAddonExplain(NSString *feature) {
     BOOL carried = SGHapticAddonPackage() != nil;
     NSString *message = carried
-        ? [NSString stringWithFormat:@"%@ is played by SpringBoard, through a small add-on that comes with Vitrine. Tap Install, pick Sileo or Filza, install it, then respring. The switch stays on and works once the add-on is there.", feature]
-        : [NSString stringWithFormat:@"%@ is played by SpringBoard, through a small add-on that comes inside Vitrine's IPA. This install has no copy of it: install Vitrine from its IPA, then turn the switch on again to put the add-on in place.", feature];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Needs Vitrine Addon" message:message
+        ? [NSString stringWithFormat:@"%@ cần tiện ích rung đi kèm bản syna.lol.", feature]
+        : [NSString stringWithFormat:@"%@ cần tiện ích rung. Bản cài hiện tại thiếu tiện ích này.", feature];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Cần tiện ích rung syna.lol" message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     if (carried) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Install" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];

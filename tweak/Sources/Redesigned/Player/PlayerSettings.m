@@ -255,7 +255,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
     self.showcase = [[SGRPlayerShowcase alloc] initWithFrame:CGRectMake(0, 0, 320, kCardMinHeight)];
     self.backgrounds = [[UISegmentedControl alloc] initWithItems:SGRPlayerBackgroundNames()];
     self.backgrounds.selectedSegmentIndex = SGRPlayerBackground();
-    self.backgrounds.accessibilityLabel = @"Background";
+    self.backgrounds.accessibilityLabel = @"Nền";
     self.backgrounds.apportionsSegmentWidthsByContent = YES;
     [self.backgrounds addTarget:self action:@selector(backgroundPicked) forControlEvents:UIControlEventValueChanged];
     _header = [UIView new];
