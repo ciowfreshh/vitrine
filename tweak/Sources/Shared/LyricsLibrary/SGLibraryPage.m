@@ -1,4 +1,5 @@
 #import "SGLyricsLibrary.h"
+#import "SGLibraryModel.h"
 #import "SGLibraryScan.h"
 #import "SGLibraryStore.h"
 #import "Settings/SGPage.h"
