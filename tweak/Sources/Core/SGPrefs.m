@@ -47,6 +47,7 @@ void SGPrefsWriteUnmemoized(void (^write)(void)) {
 }
 
 BOOL SGFlag(NSString *key, BOOL fallback) {
+    if ([key isEqualToString:@"spotifyglass.adblock.premium"]) return NO;
     id value = stored(key);
     if (value) return [value boolValue];
     return fallback && ![stored(SGKeyStock) boolValue];

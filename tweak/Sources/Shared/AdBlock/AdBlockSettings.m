@@ -4,8 +4,6 @@
 #import "Shared/Privacy/Privacy.h"
 #import "Shared/SponsorBlock/SGSponsorBlock.h"
 
-NSString *const SGFakePremiumWarning = @"This is the part of EeveeSpotify Spotify's takedown went after, and it has not been tested here. It can end in a forced logout or worse for the account. A Premium account gains nothing from it.";
-
 // Every switch here forces a flag Spotify ships on to off, so the titles name the blocking: on stops
 // the thing, off is Spotify's own value. Hide ads and Hide upsells already force the first two
 // sections off, which locks those rows.
@@ -52,9 +50,6 @@ UIViewController *SGAdsSettingsPage(void) {
     })];
     [counts addObject:SGActionRow(@"Reset the counters", nil, ^{ SGResetAdBlock(); })];
 
-    SGModRow *fakePremium = SGOptionRow(@"Spoof Premium", nil, SGKeyFakePremium);
-    fakePremium.warning = SGFakePremiumWarning;
-
     // The redesign's Search keeps only its category cards, so the video carousel switch is the native look's.
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithObjects:
         SGWithSymbol(SGOptionRow(@"Hide ads", nil, SGKeyHideAds), @"speaker.slash"),
@@ -71,14 +66,11 @@ UIViewController *SGAdsSettingsPage(void) {
     sponsorBlockPage.waitsOn = SGKeySponsorBlockEnabled;
 
     return [[SGModPage alloc] initWithTitle:@"Premium, ads & privacy" intro:SGRestartNote sections:@[
-        SGNotedSection(@"Ads", ads, @"Audio ads between songs need Spoof Premium."),
+        SGSection(@"Ads", ads),
         SGNotedSection(@"Podcasts", @[
             sponsorBlock,
             sponsorBlockPage,
         ], @"Skips segments submitted to sponsor.ajay.app. Changes take effect immediately."),
-        SGNotedSection(@"Premium", @[
-            SGWithSymbol(fakePremium, @"crown"),
-        ], @"Free accounts only."),
         SGPrivacySection(),
         SGNotedSection(@"Ads blocked so far", counts,
                        @"\"3 of 214\" is 3 stopped of 214 checked. 0 of 0 means Spotify never asked, so that part does nothing on this version."),
