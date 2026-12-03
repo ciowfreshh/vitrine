@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ipa_url:
-        description: "HTTPS link to an authorized Spotify 9.2.4 build input"
+        description: "HTTPS link to an authorized Spotify 9.1.90 or 9.2.4 build input"
         required: true
         type: string
 
@@ -57,8 +57,8 @@ jobs:
               if len(info) != 1:
                   raise SystemExit("Expected one application in the input IPA")
               app = plistlib.loads(ipa.read(info[0]))
-              if app.get("CFBundleIdentifier") != "com.spotify.client" or app.get("CFBundleShortVersionString") != "9.2.4":
-                  raise SystemExit("Expected Spotify 9.2.4")
+              if app.get("CFBundleIdentifier") != "com.spotify.client" or app.get("CFBundleShortVersionString") not in ("9.1.90", "9.2.4"):
+                  raise SystemExit("Expected com.spotify.client version 9.1.90 or 9.2.4")
           PY
 
       - name: Package Spotify SYNA
