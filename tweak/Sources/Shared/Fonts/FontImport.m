@@ -89,10 +89,10 @@ static void removeImported(void) {
 static void tell(NSString *title, NSString *message, BOOL restart) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     if (restart) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Restart now" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Để sau" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Khởi động lại ngay" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
     } else {
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Đồng ý" style:UIAlertActionStyleCancel handler:nil]];
     }
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
@@ -135,7 +135,7 @@ static void import(NSArray<NSURL *> *picked) {
         [store setObject:family forKey:SGKeyAppFontName];
         if (SGRegisterCustomFont()) {
             SGSetInt(SGKeyAppFont, SGAppFontCustom);
-            tell(@"Font imported", [NSString stringWithFormat:@"%@ becomes the app's font when Spotify starts again.", family], YES);
+            tell(@"Font imported", [NSString stringWithFormat:@"Spotify sẽ dùng %@ sau khi khởi động lại.", family], YES);
             return;
         }
     }
@@ -217,7 +217,7 @@ typedef NS_ENUM(NSInteger, SGFontSection) { SGFontBuiltIn, SGFontMore, SGFontYou
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Font";
+    self.title = @"Phông chữ";
     _families = SGAppFontFamilies();
     SGRegisterCustomFont();   // so the imported family can be drawn here, whichever font is chosen
     return self;
@@ -301,9 +301,9 @@ typedef NS_ENUM(NSInteger, SGFontSection) { SGFontBuiltIn, SGFontMore, SGFontYou
         title = self.importedName;
         font = previewFont(title, YES, size);
         selected = chosen == SGAppFontCustom;
-        subtitle = [NSString stringWithFormat:@"%lu style%@", (unsigned long)self.styleCount, self.styleCount == 1 ? @"" : @"s"];
+        subtitle = [NSString stringWithFormat:@"%lu kiểu%@", (unsigned long)self.styleCount, self.styleCount == 1 ? @"" : @"s"];
     } else {
-        SGFillCell(cell, @"Add a font file", nil, SGGreen(), nil);
+        SGFillCell(cell, @"Thêm tệp phông chữ", nil, SGGreen(), nil);
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
         cell.accessibilityTraits = UIAccessibilityTraitButton;
         return cell;

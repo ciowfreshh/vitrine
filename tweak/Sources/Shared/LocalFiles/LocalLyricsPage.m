@@ -17,7 +17,7 @@ typedef NS_ENUM(NSInteger, SGLRCImportRow) {
 
 static void showAlert(UIViewController *owner, NSString *title, NSString *message) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đồng ý" style:UIAlertActionStyleCancel handler:nil]];
     [owner presentViewController:alert animated:YES completion:nil];
 }
 
@@ -39,7 +39,7 @@ static NSString *playingLocalFile(void) {
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Imported LRC files";
+    self.title = @"Tệp LRC đã nhập";
     return self;
 }
 
@@ -95,11 +95,11 @@ static NSString *playingLocalFile(void) {
     if (path.section == 1) {
         UITableViewCell *cell = SGDequeueCell(table, @"import");
         if (path.row == SGLRCImportByName) {
-            SGFillCell(cell, @"Import LRC…", @"Matched by title and artist", nil, @"square.and.arrow.down");
+            SGFillCell(cell, @"Nhập LRC…", @"Khớp theo tên bài và nghệ sĩ", nil, @"square.and.arrow.down");
         } else {
             NSString *uri = playingLocalFile();
             NSString *title = SGLocalFileInfo(uri)[@"title"] ?: @"The local file playing";
-            SGFillCell(cell, @"Import for current track…", uri ? title : @"Start playing a local track first",
+            SGFillCell(cell, @"Nhập lời cho bài đang phát…", uri ? title : @"Hãy phát một tệp nhạc cục bộ trước",
                        uri ? nil : SGGrey(), @"music.note");
         }
         BOOL enabled = path.row == SGLRCImportByName || playingLocalFile();
@@ -109,7 +109,7 @@ static NSString *playingLocalFile(void) {
     }
     UITableViewCell *cell = SGDequeueCell(table, @"file");
     if (!_files.count) {
-        SGFillCell(cell, @"No imported files", nil, SGGrey(), nil);
+        SGFillCell(cell, @"Chưa nhập tệp nào", nil, SGGrey(), nil);
         return cell;
     }
     SGFillCell(cell, _files[(NSUInteger)path.row], nil, nil, nil);
@@ -166,7 +166,7 @@ static NSString *playingLocalFile(void) {
     [self reloadFiles];
     if (_linkTo) {
         NSString *title = SGLocalFileInfo(_linkTo)[@"title"];
-        showAlert(self, @"Lyrics linked", [NSString stringWithFormat:@"%@ now gives the lyrics for %@.", name,
+        showAlert(self, @"Lyrics linked", [NSString stringWithFormat:@"%@ đang cung cấp lời cho %@.", name,
                                                                      title ? [NSString stringWithFormat:@"\"%@\"", title] : @"this local file"]);
     }
 }

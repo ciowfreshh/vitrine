@@ -13,6 +13,7 @@
 // track for the session, a rate limit is waited out, and a refused key is not tried again for a while.
 #import <Security/Security.h>
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "LyricsSources.h"
@@ -457,9 +458,9 @@ static void askForKey(NSString *problem) {
     NSString *how = @"Sign up at Spicy Lyrics for Developers, create an application, turn on client access with "
                     @"No origin header allowed, and paste its publishable key (sl_pk_). The key stays on this iPhone.";
     NSString *refused = SGSpicyLyricsKeySet() ? SGSpicyLyricsStatus() : nil;
-    NSString *lead = problem ?: refused ? [refused stringByAppendingString:@"."] : nil;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Spicy Lyrics Key"
-        message:lead ? [NSString stringWithFormat:@"%@\n\n%@", lead, how] : how
+    NSString *lead = problem ? SGVI(problem) : refused ? [SGVI(refused) stringByAppendingString:@"."] : nil;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Khóa Spicy Lyrics"
+        message:lead ? [NSString stringWithFormat:@"%@\n\n%@", lead, SGVI(how)] : SGVI(how)
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = @"sl_pk_...";
@@ -468,7 +469,7 @@ static void askForKey(NSString *problem) {
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
         field.spellCheckingType = UITextSpellCheckingTypeNo;
     }];
-    UIAlertAction *save = [UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    UIAlertAction *save = [UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *key = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!key.length) return;
         NSString *wrong = SGSpicyLyricsKeyProblem(key);
@@ -477,15 +478,15 @@ static void askForKey(NSString *problem) {
         else setKey(key);
     }];
     [alert addAction:save];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Open Dashboard" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"Mở bảng quản lý" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:kDashboard] options:@{} completionHandler:nil];
     }]];
     if (SGSpicyLyricsKeySet()) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"Remove" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Xóa" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             setKey(nil);
         }]];
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
     alert.preferredAction = save;
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }

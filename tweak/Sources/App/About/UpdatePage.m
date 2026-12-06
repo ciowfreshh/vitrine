@@ -5,6 +5,7 @@
 // A check that lands rebuilds it where it stands, which is what makes Check now worth having: the
 // changelog of a release nobody had heard of a second ago fills the page in without leaving it.
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "About.h"
@@ -33,8 +34,8 @@
 
 static SGUpdateRow *linkRow(NSString *title, NSString *subtitle, NSString *symbol, NSString *url) {
     SGUpdateRow *row = [SGUpdateRow new];
-    row.title = title;
-    row.subtitle = subtitle;
+    row.title = SGVI(title);
+    row.subtitle = SGVI(subtitle);
     row.symbol = symbol;
     row.action = ^{ SGOpenURL(url); };
     return row;
@@ -47,8 +48,7 @@ static SGUpdateGroup *group(NSString *title, NSArray<SGUpdateRow *> *rows) {
     return section;
 }
 
-// "2026-09-18T17:25:02Z" written out, and the empty string for a release GitHub never dated. Every
-// word of the mod's is English, so the month is too, whatever the phone is set to.
+// Format the release date in the language of the settings page.
 static NSString *dateInWords(NSString *published, NSString *format) {
     static NSISO8601DateFormatter *reader;
     static NSDateFormatter *writer;
@@ -56,7 +56,7 @@ static NSString *dateInWords(NSString *published, NSString *format) {
     dispatch_once(&once, ^{
         reader = [NSISO8601DateFormatter new];
         writer = [NSDateFormatter new];
-        writer.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        writer.locale = [NSLocale localeWithLocaleIdentifier:@"vi_VN"];
     });
     NSDate *date = published.length ? [reader dateFromString:published] : nil;
     if (!date) return @"";
@@ -64,12 +64,12 @@ static NSString *dateInWords(NSString *published, NSString *format) {
     return [writer stringFromDate:date];
 }
 
-static NSString *shortDate(NSString *published) {   // 18 Sep 2026
-    return dateInWords(published, @"d MMM yyyy");
+static NSString *shortDate(NSString *published) {
+    return dateInWords(published, @"dd/MM/yyyy");
 }
 
-static NSString *longDate(NSString *published) {    // 18 September 2026
-    return dateInWords(published, @"d MMMM yyyy");
+static NSString *longDate(NSString *published) {
+    return dateInWords(published, @"'ngày' d 'tháng' M 'năm' yyyy");
 }
 
 #pragma mark - the page
@@ -85,7 +85,7 @@ static NSString *longDate(NSString *published) {    // 18 September 2026
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Updates";
+    self.title = @"Cập nhật";
     _groups = [self build];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(checkLanded)
                                                name:SGUpdateCheckedNotification object:nil];
@@ -113,29 +113,29 @@ static NSArray<SGUpdateRelease *> *releasesToShow(void) {
 - (NSString *)introText {
     SGUpdateRelease *newest = SGUpdateNewestRelease();
     if (!newest) return SGUpdateChecked()
-        ? [NSString stringWithFormat:@"This build is %s. GitHub has no newer release.", SG_VERSION]
-        : [NSString stringWithFormat:@"This build is %s. Nothing has been asked of GitHub yet.", SG_VERSION];
+        ? [NSString stringWithFormat:@"Bản hiện tại là %s. GitHub chưa có bản mới hơn.", SG_VERSION]
+        : [NSString stringWithFormat:@"Bản hiện tại là %s. Chưa kiểm tra bản phát hành trên GitHub.", SG_VERSION];
     NSString *date = longDate(newest.date);
-    NSString *when = date.length ? [@" came out on " stringByAppendingString:date] : @" is out";
+    NSString *when = date.length ? [@" phát hành " stringByAppendingString:date] : @" đã phát hành";
     if (SGUpdateVersion())
-        return [NSString stringWithFormat:@"%@%@, and this build is %s. Everything in between is below.",
+        return [NSString stringWithFormat:@"%@%@. Bản hiện tại là %s. Các thay đổi kể từ bản này nằm bên dưới.",
                 newest.version, when, SG_VERSION];
-    return [NSString stringWithFormat:@"This build, %s, is GitHub's newest release; it%@. What went into it is below.",
-            SG_VERSION, when];
+    return [NSString stringWithFormat:@"Bản %s là bản mới nhất trên GitHub. %@", SG_VERSION,
+            date.length ? [NSString stringWithFormat:@"Phát hành %@. Xem các thay đổi bên dưới.", date] : @"Xem các thay đổi bên dưới."];
 }
 
 // The three rows at the top, then a section per release and heading: "0.19.0 · Features".
 - (NSArray<SGUpdateGroup *> *)build {
     NSMutableArray<SGUpdateGroup *> *groups = [NSMutableArray array];
     SGUpdateRow *check = [SGUpdateRow new];
-    check.title = @"Check now";
+    check.title = @"Kiểm tra ngay";
     check.symbol = @"arrow.clockwise";
-    check.value = ^NSString *{ return SGUpdateStatus(); };
+    check.value = ^NSString *{ return SGVI(SGUpdateStatus()); };
     check.action = ^{ SGCheckForUpdate(YES); };
     NSMutableArray<SGUpdateRow *> *top = [NSMutableArray arrayWithObject:check];
     SGUpdateRelease *newest = SGUpdateNewestRelease();
     if (SGUpdateVersion() && newest.url.length)
-        [top addObject:linkRow([@"Get " stringByAppendingString:newest.version],
+        [top addObject:linkRow([@"Tải bản " stringByAppendingString:newest.version],
                                newest.prerelease ? @"A beta, on GitHub with its .deb" : @"The release on GitHub, where its .deb is",
                                @"arrow.down.circle", newest.url)];
     if (SGRepoURL) [top addObject:linkRow(@"All releases", @"Every version, this one and the ones before it",
@@ -143,7 +143,7 @@ static NSArray<SGUpdateRelease *> *releasesToShow(void) {
     [groups addObject:group(nil, top)];
 
     SGUpdateRow *notice = [SGUpdateRow new];
-    notice.title = @"Auto check updates";
+    notice.title = @"Tự động kiểm tra cập nhật";
     notice.symbol = @"bell";
     notice.key = SGKeyUpdateNotice;
     [groups addObject:group(nil, @[notice])];
@@ -159,15 +159,15 @@ static NSArray<SGUpdateRelease *> *releasesToShow(void) {
                 [kinds addObject:change.kind];
             }
             SGUpdateRow *row = [SGUpdateRow new];
-            row.title = change.text;
+            row.title = SGVI(change.text);
             if (change.url.length) row.action = ^{ SGOpenURL(change.url); };
             [rows addObject:row];
         }
         NSString *date = shortDate(release.date);
         if (!kinds.count) {
             SGUpdateRow *empty = [SGUpdateRow new];
-            empty.title = @"Nothing written down";
-            empty.subtitle = release.url.length ? @"Tap to read the release on GitHub" : nil;
+            empty.title = @"Chưa có nội dung";
+            empty.subtitle = release.url.length ? @"Chạm để đọc bản phát hành trên GitHub" : nil;
             if (release.url.length) empty.action = ^{ SGOpenURL(release.url); };
             [groups addObject:group([NSString stringWithFormat:@"%@%@", release.version,
                                      date.length ? [@" · " stringByAppendingString:date] : @""], @[empty])];
@@ -175,7 +175,7 @@ static NSArray<SGUpdateRelease *> *releasesToShow(void) {
         }
         [kinds enumerateObjectsUsingBlock:^(NSString *kind, NSUInteger i, BOOL *stop) {
             // The date goes on the first heading of a release, so several releases read as dated blocks.
-            NSString *title = [NSString stringWithFormat:@"%@ · %@%@", release.version, kind,
+            NSString *title = [NSString stringWithFormat:@"%@ · %@%@", release.version, SGVI(kind),
                                i == 0 && date.length ? [@" · " stringByAppendingString:date] : @""];
             [groups addObject:group(title, byKind[kind])];
         }];

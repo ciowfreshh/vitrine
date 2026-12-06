@@ -15,6 +15,7 @@
 //   x 48, 12pt chevron on the right. A pushed page (trees/settings notifications opened.txt) is a
 //   UITableView bg #121212: header with an 11pt gray description at (16, 24), 53pt cells with the
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Shared/Haptics/SGHapticRelay.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
@@ -152,7 +153,7 @@ static UIViewController *modSettingsPage(void) {
             row.searchAliases = @[@"Background", @"Fluid", @"Animated", @"Visualizer", @"Still", @"Colors"];
         }
     }
-    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:@"Vitrine" intro:nil sections:sections footer:nil];
+    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:@"Cài đặt Vitrine" intro:nil sections:sections footer:nil];
     page.tiles = YES;
     return page;
 }
@@ -175,7 +176,7 @@ static UIViewController *modSettingsPage(void) {
     if (!(self = [super initWithFrame:frame])) return nil;
     _icon = SGSymbolView(@"slider.horizontal.3", 20, UIImageSymbolWeightRegular, 24);
     _title = [UILabel new];
-    _title.text = @"Mod Settings";
+    _title.text = SGVI(@"Mod Settings");
     _title.textColor = UIColor.whiteColor;
     _chevron = SGSymbolView(@"chevron.right", 11, UIImageSymbolWeightSemibold, 12);
     for (UIView *v in @[_icon, _title, _chevron]) [self addSubview:v];

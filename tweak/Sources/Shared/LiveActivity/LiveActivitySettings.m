@@ -72,11 +72,11 @@ BOOL SGLiveActivityAllowedByInstall(void) {
 // At the top while the install lacks the key, saying why nothing shows and what to do.
 static SGModRow *missingRow(void) {
     SGModRow *row = SGWarningRow(@"Missing from this install", @"Tap for why", ^{
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Live Activity is missing"
-            message:@"iOS shows a Live Activity only for an app that says it has one, and only Vitrine's IPA build writes that into Spotify. This Spotify was put together another way, such as with Vitrine's .deb injected by hand, so iOS turns the card down. Build the IPA with Vitrine to get it."
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Thiếu Hoạt động trực tiếp"
+            message:@"iOS chỉ hiện Hoạt động trực tiếp khi ứng dụng khai báo hỗ trợ. Bản Spotify này thiếu khai báo vì được đóng gói theo cách khác, chẳng hạn chèn tệp .deb thủ công. Hãy build IPA bằng Vitrine để dùng tính năng."
             preferredStyle:UIAlertControllerStyleAlert];
         alert.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Đồng ý" style:UIAlertActionStyleCancel handler:nil]];
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });
     row.visible = ^BOOL { return !SGLiveActivityAllowedByInstall(); };
@@ -109,7 +109,7 @@ UIViewController *SGLiveActivitySettingsPage(void) {
     NSArray<NSString *> *fades = SGSleepTimerFadeNames();
     SGModRow *fade = SGMenuRow(@"Fade out", fades, ^NSString *{ return fades[(NSUInteger)SGSleepTimerFadeChoice()]; },
                                ^(NSInteger index) { SGSetInt(SGKeySleepTimerFade, index); });
-    SGLiveActivityPage *page = [[SGLiveActivityPage alloc] initWithTitle:@"Live Activity" intro:nil sections:@[
+    SGLiveActivityPage *page = [[SGLiveActivityPage alloc] initWithTitle:@"Hoạt động trực tiếp" intro:nil sections:@[
         SGSection(nil, @[missingRow(), on, view, without, alignment, translation, size]),
         SGNotedSection(@"Card", @[artwork, colors, progress],
                        @"Colors: Spotify puts the cover's color behind Spotify's green, Artwork takes the green from the cover too, "

@@ -1,4 +1,5 @@
 #import "ModSearchPage.h"
+#import "Core/SGVietnamese.h"
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "Redesigned/Kit/SGRGlass.h"
@@ -33,13 +34,13 @@ static char kSearchPane, kSearchDim, kCancelPane;
     _field.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     _field.textColor = UIColor.whiteColor;
     _field.tintColor = SGGreen();
-    _field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"Search settings"
+    _field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:SGVI(@"Search settings")
         attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:1 alpha:0.66]}];
     _field.autocorrectionType = UITextAutocorrectionTypeNo;
     _field.autocapitalizationType = UITextAutocapitalizationTypeNone;
     _field.clearButtonMode = UITextFieldViewModeWhileEditing;
     _field.returnKeyType = UIReturnKeySearch;
-    _field.accessibilityLabel = @"Search mod settings";
+    _field.accessibilityLabel = @"Tìm trong cài đặt Vitrine";
     _field.accessibilityIdentifier = @"vitrine.settings.search.field";
     UIView *iconBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 27, kSearchHeight)];
     UIImageView *icon = SGSymbolView(@"magnifyingglass", 16, UIImageSymbolWeightMedium, 19);
@@ -52,7 +53,7 @@ static char kSearchPane, kSearchDim, kCancelPane;
     _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
     [_cancel setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
     _cancel.tintColor = UIColor.whiteColor;
-    _cancel.accessibilityLabel = @"Close settings search";
+    _cancel.accessibilityLabel = @"Đóng tìm kiếm cài đặt";
     _cancel.accessibilityIdentifier = @"vitrine.settings.search.close";
     [self addSubview:_cancel];
     _cancel.hidden = YES;
@@ -122,7 +123,8 @@ static char kSearchPane, kSearchDim, kCancelPane;
 @end
 
 static NSString *normalized(NSString *text) {
-    return [[(text ?: @"") stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:NSLocale.currentLocale] lowercaseString];
+    NSString *folded = [[(text ?: @"") stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:NSLocale.currentLocale] lowercaseString];
+    return [folded stringByReplacingOccurrencesOfString:@"đ" withString:@"d"];
 }
 
 static NSArray<NSString *> *tokens(NSString *text) {
@@ -134,7 +136,9 @@ static NSArray<NSString *> *tokens(NSString *text) {
 }
 
 static NSString *joined(NSArray<NSString *> *parts) {
-    return [parts componentsJoinedByString:@" › "];
+    NSMutableArray<NSString *> *localizedParts = [NSMutableArray arrayWithCapacity:parts.count];
+    for (NSString *part in parts) [localizedParts addObject:SGVI(part)];
+    return [localizedParts componentsJoinedByString:@" › "];
 }
 
 static BOOL rowVisible(SGModRow *row) { return !row.visible || row.visible(); }
@@ -143,14 +147,19 @@ static void appendEntry(NSMutableArray<SGModSearchEntry *> *entries, SGModRow *r
                         NSArray<NSString *> *parents, NSArray<SGModSearchStep *> *steps, NSString *symbol, UIColor *tint, BOOL alias) {
     if (!title.length) return;
     SGModSearchEntry *entry = [SGModSearchEntry new];
-    entry.title = title;
+    entry.title = SGVI(title);
     entry.breadcrumb = joined(alias ? [parents arrayByAddingObject:row.title] : parents);
-    entry.normalizedTitle = normalized(title);
+    entry.normalizedTitle = normalized(entry.title);
     NSMutableArray *words = [NSMutableArray arrayWithArray:@[title, entry.breadcrumb, row.subtitle ?: @"", row.info ?: @""]];
     if (!alias) {
         if (row.menu) [words addObjectsFromArray:row.menu];
         if (row.segments) [words addObjectsFromArray:row.segments];
         if (row.searchTerms) [words addObjectsFromArray:row.searchTerms];
+    }
+    NSArray<NSString *> *originalWords = [words copy];
+    for (NSString *word in originalWords) {
+        NSString *localized = SGVI(word);
+        if (![localized isEqualToString:word]) [words addObject:localized];
     }
     entry.text = normalized([words componentsJoinedByString:@" "]);
     entry.steps = steps;
@@ -251,7 +260,7 @@ static NSInteger score(SGModSearchEntry *entry, NSArray<NSString *> *words, NSSt
     self.tableView.alwaysBounceVertical = YES;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     __weak typeof(self) weakSelf = self;
-    self.tableView.accessibilityCustomActions = @[[[UIAccessibilityCustomAction alloc] initWithName:@"Search settings" actionHandler:^BOOL(UIAccessibilityCustomAction *action) {
+    self.tableView.accessibilityCustomActions = @[[[UIAccessibilityCustomAction alloc] initWithName:SGVI(@"Search settings") actionHandler:^BOOL(UIAccessibilityCustomAction *action) {
         return [weakSelf accessibleSearch:action];
     }]];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -548,7 +557,7 @@ static NSInteger score(SGModSearchEntry *entry, NSArray<NSString *> *words, NSSt
     }
     if (!_catalog) {
         NSMutableArray *catalog = [NSMutableArray array];
-        collectEntries(_original, @[@"Vitrine"], @[], nil, nil, catalog);
+        collectEntries(_original, @[@"Mod Settings"], @[], nil, nil, catalog);
         _catalog = [catalog copy];
     }
     NSString *phrase = normalized(query);

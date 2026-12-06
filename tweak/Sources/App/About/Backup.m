@@ -30,7 +30,7 @@ static NSDictionary *storedDefaults(void) {
 static void showAlert(NSString *title, NSString *message, UIAlertAction *confirm) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     if (confirm) [alert addAction:confirm];
-    [alert addAction:[UIAlertAction actionWithTitle:confirm ? @"Cancel" : @"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:confirm ? @"Hủy" : @"Đồng ý" style:UIAlertActionStyleCancel handler:nil]];
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
@@ -68,7 +68,7 @@ void SGShareDiagnostics(void) {
     for (NSString *label in SGAdBlockLabels()) {
         NSUInteger checked = SGAdBlockChecked(label);
         [text appendFormat:@"%@: %lu%@\n", label, (unsigned long)SGAdBlockCount(label),
-            checked == NSNotFound ? @"" : [NSString stringWithFormat:@" of %lu", (unsigned long)checked]];
+            checked == NSNotFound ? @"" : [NSString stringWithFormat:@" trên %lu", (unsigned long)checked]];
     }
     // This launch's lines, from the system log: release builds keep none of their own.
     [text appendString:@"\n== log, this launch\n"];
@@ -173,8 +173,8 @@ static void importSettings(NSDictionary *settings) {
         return;
     }
     NSString *mod = [file[@"mod"] isKindOfClass:NSString.class] ? file[@"mod"] : @"unknown";
-    NSString *message = [NSString stringWithFormat:@"Your settings are replaced by the file's, exported from version %@. Anything it does not have goes back to its default, and Spotify restarts.", mod];
-    showAlert(@"Import settings?", message, [UIAlertAction actionWithTitle:@"Import and restart" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    NSString *message = [NSString stringWithFormat:@"Cài đặt sẽ được thay bằng dữ liệu xuất từ phiên bản %@. Các mục thiếu trong tệp trở về mặc định và Spotify sẽ khởi động lại.", mod];
+    showAlert(@"Import settings?", message, [UIAlertAction actionWithTitle:@"Nhập và khởi động lại" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         importSettings(settings);
     }]);
 }

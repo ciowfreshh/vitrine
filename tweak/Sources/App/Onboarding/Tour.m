@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGPageStyle.h"
 #import "Onboarding.h"
 #import "App/About/About.h"
@@ -52,11 +53,11 @@ static UIStackView *cardRow(NSString *symbol, NSString *title, NSString *subtitl
     icon.layer.cornerCurve = kCACornerCurveContinuous;
 
     UILabel *name = [UILabel new];
-    name.text = title;
+    name.text = SGVI(title);
     name.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     name.textColor = UIColor.whiteColor;
     UILabel *line = [UILabel new];
-    line.text = subtitle;
+    line.text = SGVI(subtitle);
     line.font = [UIFont systemFontOfSize:13];
     line.textColor = SGGrey();
     line.numberOfLines = 0;
@@ -329,9 +330,9 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     return line;
 }
 
-// The three switches at the top of the Premium, ads & privacy page, which the No ads card sets together.
+// The ad and upsell switches set together by the onboarding card.
 static NSArray<NSString *> *adKeys(void) {
-    return @[SGKeyHideAds, SGKeyHideUpsells, SGKeyFakePremium];
+    return @[SGKeyHideAds, SGKeyHideUpsells];
 }
 
 static BOOL adFree(void) {
@@ -373,7 +374,7 @@ static BOOL adFree(void) {
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
     config.contentInsets = NSDirectionalEdgeInsetsMake(4, 32, 4, 0);
     config.baseForegroundColor = SGGreen();
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:@"Report a bug" attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]}];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:@"Báo lỗi" attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]}];
     _report = [UIButton buttonWithConfiguration:config primaryAction:[UIAction actionWithHandler:^(UIAction *action) {
         SGOpenURL([SGRepoURL stringByAppendingString:@"/issues"]);
     }]];
@@ -399,7 +400,7 @@ static BOOL adFree(void) {
     } else {
         _noteIcon.image = [UIImage systemImageNamed:@"info.circle.fill"];
         _noteIcon.tintColor = SGGrey();
-        _noteText.text = @"Apple Music style lyrics, the redesigned player and the glass tab bar come with the redesign only.";
+        _noteText.text = @"Giao diện thiết kế mới có lời bài hát kiểu Apple Music, trình phát mới và thanh thẻ dạng kính.";
     }
     _report.hidden = !untested || !SGRepoURL;
     _note.hidden = _redesigned.selected && !untested;
@@ -407,7 +408,7 @@ static BOOL adFree(void) {
     [_column setCustomSpacing:_note.hidden ? 32 : 12 afterView:_legacy];
     // The tips of the picked look: Split Tabs is the redesign's bar's, and the lyrics preview the redesign's page's.
     _splitTip.hidden = !_redesigned.selected;
-    _lyricsTip.text = [(_redesigned.selected ? @"A live preview of the look, the sources in order, and lyrics even where Spotify has none."
+    _lyricsTip.text = [(_redesigned.selected ? @"Xem trước giao diện, sắp xếp nguồn lời và tìm lời cho bài mà Spotify chưa có."
                                              : @"The sources in order, and lyrics even where Spotify has none.")
                        stringByAppendingString:@"\nMod Settings > Lyrics"];
 }
@@ -442,15 +443,15 @@ static BOOL adFree(void) {
 
     BOOL glass = SGRedesignAvailable();
     UILabel *heading = [UILabel new];
-    heading.text = @"Pick your look.";
+    heading.text = @"Chọn giao diện.";
     heading.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
     heading.textColor = UIColor.whiteColor;
     heading.numberOfLines = 0;
 
     NSString *redesign = glass ? @"Looks like Apple Music. Better lyrics, Live Activity."
-                               : [NSString stringWithFormat:@"Looks like Apple Music. Untested on iOS %@.", UIDevice.currentDevice.systemVersion];
+                               : [NSString stringWithFormat:@"Giao diện kiểu Apple Music. Chưa kiểm thử trên iOS %@.", UIDevice.currentDevice.systemVersion];
     _redesigned = [[SGLookCard alloc] initWithSymbol:@"sparkles" title:@"Redesigned" subtitle:redesign];
-    _legacy = [[SGLookCard alloc] initWithSymbol:@"slider.horizontal.3" title:@"Legacy" subtitle:@"More options, still looks like Spotify."];
+    _legacy = [[SGLookCard alloc] initWithSymbol:@"slider.horizontal.3" title:@"Legacy" subtitle:@"Giữ giao diện Spotify với nhiều tùy chỉnh hơn."];
     for (SGLookCard *card in @[_redesigned, _legacy]) [card addTarget:self action:@selector(picked:) forControlEvents:UIControlEventTouchUpInside];
     // The first launch offers the redesign where it is at home; below iOS 26 it waits to be asked for.
     // The tour again from the Mod page shows the stored look.
@@ -459,24 +460,21 @@ static BOOL adFree(void) {
     _legacy.selected = !redesigned;
     _note = [self noteView];
 
-    // Spotify without its ads: one switch for Hide ads, Hide upsells and Spoof Premium. Off leaves each as it
-    // is; the tour again shows on only while all three are. They are read at launch, so on ends in a restart.
+    // Both display options take effect on restart.
     _ads = [UISwitch new];
     _ads.onTintColor = SGGreen();
     _ads.on = adFree();
-    _adsCard = [[SGLookCard alloc] initWithSymbol:@"speaker.slash" title:@"No ads"
-                                         subtitle:@"No ads, no Premium upsells, and Premium spoofed." accessory:_ads];
+    _adsCard = [[SGLookCard alloc] initWithSymbol:@"speaker.slash" title:@"Hide ads and upsells"
+                                         subtitle:@"Ẩn quảng cáo và lời mời nâng cấp trong giao diện." accessory:_ads];
     [_adsCard addTarget:self action:@selector(toggleAds) forControlEvents:UIControlEventTouchUpInside];
     _adsCard.isAccessibilityElement = YES;
-    _adsCard.accessibilityLabel = @"No ads";
-    _adsCard.accessibilityHint = @"No ads, no Premium upsells, and Premium spoofed.";
-    _adsCard.accessibilityValue = _ads.on ? @"On" : @"Off";
+    _adsCard.accessibilityLabel = @"Ẩn quảng cáo và lời mời nâng cấp";
+    _adsCard.accessibilityHint = @"Ẩn quảng cáo và lời mời nâng cấp trong giao diện.";
+    _adsCard.accessibilityValue = _ads.on ? @"Bật" : @"Tắt";
     if (@available(iOS 17.0, *)) _adsCard.accessibilityTraits = UIAccessibilityTraitToggleButton;
     else _adsCard.accessibilityTraits = UIAccessibilityTraitButton;
     UILabel *adsText = [UILabel new];
-    adsText.text = @"Three switches of Premium, ads & privacy, applied at the restart; off leaves each as it is. Spoof Premium is "
-                   @"untested and can end in a forced logout; a Premium account gains nothing from it. Offline, audio quality and "
-                   @"sessions stay the server's.";
+    adsText.text = @"Thay đổi có hiệu lực sau khi khởi động lại Spotify.";
     UIStackView *adsNote = noteLine(SGSymbolView(@"info.circle.fill", 15, UIImageSymbolWeightSemibold, 22), adsText);
     adsNote.arrangedSubviews.firstObject.tintColor = SGGrey();
     adsNote.layoutMargins = UIEdgeInsetsMake(4, 4, 0, 4);
@@ -486,25 +484,23 @@ static BOOL adFree(void) {
     _sponsorBlock.onTintColor = SGGreen();
     _sponsorBlock.on = SGHidden(SGKeySponsorBlockEnabled);
     _sponsorBlockCard = [[SGLookCard alloc] initWithSymbol:@"shield.lefthalf.filled" title:@"SponsorBlock"
-                                                  subtitle:@"Skip sponsored segments and filler in podcasts." accessory:_sponsorBlock];
+                                                  subtitle:@"Bỏ qua đoạn tài trợ và đoạn đệm trong podcast." accessory:_sponsorBlock];
     [_sponsorBlockCard addTarget:self action:@selector(toggleSponsorBlock) forControlEvents:UIControlEventTouchUpInside];
     _sponsorBlockCard.isAccessibilityElement = YES;
     _sponsorBlockCard.accessibilityLabel = @"SponsorBlock";
-    _sponsorBlockCard.accessibilityHint = @"Skip sponsored segments and filler in podcasts.";
-    _sponsorBlockCard.accessibilityValue = _sponsorBlock.on ? @"On" : @"Off";
+    _sponsorBlockCard.accessibilityHint = @"Bỏ qua đoạn tài trợ và đoạn đệm trong podcast.";
+    _sponsorBlockCard.accessibilityValue = _sponsorBlock.on ? @"Bật" : @"Tắt";
     if (@available(iOS 17.0, *)) _sponsorBlockCard.accessibilityTraits = UIAccessibilityTraitToggleButton;
     else _sponsorBlockCard.accessibilityTraits = UIAccessibilityTraitButton;
     UILabel *sponsorBlockText = [UILabel new];
-    sponsorBlockText.text = @"Skips segments submitted by listeners to sponsor.ajay.app, with an Undo banner after each skip. "
-                            @"Newer or less common episodes may not be marked yet. "
-                            @"Categories and behavior live in Mod Settings > Premium, ads & privacy.";
+    sponsorBlockText.text = @"Bỏ qua các đoạn người nghe gửi lên sponsor.ajay.app và hiện nút Hoàn tác sau mỗi lần bỏ qua. Tập mới hoặc ít người nghe có thể chưa được đánh dấu. Xem danh mục và hành vi trong Cài đặt Vitrine > Premium, quảng cáo và quyền riêng tư.";
     UIStackView *sponsorBlockNote = noteLine(SGSymbolView(@"info.circle.fill", 15, UIImageSymbolWeightSemibold, 22), sponsorBlockText);
     sponsorBlockNote.arrangedSubviews.firstObject.tintColor = SGGrey();
     sponsorBlockNote.layoutMargins = UIEdgeInsetsMake(4, 4, 0, 4);
     sponsorBlockNote.layoutMarginsRelativeArrangement = YES;
 
     UILabel *tipsHeading = [UILabel new];
-    tipsHeading.text = @"Easy to miss";
+    tipsHeading.text = @"Dễ bỏ sót";
     tipsHeading.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     tipsHeading.textColor = UIColor.whiteColor;
     UIView *tips = [self tipsView];
@@ -528,10 +524,10 @@ static BOOL adFree(void) {
     [scroll addSubview:column];
     [self.view addSubview:scroll];
 
-    _primary = SGOnboardingButton(@"Start listening");
+    _primary = SGOnboardingButton(@"Bắt đầu nghe");
     [_primary addTarget:self action:@selector(finish) forControlEvents:UIControlEventTouchUpInside];
     UILabel *footer = [UILabel new];
-    footer.text = @"Hold Home to open settings.";
+    footer.text = @"Nhấn giữ Trang chủ để mở cài đặt.";
     footer.font = [UIFont systemFontOfSize:13];
     footer.textColor = SGGrey();
     footer.textAlignment = NSTextAlignmentCenter;
@@ -606,13 +602,13 @@ static BOOL adFree(void) {
 
 - (void)toggleAds {
     [_ads setOn:!_ads.on animated:YES];
-    _adsCard.accessibilityValue = _ads.on ? @"On" : @"Off";
+    _adsCard.accessibilityValue = _ads.on ? @"Bật" : @"Tắt";
     [self refresh];
 }
 
 - (void)toggleSponsorBlock {
     [_sponsorBlock setOn:!_sponsorBlock.on animated:YES];
-    _sponsorBlockCard.accessibilityValue = _sponsorBlock.on ? @"On" : @"Off";
+    _sponsorBlockCard.accessibilityValue = _sponsorBlock.on ? @"Bật" : @"Tắt";
     [self refresh];
 }
 
@@ -624,7 +620,7 @@ static BOOL adFree(void) {
 
 - (void)refresh {
     UIButtonConfiguration *config = _primary.configuration;
-    NSString *title = self.needsRestart ? @"Restart Spotify" : @"Start listening";
+    NSString *title = self.needsRestart ? @"Khởi động lại Spotify" : @"Bắt đầu nghe";
     config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]}];
     _primary.configuration = config;
 }

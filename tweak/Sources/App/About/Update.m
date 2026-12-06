@@ -8,6 +8,7 @@
 // Spotify comes up (UpdateNotice.m) and when Mod Settings opens, at most once every six hours either way, and on demand from the page. Off while
 // SGUpdateURL is nil.
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "About.h"
 
 NSString *const SGUpdateURL = @"https://api.github.com/repos/My-Name-Is-Jeff/vitrine/releases?per_page=100";
@@ -193,13 +194,13 @@ NSString *SGUpdateVersion(void) {
 // What the Updates row shows on the right; the page's own ticker reads it while the page is open,
 // so the async check lands in the cell without anything having to be told about it.
 NSString *SGUpdateStatus(void) {
-    if (!SGUpdateURL) return @"off";
-    if (sg_running) return @"checking…";
-    if (sg_failure) return sg_failure;
+    if (!SGUpdateURL) return @"Tắt";
+    if (sg_running) return @"Đang kiểm tra…";
+    if (sg_failure) return SGVI(sg_failure);
     NSString *latest = SGUpdateVersion();
-    if (latest) return [latest stringByAppendingString:@" is out"];
-    if (SGUpdateChecked()) return @"up to date";
-    return @"not checked";
+    if (latest) return [NSString stringWithFormat:@"Đã có bản %@", latest];
+    if (SGUpdateChecked()) return @"Đã cập nhật";
+    return @"Chưa kiểm tra";
 }
 
 #pragma mark - the check

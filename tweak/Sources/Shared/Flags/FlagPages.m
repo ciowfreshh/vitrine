@@ -22,7 +22,7 @@ static NSArray<SGModSection *> *known(NSArray<SGModSection *> *sections) {
 }
 
 static UIViewController *martiniPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"AI Chat (Martini)" intro:SGRestartNote sections:known(@[
+    return [[SGModPage alloc] initWithTitle:@"Trò chuyện AI (Martini)" intro:SGRestartNote sections:known(@[
         SGSection(@"On Home", @[
             SGFlagRow(@"Chat entry point", @"ios-home-evopage-impl.interactive_entrypoint_enabled"),
             SGFlagRow(@"Martini behind it", @"ios-home-evopage-impl.interactive_entrypoint_martini_enabled"),
@@ -43,7 +43,7 @@ static UIViewController *martiniPage(void) {
 }
 
 UIViewController *SGLabsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Labs" intro:@"Unreleased features; some do nothing on your version. Changes apply after you restart Spotify." sections:known(@[
+    return [[SGModPage alloc] initWithTitle:@"Thử nghiệm" intro:@"Unreleased features; some do nothing on your version. Changes apply after you restart Spotify." sections:known(@[
         SGSection(nil, @[
             SGWithSymbol(SGIndexedPageRow(@"AI Chat (Martini)", ^UIViewController *{ return martiniPage(); }), @"bubble.left.and.bubble.right"),
         ]),

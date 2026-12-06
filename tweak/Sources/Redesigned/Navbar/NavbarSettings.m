@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Navbar.h"
@@ -142,7 +143,7 @@ typedef NS_ENUM(NSInteger, SGRSplitSection) {
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Split Tabs";
+    self.title = @"Tách thẻ";
     return self;
 }
 
@@ -215,21 +216,22 @@ typedef NS_ENUM(NSInteger, SGRSplitSection) {
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = SGDequeueCell(table, @"split");
     if (path.section == SGRSplitSectionAdd) {
-        SGFillCell(cell, @"Add a tab", nil, SGRAccent(), nil);
+        SGFillCell(cell, @"Thêm thẻ", nil, SGRAccent(), nil);
         cell.accessibilityTraits = UIAccessibilityTraitButton;
     } else if (path.section == SGRSplitSectionApart) {
         NSDictionary *entry = _split[(NSUInteger)path.row];
-        SGFillCell(cell, entry[SGRNavbarTitle], nil, nil, nil);
+        NSString *name = entry[SGRNavbarURI] ? entry[SGRNavbarTitle] : SGVI(entry[SGRNavbarTitle]);
+        SGFillCell(cell, name, nil, nil, nil);
         UIListContentConfiguration *content = (UIListContentConfiguration *)cell.contentConfiguration;
         content.image = glyphFor(entry, NO);
         content.imageProperties.tintColor = UIColor.whiteColor;
         content.imageProperties.maximumSize = CGSizeMake(24, 24);
         content.imageProperties.reservedLayoutSize = CGSizeMake(28, 28);
         cell.contentConfiguration = content;
-        cell.accessibilityHint = entry[SGRNavbarURI] ? @"Opens the tab to edit it" : nil;
+        cell.accessibilityHint = entry[SGRNavbarURI] ? @"Mở phần chỉnh sửa thẻ" : nil;
     } else {
-        SGFillCell(cell, _stock[(NSUInteger)path.row], nil, nil, nil);
-        cell.accessibilityHint = @"Moves the tab to the right end of the bar";
+        SGFillCell(cell, SGVI(_stock[(NSUInteger)path.row]), nil, nil, nil);
+        cell.accessibilityHint = @"Đưa thẻ về cuối bên phải";
     }
     return cell;
 }
@@ -406,7 +408,7 @@ static char kPreviewMainGlassKey, kPreviewApartGlassKey, kPreviewMainDimKey, kPr
     [self addSubview:_main];
     [self addSubview:_apart];
     self.isAccessibilityElement = YES;
-    self.accessibilityLabel = @"Tab bar preview";
+    self.accessibilityLabel = @"Xem trước thanh thẻ";
     return self;
 }
 
@@ -700,7 +702,7 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Tab bar";
+    self.title = @"Thanh thẻ";
     return self;
 }
 
@@ -712,8 +714,8 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
     _header = [UIView new];
     [_header addSubview:_preview];
     self.tableView.tableHeaderView = _header;
-    _withNames = [[SGRLabelCard alloc] initWithTitle:@"Icons and names" names:YES];
-    _iconsOnly = [[SGRLabelCard alloc] initWithTitle:@"Icons only" names:NO];
+    _withNames = [[SGRLabelCard alloc] initWithTitle:@"Biểu tượng và tên" names:YES];
+    _iconsOnly = [[SGRLabelCard alloc] initWithTitle:@"Chỉ biểu tượng" names:NO];
     for (SGRLabelCard *card in @[_withNames, _iconsOnly]) [card addTarget:self action:@selector(labelsPicked:) forControlEvents:UIControlEventTouchUpInside];
     _entries = navbarEntries();
     [self showChoices];
@@ -839,7 +841,8 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
     SGRTabCell *cell = [table dequeueReusableCellWithIdentifier:@"tab"] ?: [[SGRTabCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"tab"];
     NSDictionary *entry = _entries[(NSUInteger)path.row];
     BOOL hidden = [entry[SGRNavbarHidden] boolValue];
-    SGFillCell(cell, entry[SGRNavbarTitle], [splitStockIDs() containsObject:entry[SGRNavbarID]] ? @"Apart, on the right" : nil, hidden ? SGGrey() : nil, nil);
+    NSString *name = entry[SGRNavbarURI] ? entry[SGRNavbarTitle] : SGVI(entry[SGRNavbarTitle]);
+    SGFillCell(cell, name, [splitStockIDs() containsObject:entry[SGRNavbarID]] ? @"Tách riêng bên phải" : nil, hidden ? SGGrey() : nil, nil);
     UIListContentConfiguration *content = (UIListContentConfiguration *)cell.contentConfiguration;
     content.image = glyphFor(entry, NO);
     content.imageProperties.tintColor = hidden ? SGGrey() : UIColor.whiteColor;
@@ -852,8 +855,8 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
     cell.contentConfiguration = content;
     cell.separatorInset = UIEdgeInsetsMake(0, 52, 0, 0);
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    cell.accessibilityValue = hidden ? @"Hidden" : @"Shown";
-    cell.accessibilityHint = entry[SGRNavbarURI] ? @"Opens the tab to edit it" : @"Shows or hides the tab";
+    cell.accessibilityValue = hidden ? @"Đã ẩn" : @"Đang hiện";
+    cell.accessibilityHint = entry[SGRNavbarURI] ? @"Mở phần chỉnh sửa thẻ" : @"Hiện hoặc ẩn thẻ";
 
     if (!cell.check) {
         cell.check = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -863,8 +866,8 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightRegular];
     [cell.check setImage:[UIImage systemImageNamed:hidden ? @"circle" : @"checkmark.circle.fill" withConfiguration:size] forState:UIControlStateNormal];
     cell.check.tintColor = hidden ? SGGrey() : SGRAccent();
-    cell.check.accessibilityLabel = [NSString stringWithFormat:@"Show %@ on the bar", entry[SGRNavbarTitle]];
-    cell.check.accessibilityValue = hidden ? @"Off" : @"On";
+    cell.check.accessibilityLabel = [NSString stringWithFormat:@"Hiện %@ trên thanh", name];
+    cell.check.accessibilityValue = hidden ? @"Tắt" : @"Bật";
     return cell;
 }
 
@@ -875,7 +878,7 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
     switch (path.section) {
         case SGRNavbarSectionSwitch: {
             if (path.row == 1) {
-                SGFillCell(cell, @"Tabs in the accent", @"Icons and names glow only inside the tab lens; white outside", nil, nil);
+                SGFillCell(cell, @"Thẻ dùng màu nhấn", @"Biểu tượng và tên có màu khi nằm trong vùng kính của thẻ, ngoài vùng đó vẫn màu trắng", nil, nil);
                 UISwitch *toggle = [UISwitch new];
                 toggle.onTintColor = SGGreen();
                 toggle.on = SGFlag(SGRKeyTabAccent, NO);
@@ -883,7 +886,7 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
                 cell.accessoryView = toggle;
                 break;
             }
-            SGFillCell(cell, @"Custom tab bar", @"Your order, hidden tabs and tabs you add", nil, nil);
+            SGFillCell(cell, @"Thanh thẻ tùy chỉnh", @"Sắp xếp, ẩn và thêm thẻ theo ý bạn", nil, nil);
             UISwitch *toggle = [UISwitch new];
             toggle.onTintColor = SGGreen();
             toggle.on = SGEnabled(SGRKeyNavbar);
@@ -893,12 +896,12 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
         }
         case SGRNavbarSectionLinks:
             // Links in the accent color, as the system's own actions in a list are.
-            SGFillCell(cell, path.row == 0 ? @"Add a tab" : @"Use Spotify's tabs", nil, SGRAccent(), nil);
+            SGFillCell(cell, path.row == 0 ? @"Thêm thẻ" : @"Dùng các thẻ của Spotify", nil, SGRAccent(), nil);
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
         default:
-            SGFillCell(cell, @"Split tabs", @"Place chosen tabs apart on the right", nil, @"rectangle.split.2x1");
+            SGFillCell(cell, @"Tách thẻ", @"Đặt các thẻ đã chọn riêng bên phải", nil, @"rectangle.split.2x1");
             cell.accessoryView = SGSymbolView(@"chevron.right", 13, UIImageSymbolWeightSemibold, 16);
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             break;
@@ -1032,11 +1035,11 @@ typedef NS_ENUM(NSInteger, SGRNavbarSection) {
 }
 
 - (void)reset {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Use Spotify's tabs"
-                                                                  message:@"Every tab of Spotify's comes back where Spotify put it, the tabs you added go, and no tab is split apart."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Dùng các thẻ của Spotify"
+                                                                  message:@"Khôi phục các thẻ mặc định của Spotify, xóa các thẻ đã thêm và hủy tách thẻ."
                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đặt lại" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         SGRSetNavbarLayout(@[]);
         SGRSetNavbarSplit(@[]);
         SGRRefreshTabBar();

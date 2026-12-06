@@ -4,13 +4,11 @@
 #import "Shared/Privacy/Privacy.h"
 #import "Shared/SponsorBlock/SGSponsorBlock.h"
 
-NSString *const SGFakePremiumWarning = @"This is the part of EeveeSpotify Spotify's takedown went after, and it has not been tested here. It can end in a forced logout or worse for the account. A Premium account gains nothing from it.";
-
 // Every switch here forces a flag Spotify ships on to off, so the titles name the blocking: on stops
 // the thing, off is Spotify's own value. Hide ads and Hide upsells already force the first two
 // sections off, which locks those rows.
 static UIViewController *adFlagsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Ad and upsell flags" intro:SGRestartNote sections:@[
+    return [[SGModPage alloc] initWithTitle:@"Cờ quảng cáo và mời nâng cấp" intro:SGRestartNote sections:@[
         SGNotedSection(@"Ads", @[
             SGKillRow(@"Block the ad when the app opens", @"ios-feature-adonappopen.enabled"),
             SGKillRow(@"Block its CTA card", @"ios-feature-adonappopen.cta_card_enabled"),
@@ -44,16 +42,13 @@ UIViewController *SGAdsSettingsPage(void) {
         [counts addObject:SGStatRow(label, ^NSString *{
             NSUInteger checked = SGAdBlockChecked(label);
             return checked == NSNotFound ? @(SGAdBlockCount(label)).stringValue
-                : [NSString stringWithFormat:@"%lu of %lu", (unsigned long)SGAdBlockCount(label), (unsigned long)checked];
+                : [NSString stringWithFormat:@"%lu trên %lu", (unsigned long)SGAdBlockCount(label), (unsigned long)checked];
         })];
     }
     [counts addObject:SGStatRow(@"Total", ^NSString *{
         return @(SGAdBlockCount(nil)).stringValue;
     })];
     [counts addObject:SGActionRow(@"Reset the counters", nil, ^{ SGResetAdBlock(); })];
-
-    SGModRow *fakePremium = SGOptionRow(@"Spoof Premium", nil, SGKeyFakePremium);
-    fakePremium.warning = SGFakePremiumWarning;
 
     // The redesign's Search keeps only its category cards, so the video carousel switch is the native look's.
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithObjects:
@@ -70,15 +65,12 @@ UIViewController *SGAdsSettingsPage(void) {
     sponsorBlockPage.value = ^NSString *{ return SGSponsorBlockSummary(); };
     sponsorBlockPage.waitsOn = SGKeySponsorBlockEnabled;
 
-    return [[SGModPage alloc] initWithTitle:@"Premium, ads & privacy" intro:SGRestartNote sections:@[
-        SGNotedSection(@"Ads", ads, @"Audio ads between songs need Spoof Premium."),
+    return [[SGModPage alloc] initWithTitle:@"Premium, quảng cáo và quyền riêng tư" intro:SGRestartNote sections:@[
+        SGSection(@"Ads", ads),
         SGNotedSection(@"Podcasts", @[
             sponsorBlock,
             sponsorBlockPage,
         ], @"Skips segments submitted to sponsor.ajay.app. Changes take effect immediately."),
-        SGNotedSection(@"Premium", @[
-            SGWithSymbol(fakePremium, @"crown"),
-        ], @"Free accounts only."),
         SGPrivacySection(),
         SGNotedSection(@"Ads blocked so far", counts,
                        @"\"3 of 214\" is 3 stopped of 214 checked. 0 of 0 means Spotify never asked, so that part does nothing on this version."),

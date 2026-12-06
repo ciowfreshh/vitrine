@@ -1,4 +1,5 @@
 #import "SGPageStyle.h"
+#import "Core/SGVietnamese.h"
 #import "Core/SGCore.h"
 
 // The rows' title font of Spotify's settings list ([0]) and of its side drawer ([1]).
@@ -77,7 +78,7 @@ UIImageView *SGSymbolView(NSString *name, CGFloat size, UIImageSymbolWeight weig
 // A gray note in a wrapper view, for the table header and footer.
 UIView *SGNote(NSString *text) {
     UILabel *label = [UILabel new];
-    label.text = text;
+    label.text = SGVI(text);
     label.font = SGSubtitleFont();
     label.adjustsFontForContentSizeCategory = YES;
     label.textColor = SGGrey();
@@ -220,7 +221,7 @@ void SGFillCell(UITableViewCell *cell, NSString *title, NSString *subtitle, UICo
 
 UIView *SGSectionHeader(UITableView *table, NSString *title) {
     UILabel *label = [UILabel new];
-    label.text = title.uppercaseString;
+    label.text = SGVI(title).uppercaseString;
     label.font = SGSubtitleFont();
     label.adjustsFontForContentSizeCategory = YES;
     label.textColor = SGGrey();
@@ -247,12 +248,12 @@ static CGFloat footerTextHeight(UITableView *table, NSString *text) {
 
 UIView *SGSectionFooter(UITableView *table, NSString *text) {
     UILabel *label = [UILabel new];
-    label.text = text;
+    label.text = SGVI(text);
     label.font = SGSubtitleFont();
     label.adjustsFontForContentSizeCategory = YES;
     label.textColor = SGGrey();
     label.numberOfLines = 0;
-    label.frame = CGRectMake(16, kFooterTop, table.bounds.size.width - 32, footerTextHeight(table, text));
+    label.frame = CGRectMake(16, kFooterTop, table.bounds.size.width - 32, footerTextHeight(table, label.text));
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, table.bounds.size.width, SGSectionFooterHeight(table, text))];
     [footer addSubview:label];
@@ -260,7 +261,7 @@ UIView *SGSectionFooter(UITableView *table, NSString *text) {
 }
 
 CGFloat SGSectionFooterHeight(UITableView *table, NSString *text) {
-    return kFooterTop + footerTextHeight(table, text) + kFooterBottom;
+    return kFooterTop + footerTextHeight(table, SGVI(text)) + kFooterBottom;
 }
 
 UITableViewCell *SGDequeueCell(UITableView *table, NSString *identifier) {
@@ -358,8 +359,8 @@ void SGOpenURL(NSString *url) {
 }
 
 void SGOfferRestart(NSString *message) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Restart Spotify" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Restart now" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Khởi động lại Spotify" message:SGVI(message) preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Để sau" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Khởi động lại ngay" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }

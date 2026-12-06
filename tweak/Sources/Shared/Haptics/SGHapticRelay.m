@@ -102,11 +102,11 @@ static void offerUpdate(void) {
         UIViewController *top = SGTopController();
         if (!top || !SGHapticAddonOutdated() || [top isKindOfClass:UIAlertController.class]) return;
         [defaults setInteger:kSGRelayAddonBuild forKey:kUpdateOfferedKey];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Update Vitrine Addon"
-            message:@"This Vitrine comes with a newer Vitrine Addon than the one installed. Tap Update, pick Sileo or Filza, install it, then respring."
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Cập nhật Vitrine Addon"
+            message:@"Bản Vitrine này có tiện ích mới hơn. Chạm Cập nhật, mở bằng Sileo hoặc Filza, cài tiện ích rồi tải lại màn hình chính."
             preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cập nhật" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Để sau" style:UIAlertActionStyleCancel handler:nil]];
         [top presentViewController:alert animated:YES completion:nil];
         SGLog(@"music haptics: the add-on's build %llu is older than this Vitrine's %d, its update offered", (unsigned long long)sg_installedBuild, kSGRelayAddonBuild);
     });
@@ -115,15 +115,15 @@ static void offerUpdate(void) {
 void SGHapticAddonExplain(NSString *feature) {
     BOOL carried = SGHapticAddonPackage() != nil;
     NSString *message = carried
-        ? [NSString stringWithFormat:@"%@ is played by SpringBoard, through a small add-on that comes with Vitrine. Tap Install, pick Sileo or Filza, install it, then respring. The switch stays on and works once the add-on is there.", feature]
-        : [NSString stringWithFormat:@"%@ is played by SpringBoard, through a small add-on that comes inside Vitrine's IPA. This install has no copy of it: install Vitrine from its IPA, then turn the switch on again to put the add-on in place.", feature];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Needs Vitrine Addon" message:message
+        ? [NSString stringWithFormat:@"SpringBoard chạy %@ qua tiện ích đi kèm Vitrine. Chạm Cài đặt, chọn Sileo hoặc Filza, cài tiện ích rồi tải lại màn hình chính. Tính năng sẽ hoạt động khi đã cài.", feature]
+        : [NSString stringWithFormat:@"SpringBoard chạy %@ qua tiện ích có trong IPA Vitrine. Bản cài hiện tại thiếu tiện ích. Hãy cài Vitrine từ IPA rồi bật lại công tắc.", feature];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Cần tiện ích Vitrine Addon" message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     if (carried) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"Install" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cài đặt" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGHapticAddonShareSoon(); }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Để sau" style:UIAlertActionStyleCancel handler:nil]];
     } else {
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Đồng ý" style:UIAlertActionStyleCancel handler:nil]];
     }
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }

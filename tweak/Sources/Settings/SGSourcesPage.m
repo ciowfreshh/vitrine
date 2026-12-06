@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "SGPage.h"
 #import "SGPageStyle.h"
 #import "SGSourcesPage.h"
@@ -99,8 +100,9 @@ typedef NS_ENUM(NSInteger, SGSourcesSection) {
     SGSource *provider = [self sourceFor:[self keysIn:path.section][(NSUInteger)path.row]];
     BOOL on = path.section == SGSourcesSectionOn;
     // The asked ones are numbered, so the order reads as an order rather than a list.
-    NSString *title = on ? [NSString stringWithFormat:@"%ld. %@", (long)path.row + 1, provider.name] : provider.name;
-    SGFillCell(cell, title, provider.detail, on ? nil : SGGrey(), on ? @"checkmark.circle.fill" : @"circle");
+    NSString *name = SGVI(provider.name);
+    NSString *title = on ? [NSString stringWithFormat:@"%ld. %@", (long)path.row + 1, name] : name;
+    SGFillCell(cell, title, SGVI(provider.detail), on ? nil : SGGrey(), on ? @"checkmark.circle.fill" : @"circle");
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
 }
@@ -160,7 +162,7 @@ typedef NS_ENUM(NSInteger, SGSourcesSection) {
 UIViewController *SGSourcesPageMake(NSString *title, NSString *note, NSArray<SGSource *> *all,
                                     NSArray<NSString *> *(^order)(void), void (^setOrder)(NSArray<NSString *> *keys)) {
     SGSourcesPage *page = [[SGSourcesPage alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    page.title = title;
+    page.title = SGVI(title);
     page.note = note;
     page.all = all;
     page.order = order;

@@ -182,7 +182,7 @@ static NSString *summary(void) {
         [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
         bytes += size.longLongValue;
     }
-    return sg_summary = [NSString stringWithFormat:@"%lu · %@", (unsigned long)all.count,
+    return sg_summary = [NSString stringWithFormat:@"%lu bài · %@", (unsigned long)all.count,
             [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile]];
 }
 
@@ -190,13 +190,13 @@ SGModRow *SGSavedLyricsRow(void) {
     return SGStatActionRow(@"Saved lyrics", @"Songs played before show their lyrics without asking a source",
                            ^NSString *{ return summary(); }, ^{
         if (!files().count) return;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Delete saved lyrics?"
-            message:@"Songs played before ask the sources for their lyrics again." preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Xóa lời bài hát đã lưu?"
+            message:@"Khi phát lại một bài, Vitrine sẽ lấy lại lời từ các nguồn." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Xóa" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             SGLyricsCacheDelete(nil);
             SGLog(@"lyrics: saved lyrics deleted");
         }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
         SGPresentDark(alert);
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });

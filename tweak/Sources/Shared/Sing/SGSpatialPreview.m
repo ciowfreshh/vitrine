@@ -390,15 +390,12 @@ static CAGradientLayer *floorLight(CGPoint at, CGFloat size, UIColor *color, CGF
 - (void)updateCaption {
     NSString *text;
     if (_live) {
-        text = SGSingSpatial() ? @"Following your head. Turn it, and the voice keeps its place in the room while the rest of the song turns "
-                                 @"with you; stay turned, and it comes round in front again."
+        text = SGSingSpatial() ? @"Đang theo dõi chuyển động đầu. Khi bạn quay đầu, giọng hát giữ vị trí còn nhạc nền xoay theo. Giữ nguyên hướng mới để giọng hát trở lại phía trước."
                                : @"Following your head. Turn Spatial voice on to hear the voice keep its place as you turn.";
     } else if (_allowed == CMAuthorizationStatusDenied || _allowed == CMAuthorizationStatusRestricted) {
-        text = @"Motion & Fitness is off for Spotify, so the voice stays ahead. Settings > Privacy & Security > Motion & Fitness "
-               @"turns it on.";
+        text = @"Spotify chưa có quyền Chuyển động & Thể chất, nên giọng hát luôn ở phía trước. Hãy cấp quyền trong Cài đặt > Quyền riêng tư & Bảo mật > Chuyển động & Thể chất.";
     } else {
-        text = @"Preview. With AirPods that track your head, it follows yours: turn, and the voice keeps its place in the room "
-               @"while the rest of the song turns with you.";
+        text = @"Xem trước. Khi dùng AirPods hỗ trợ theo dõi đầu, giọng hát giữ vị trí trong không gian còn nhạc nền xoay theo bạn.";
     }
     if ([text isEqualToString:_caption.text]) return;
     if (_caption.text) {
@@ -418,7 +415,7 @@ static CAGradientLayer *floorLight(CGPoint at, CGFloat size, UIColor *color, CGF
 - (NSString *)accessibilityValue {
     if (!_live) return _caption.text;
     long degrees = lround(fabs(remainder(_angle, 2 * M_PI)) * 180 / M_PI);
-    NSString *where = degrees < 3 ? @"The voice is in front of you" : [NSString stringWithFormat:@"The voice is %ld degrees to your %@",
+    NSString *where = degrees < 3 ? @"The voice is in front of you" : [NSString stringWithFormat:@"Giọng hát lệch %ld độ về bên %@",
                                                                        degrees, remainder(_angle, 2 * M_PI) > 0 ? @"right" : @"left"];
     return [NSString stringWithFormat:@"%@. %@", where, _caption.text];
 }

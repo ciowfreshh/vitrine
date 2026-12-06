@@ -19,7 +19,7 @@ static NSString *bandName(double hz) {
 }
 
 static NSString *spokenBand(double hz) {
-    return hz < 1000 ? [NSString stringWithFormat:@"%g hertz", hz] : [NSString stringWithFormat:@"%g kilohertz", hz / 1000];
+    return hz < 1000 ? [NSString stringWithFormat:@"%g héc", hz] : [NSString stringWithFormat:@"%g kilôhéc", hz / 1000];
 }
 
 // A real minus, and no sign on zero.
@@ -151,7 +151,7 @@ static NSString *signedNumber(double value, int decimals) {
         element.band = i;
         element.accessibilityLabel = spokenBand(_bands[i]);
         element.accessibilityTraits = UIAccessibilityTraitAdjustable;
-        element.accessibilityHint = @"Double tap and hold, then drag up or down, or swipe up or down to adjust.";
+        element.accessibilityHint = @"Chạm hai lần rồi giữ và kéo lên hoặc xuống. Bạn cũng có thể vuốt lên hoặc xuống để điều chỉnh.";
         [_elements addObject:element];
     }
 
@@ -169,7 +169,7 @@ static NSString *signedNumber(double value, int decimals) {
 
     _reset = [self barButton:@"Reset" color:SGGrey()];
     [_reset addTarget:self action:@selector(resetTapped) forControlEvents:UIControlEventTouchUpInside];
-    _reset.accessibilityHint = _equalizer ? @"Every band back to zero." : @"Every point back to zero.";
+    _reset.accessibilityHint = _equalizer ? @"Đặt lại tất cả các dải tần về 0." : @"Đặt lại tất cả các điểm về 0.";
     if (_equalizer) {
         _presets = [self barButton:@"Custom" color:UIColor.whiteColor];
         UIButtonConfiguration *config = _presets.configuration;
@@ -178,10 +178,10 @@ static NSString *signedNumber(double value, int decimals) {
         config.imagePadding = 5;
         _presets.configuration = config;
         _presets.showsMenuAsPrimaryAction = YES;
-        _presets.accessibilityLabel = @"Preset";
+        _presets.accessibilityLabel = @"Cấu hình có sẵn";
     } else {
         _name = [UILabel new];
-        _name.text = @"Amount";
+        _name.text = @"Mức độ";
         _name.textColor = UIColor.whiteColor;
         _name.accessibilityTraits = UIAccessibilityTraitHeader;
         [self addSubview:_name];
@@ -404,7 +404,7 @@ static NSString *signedNumber(double value, int decimals) {
     NSArray<NSString *> *names = SGDSPEqualizerPresetNames();
     NSInteger match = [self matchingPreset];
     UIButtonConfiguration *config = _presets.configuration;
-    config.title = match >= 0 ? names[(NSUInteger)match] : @"Custom";
+    config.title = match >= 0 ? names[(NSUInteger)match] : @"Tùy chỉnh";
     _presets.configuration = config;
     _presets.accessibilityValue = config.title;
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];

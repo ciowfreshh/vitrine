@@ -23,6 +23,7 @@
 //
 // Threading: main thread only.
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -74,7 +75,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitImage;
-    self.accessibilityLabel = @"Player preview";
+    self.accessibilityLabel = @"Xem trước trình phát";
 
     _field = [[SGRArtworkField alloc] initWithFrame:frame];
     _field.showsBackdrop = YES;
@@ -149,7 +150,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
 - (void)reloadTrack {
     SPTPlayerState *state = SGPlayerState();
     SGShownTrack *shown = SGShownTrackNow();
-    _title.text = shown.title ?: @"Not Playing";
+    _title.text = shown.title ?: @"Không phát";
     _artist.text = shown.artist ?: @"";
     _position = shown.current && state.duration > 0 ? MIN(1, MAX(0, state.position / state.duration)) : 0;
     // The clip covers the field, and the hills move over it, which then holds still, as in the player.
@@ -202,7 +203,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
         if (self->_visualiser) [self insertSubview:self->_visualiser aboveSubview:self->_field];
         self->_field.motionHeld = SGPlayerState().isPaused || self->_motion != nil || self->_visualiser != nil;
     };
-    self.accessibilityValue = [SGRPlayerBackgroundNames()[(NSUInteger)kind] stringByAppendingString:@" background"];
+    self.accessibilityValue = [NSString stringWithFormat:@"Nền: %@", SGVI(SGRPlayerBackgroundNames()[(NSUInteger)kind])];
     if (animated && self.window) {
         // A crossfade, which Reduce Motion keeps: nothing moves.
         [UIView transitionWithView:self duration:SGRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowAnimatedContent
@@ -253,9 +254,11 @@ static NSArray<NSString *> *backgroundNotes(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.showcase = [[SGRPlayerShowcase alloc] initWithFrame:CGRectMake(0, 0, 320, kCardMinHeight)];
-    self.backgrounds = [[UISegmentedControl alloc] initWithItems:SGRPlayerBackgroundNames()];
+    NSMutableArray<NSString *> *backgrounds = [NSMutableArray array];
+    for (NSString *name in SGRPlayerBackgroundNames()) [backgrounds addObject:SGVI(name)];
+    self.backgrounds = [[UISegmentedControl alloc] initWithItems:backgrounds];
     self.backgrounds.selectedSegmentIndex = SGRPlayerBackground();
-    self.backgrounds.accessibilityLabel = @"Background";
+    self.backgrounds.accessibilityLabel = @"Nền";
     self.backgrounds.apportionsSegmentWidthsByContent = YES;
     [self.backgrounds addTarget:self action:@selector(backgroundPicked) forControlEvents:UIControlEventValueChanged];
     _header = [UIView new];
@@ -271,7 +274,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
 }
 
 - (void)showNote {
-    _note.text = backgroundNotes()[(NSUInteger)SGRPlayerBackground()];
+    _note.text = SGVI(backgroundNotes()[(NSUInteger)SGRPlayerBackground()]);
     [self.view setNeedsLayout];
 }
 
@@ -294,7 +297,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
     measure.font = _note.font;
     measure.numberOfLines = 0;
     for (NSString *text in backgroundNotes()) {
-        measure.text = text;
+        measure.text = SGVI(text);
         room = MAX(room, ceil([measure sizeThatFits:CGSizeMake(noteWidth, CGFLOAT_MAX)].height));
     }
     CGFloat noteHeight = ceil([_note sizeThatFits:CGSizeMake(noteWidth, CGFLOAT_MAX)].height);
@@ -384,7 +387,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     // Fluid, Animated and Visualizer share the field (PlayerMotion.x reads the choice on every track, PlayerVisualiser.m
     // on the field's layout); Still and Colors are a field of another kind, made once a launch (PlayerField.x).
     NSString *footer = @"Fluid, Animated and Visualizer change with the next song. Still, Colors, Hide on the player and Spotify's icons apply after you restart Spotify.";
-    SGRPlayerPage *page = [[SGRPlayerPage alloc] initWithTitle:@"Player" intro:nil sections:sections footer:footer];
+    SGRPlayerPage *page = [[SGRPlayerPage alloc] initWithTitle:@"Trình phát" intro:nil sections:sections footer:footer];
     weakPage = page;
     return page;
 }

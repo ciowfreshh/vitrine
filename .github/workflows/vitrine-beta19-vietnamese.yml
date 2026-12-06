@@ -1,0 +1,118 @@
+name: Build Vitrine Beta 19 Vietnamese for iPhone
+
+on:
+  push:
+    branches: [vitrine-beta19-vi-iphone-build]
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install tools
+        run: |
+          brew install make dpkg ldid openssl@3
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+
+      - name: Verify the Spotify 9.1.90 input used by Beta 17
+        run: |
+          mkdir -p ipa
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://github.com/codeboy2012/PwEevee/releases/download/v3.1.6.1/com.spotify.client_9.1.90_und3fined.ipa' \
+            --output ipa/spotify.ipa
+          echo '409601a58953818eea17edb92963d10256ae6fcf00c69954105e5becc08ec296  ipa/spotify.ipa' | shasum -a 256 -c -
+
+      - name: Package and check Vitrine Beta 19 Vietnamese
+        run: |
+          test "$(cat version.txt)" = '1.0.0-beta.19'
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta19_VI.ipa
+          unzip -tq out/Vitrine_Beta19_VI.ipa
+          python3 - out/Vitrine_Beta19_VI.ipa <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info = [path for path in ipa.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', path)]
+              if len(info) != 1:
+                  raise SystemExit('Expected one app in the packaged IPA')
+              app = plistlib.loads(ipa.read(info[0]))
+              expected = {
+                  'CFBundleIdentifier': 'com.spotify.client',
+                  'CFBundleShortVersionString': '9.1.90',
+                  'CFBundleDisplayName': 'Spotify',
+              }
+              for key, value in expected.items():
+                  if app.get(key) != value:
+                      raise SystemExit(f'Unexpected {key}: {app.get(key)!r}')
+              tweaks = [path for path in ipa.namelist() if path.endswith('/spotifyglass.dylib')]
+              if len(tweaks) != 1:
+                  raise SystemExit('Expected one Vitrine tweak')
+              compiled = ipa.read(tweaks[0])
+              for label in ('Cài đặt Vitrine', 'Lời bài hát đã lưu', 'Không tìm thấy cài đặt', 'Chọn biểu tượng'):
+                  if label.encode('utf-8') not in compiled and label.encode('utf-16le') not in compiled:
+                      raise SystemExit(f'Vietnamese settings are missing from the dylib: {label}')
+          PY
+          shasum -a 256 out/Vitrine_Beta19_VI.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the IPA for private delivery
+        run: |
+          cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUFmlkb7gk1SDpTDL8+nIy5yt/6dwwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdVml0cmluZS1CZXRhMTktcGVyc29uYWwtYnVpbGQwHhcN
+          MjYxMjA2MDc0OTIyWhcNMjYxMjA5MDc0OTIyWjAoMSYwJAYDVQQDDB1WaXRyaW5l
+          LUJldGExOS1wZXJzb25hbC1idWlsZDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAK0+tcqPEW4/ylGwQyrW16aVuEpVEzMbow7EgleJMLTFPYPFWBZhaDaw
+          Igkos5nn3YMalNOEKePMMIQQ/+wlYaAlLb6LNrAG4VxA6QbsFkZYMhQj4oojn5rY
+          V2Fkv/JTQIUmM/mez5jgewA34T+vNMwrC1YsvUrpLpCSJQywDvU74BWi+8hva5f3
+          AJxYCjegRMej/1g0ehSzln7MT9cF3SZ38nAg6j0c5BjQJf9HLi86GrayQXgyGqhf
+          PNfcs6apOSN1PS2EHJwg9Ypbh+9vTL7+HHKwT2B1D7IoNMFoqY7ZQgs2ctgfUAmm
+          3eEdSTE8Ian+JG7klKoP0qdCIViQHMhcdsRHJOS8aBRm681Y+e1t8ZDX7AIW+SSX
+          Mn+tSQPZbiUUNbDDAj+MhQbri3LsQGTPBdssdKbR99Qd6+yAMyIhfiwKh2zeHzNO
+          m43qvsz6XnElcvg0iJArF6chmvloC/sBNr7UrmSGimKs4hnLf7hlT6meDxjcb0KO
+          AqVxKuBWaQIDAQABo1MwUTAdBgNVHQ4EFgQU/in48Q8MTUi/NexFvtc6Ca8r1lUw
+          HwYDVR0jBBgwFoAU/in48Q8MTUi/NexFvtc6Ca8r1lUwDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAXJOd9ib1UDvoW247uci2P64S48HRkUy1Os6j
+          wIDzwWs5TOdNlYxPZBTq5YhMrdvnm7LYpMI1QxpB/o2PsJUHRJCA6KwHaeo+DkSl
+          +eSotJfqumZDDkmWegIQg4xJuMnHAZx0I8TK+NIOF3hxBlK92I9gYK/L7eKoc27E
+          YAQ5hW4wIF5SwDWclDQWnsuKprUyuDIkshT+exlI+Sa03t7oWkxGevwcnGdAVvir
+          C45EaZDJYIYW9lckIeSM8ZZGMrUTU211gFvVYo9/dxuBwUvI6LjqpjC7vSxfk54q
+          KEktVMymggvmaczPxgbewT2dbqgWDZnuCqUrNuPhTKHLjiWLH0B13DEzQ13ZCj2B
+          IwvefMDuwjqD8mTo4tQpyurkXlefVLZ3dfpU3GEhCWkyG5Tl7HL0I/ngO9H4oHZ0
+          Dl8oSF9rxKBE04WhfB+te7jYgMYRyF4FRcMfSobeck8mSXBec82PNcH44E5nibiO
+          2I87zSeU9SV7UxkhEbroO41jNVpk
+          -----END CERTIFICATE-----
+          PEM
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/Vitrine_Beta19_VI.ipa -out out/Vitrine_Beta19_VI.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Vitrine_Beta19_VI_encrypted
+          path: out/Vitrine_Beta19_VI.ipa.cms
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

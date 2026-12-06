@@ -272,7 +272,7 @@ static BOOL headOffset(double *pitch, double *yaw) {
     if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
     _closed = [closed copy];
     _samples = [NSMutableArray array];
-    self.title = @"Teach your gestures";
+    self.title = @"Hướng dẫn ứng dụng nhận diện cử chỉ";
     return self;
 }
 
@@ -382,7 +382,7 @@ static BOOL headOffset(double *pitch, double *yaw) {
     ]];
 
     [self showGesture];
-    _line.text = @"After each tone, nod twice the way you would say yes. Five nods, then five shakes.";
+    _line.text = @"Sau mỗi tiếng báo, gật đầu hai lần như khi đồng ý. Làm năm lượt gật rồi năm lượt lắc đầu.";
     _redoButton.hidden = YES;
 }
 
@@ -406,14 +406,14 @@ static BOOL headOffset(double *pitch, double *yaw) {
 #pragma mark - what it shows
 
 - (void)showGesture {
-    _heading.text = self.nod ? @"Nod twice" : @"Shake your head";
-    _dial.accessibilityLabel = self.nod ? @"Double nods" : @"Shakes";
+    _heading.text = self.nod ? @"Gật đầu hai lần" : @"Lắc đầu";
+    _dial.accessibilityLabel = self.nod ? @"Gật đầu hai lần" : @"Lắc đầu";
     [self showCount];
 }
 
 - (void)showCount {
     NSInteger landed = (NSInteger)_samples.count;
-    _count.text = [NSString stringWithFormat:@"%ld of %ld", (long)landed, (long)kSamples];
+    _count.text = [NSString stringWithFormat:@"%ld trên %ld", (long)landed, (long)kSamples];
     _dial.accessibilityValue = _count.text;
     // Landed dots full, the one being recorded dim, the rest gray: a color change, so Reduce Motion keeps it.
     [UIView animateWithDuration:kFade delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
@@ -453,7 +453,7 @@ static BOOL headOffset(double *pitch, double *yaw) {
 - (void)record {
     NSUInteger step = ++_step;
     _listening = YES;
-    _line.text = self.nod ? @"Nod twice now." : @"Shake your head now.";
+    _line.text = self.nod ? @"Hãy gật đầu hai lần." : @"Hãy lắc đầu.";
     [self showCount];
     SGHeadGesturesCue(SGHeadCueReady);
     SGHeadGesturesRecord(kWindow, ^(NSData *motion) {
@@ -467,8 +467,7 @@ static BOOL headOffset(double *pitch, double *yaw) {
         _running = NO;
         [self showCount];
         SGHeadGesturesCue(SGHeadCueFailed);
-        _line.text = @"No motion came in. Put in AirPods that track head motion, and allow Spotify in Settings > "
-                      "Privacy & Security > Motion & Fitness.";
+        _line.text = @"Chưa nhận được chuyển động. Đeo AirPods hỗ trợ theo dõi chuyển động đầu và cấp quyền cho Spotify trong Cài đặt > Quyền riêng tư & Bảo mật > Chuyển động & Thể chất.";
         announce(_line.text);
         [self setPrimaryTitle:@"Try again"];
         return;
@@ -479,10 +478,10 @@ static BOOL headOffset(double *pitch, double *yaw) {
     SGHeadGesturesCue(counted ? SGHeadCueWorked : SGHeadCueFailed);
     NSInteger landed = (NSInteger)_samples.count;
     if (counted) {
-        _line.text = landed < kSamples ? @"Got it." : self.nod ? @"That's five nods." : @"That's five shakes.";
-        announce([NSString stringWithFormat:@"Got it, %ld of %ld.", (long)landed, (long)kSamples]);
+        _line.text = landed < kSamples ? @"Đã nhận." : self.nod ? @"Đủ năm lượt gật." : @"Đủ năm lượt lắc.";
+        announce([NSString stringWithFormat:@"Đã nhận %ld trên %ld lượt.", (long)landed, (long)kSamples]);
     } else {
-        _line.text = self.nod ? @"That didn't read as a double nod. Once more after the tone."
+        _line.text = self.nod ? @"Chưa nhận ra hai lần gật. Hãy thử lại sau tiếng báo."
                               : @"That didn't read as a shake. Once more after the tone.";
         announce(_line.text);
     }
@@ -493,7 +492,7 @@ static BOOL headOffset(double *pitch, double *yaw) {
 - (void)learn {
     if (SGHeadGesturesLearnFrom(_samples, _axis) <= 0) {
         [_samples removeAllObjects];
-        _line.text = @"Those five were too far apart to learn from. Let's take them again.";
+        _line.text = @"Năm lượt vừa rồi khác nhau quá nhiều để ghi nhớ. Hãy thực hiện lại.";
         announce(_line.text);
         [self after:self.gap * 2 then:^{
             [self showCount];
@@ -502,13 +501,13 @@ static BOOL headOffset(double *pitch, double *yaw) {
         return;
     }
     if (self.nod) {
-        _line.text = @"Your nod is learned. Next, five shakes.";
+        _line.text = @"Đã ghi nhớ cách bạn gật đầu. Tiếp theo là năm lượt lắc đầu.";
         announce(_line.text);
         [self after:self.gap * 1.5 then:^{
             self->_axis = SGHeadAxisYaw;
             [self->_samples removeAllObjects];
             [self showGesture];
-            self->_line.text = @"After each tone, shake your head the way you would say no.";
+            self->_line.text = @"Sau mỗi tiếng báo, lắc đầu như khi từ chối.";
             [self after:self.gap then:^{ [self record]; }];
         }];
         return;
@@ -516,11 +515,11 @@ static BOOL headOffset(double *pitch, double *yaw) {
     _finished = YES;
     _running = NO;
     self.navigationItem.leftBarButtonItem = nil;
-    _heading.text = @"All set";
+    _heading.text = @"Đã hoàn tất";
     [_dial showDone];
-    _dial.accessibilityLabel = @"Nod and shake";
-    _line.text = @"Both are learned from yours. If one still slips past, raise Sensitivity.";
-    announce([@"All set. " stringByAppendingString:_line.text]);
+    _dial.accessibilityLabel = @"Gật và lắc đầu";
+    _line.text = @"Đã ghi nhớ cả hai cử chỉ của bạn. Nếu cử chỉ nào còn khó nhận diện, hãy tăng Độ nhạy.";
+    announce([@"Đã hoàn tất. " stringByAppendingString:_line.text]);
     [self showCount];
     [self setPrimaryTitle:@"Done"];
 }
@@ -530,8 +529,8 @@ static BOOL headOffset(double *pitch, double *yaw) {
     _listening = NO;
     SGHeadGesturesStopListening();
     [_samples removeLastObject];
-    _line.text = @"Taking that one again.";
-    announce([NSString stringWithFormat:@"Removed. %ld of %ld.", (long)_samples.count, (long)kSamples]);
+    _line.text = @"Đang ghi lại lượt vừa rồi.";
+    announce([NSString stringWithFormat:@"Đã bỏ lần gần nhất. Còn %ld trên %ld lượt.", (long)_samples.count, (long)kSamples]);
     [self showCount];
     [self after:self.gap then:^{ [self record]; }];
 }
