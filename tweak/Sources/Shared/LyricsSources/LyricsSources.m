@@ -735,10 +735,10 @@ NSArray<NSString *> *SGLyricsTranslationLanguages(void) {
 }
 
 NSArray<NSString *> *SGLyricsTranslationLanguageNames(void) {
-    NSLocale *english = [NSLocale localeWithLocaleIdentifier:@"en"];
+    NSLocale *vietnamese = [NSLocale localeWithLocaleIdentifier:@"vi_VN"];
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (NSString *tag in SGLyricsTranslationLanguages()) {
-        [names addObject:tag.length ? [english localizedStringForLocaleIdentifier:tag] ?: tag : @"Any · iPhone's language"];
+        [names addObject:tag.length ? [vietnamese localizedStringForLocaleIdentifier:tag] ?: tag : @"Bất kỳ · ngôn ngữ iPhone"];
     }
     return names;
 }

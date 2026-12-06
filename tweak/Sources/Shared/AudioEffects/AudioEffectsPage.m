@@ -424,10 +424,10 @@ static UIFont *tabular(UIFont *font) {
 // The libraries two of the effects run on, in the gray of a note with the names as links.
 - (void)buildCredits {
     NSDictionary *grey = @{NSFontAttributeName: SGSubtitleFont(), NSForegroundColorAttributeName: SGGrey()};
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"Crossfeed is " attributes:grey];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"Phối âm hai kênh dùng " attributes:grey];
     NSArray<NSArray<NSString *> *> *parts = @[
-        @[@"libbs2b", @"https://github.com/alexmarsev/libbs2b"], @[@" by Boris Mikhaylov. Liveprog runs on ", @""],
-        @[@"EEL2", @"https://github.com/justinfrankel/WDL"], @[@", from Cockos' WDL.", @""],
+        @[@"libbs2b", @"https://github.com/alexmarsev/libbs2b"], @[@" của Boris Mikhaylov. Liveprog dùng ", @""],
+        @[@"EEL2", @"https://github.com/justinfrankel/WDL"], @[@" từ WDL của Cockos.", @""],
     ];
     for (NSArray<NSString *> *part in parts) {
         NSMutableDictionary *attributes = [grey mutableCopy];

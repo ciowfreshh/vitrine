@@ -5,6 +5,7 @@
 #import <CoreText/CoreText.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "Core/SGCore.h"
+#import "Core/SGVietnamese.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Fonts/Fonts.h"
@@ -87,7 +88,7 @@ static void removeImported(void) {
 }
 
 static void tell(NSString *title, NSString *message, BOOL restart) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGVI(title) message:SGVI(message) preferredStyle:UIAlertControllerStyleAlert];
     if (restart) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Để sau" style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Khởi động lại ngay" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
@@ -228,7 +229,7 @@ typedef NS_ENUM(NSInteger, SGFontSection) { SGFontBuiltIn, SGFontMore, SGFontYou
     NSString *own = self.styleCount == 1
         ? @"A font of your own is a .ttf or .otf file from Files. This one has a single style, so bold text comes out regular. Pick all the files of a family together to keep bold. "
         : @"A font of your own comes from Files: a .ttf or .otf file, or all the files of one family picked together, so bold and italic stay. ";
-    _footer = SGNote([own stringByAppendingString:@"Text Spotify draws itself may keep its own font. Changes apply after you restart Spotify."]);
+    _footer = SGNote([SGVI(own) stringByAppendingString:@"Một số văn bản do Spotify hiển thị có thể giữ phông chữ gốc. Thay đổi có hiệu lực sau khi khởi động lại Spotify."]);
     self.tableView.tableFooterView = _footer;
 }
 

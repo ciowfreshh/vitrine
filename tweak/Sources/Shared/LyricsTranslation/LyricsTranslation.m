@@ -1489,8 +1489,8 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
     [self.view addSubview:_text];
     UILabel *note = [UILabel new];
     note.text = _batch ? @"Dùng khi dịch nhiều bài cùng lúc. Ứng dụng điền {language} và {count} cho từng lượt rồi gửi một đối tượng JSON, mỗi mã bài ứng với một mảng dòng."
-                       : @"For every AI translator. {language} and {count} are filled in for each song; the translator is then "
-                         @"told the shape of its answer, and the song's lines follow as a JSON array.";
+                       : @"Dùng cho mọi trình dịch AI. Ứng dụng điền {language} và {count} cho từng bài, "
+                         @"sau đó gửi định dạng câu trả lời và các dòng lời bài hát dưới dạng mảng JSON.";
     note.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     note.adjustsFontForContentSizeCategory = YES;
     note.textColor = UIColor.secondaryLabelColor;

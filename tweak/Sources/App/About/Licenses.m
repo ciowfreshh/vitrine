@@ -49,18 +49,17 @@ UIViewController *SGLicensesPage(void) {
         SGNotedSection(nil, @[wdl], [@"Copyright (C) 2004-2013 Cockos Incorporated\nCopyright (C) 1999-2003 Nullsoft, Inc.\n\n"
                                      stringByAppendingString:kZlib]),
         SGNotedSection(nil, @[autoEq], [@"Copyright (c) 2018-2022 Jaakko Pasanen\n\n" stringByAppendingString:kMIT]),
-        SGNotedSection(nil, @[voice], [@"Mel-Band RoFormer vocal separation, by Ju-Chiang Wang, Wei-Tsung Lu and Minz Won.\n"
-                                       @"Checkpoint: KimberleyJensen, https://huggingface.co/KimberleyJSN/melbandroformer (MIT).\n"
-                                       @"Core ML conversion: john-rocky / mlboydaisuke, https://huggingface.co/mlboydaisuke/MelBandRoformer-Vocal-CoreAI (MIT).\n"
-                                       @"Core ML export: Darkkos, https://huggingface.co/Darkkos/spoti-sing (MIT), mirrored unchanged.\n"
-                                       @"Neural Engine export, the model Karaoke downloads: Vitrine, from the same checkpoint, palettized to 6 bits.\n"
-                                       @"Reference architecture: lucidrains/BS-RoFormer. Training code: ZFTurbo.\n\n"
+        SGNotedSection(nil, @[voice], [@"Mô hình tách giọng Mel-Band RoFormer của Ju-Chiang Wang, Wei-Tsung Lu và Minz Won.\n"
+                                       @"Trọng số của KimberleyJensen: https://huggingface.co/KimberleyJSN/melbandroformer (MIT).\n"
+                                       @"Chuyển đổi Core ML của john-rocky / mlboydaisuke: https://huggingface.co/mlboydaisuke/MelBandRoformer-Vocal-CoreAI (MIT).\n"
+                                       @"Bản xuất Core ML của Darkkos: https://huggingface.co/Darkkos/spoti-sing (MIT), lưu bản sao nguyên vẹn.\n"
+                                       @"Vitrine tạo mô hình Neural Engine 6 bit mà Karaoke tải xuống từ cùng bộ trọng số.\n"
+                                       @"Kiến trúc tham chiếu: lucidrains/BS-RoFormer. Mã huấn luyện: ZFTurbo.\n\n"
                                        @"Copyright (c) 2023 Phil Wang\n\n" stringByAppendingString:kMIT]),
-        SGNotedSection(nil, @[lightVoice], [@"Mini-BS-RoFormer-18M by HiDolen, revision d3ff400db0c72c236775ecc82e038f3117e52bf8, whose model card "
-                                            @"declares the MIT License. Its code is adapted from lucidrains/BS-RoFormer (MIT, Copyright (c) 2023 "
-                                            @"Phil Wang, above).\n"
-                                            @"Core ML export of its vocals, the light model Karaoke downloads: Vitrine, in float16, from "
+        SGNotedSection(nil, @[lightVoice], [@"Mini-BS-RoFormer-18M của HiDolen, bản d3ff400db0c72c236775ecc82e038f3117e52bf8. "
+                                            @"Thẻ mô hình công bố giấy phép MIT. Mã dựa trên lucidrains/BS-RoFormer (MIT, Copyright (c) 2023 Phil Wang).\n"
+                                            @"Vitrine xuất mô hình tách giọng nhẹ sang Core ML dạng float16. Karaoke tải tại "
                                             @"https://huggingface.co/My-Name-Is-Jeff/vitrine-sing.\n\n"
-                                            @"Copyright (c) HiDolen (the model card gives no year)\n\n" stringByAppendingString:kMIT]),
+                                            @"Copyright (c) HiDolen (thẻ mô hình không ghi năm)\n\n" stringByAppendingString:kMIT]),
     ] footer:nil];
 }
