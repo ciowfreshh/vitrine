@@ -1,19 +1,27 @@
-// Translations kept on disk, whichever way they were made: one small JSON file a song and language in
-// Caches/Vitrine/Translations, each line's text to its translation under "lines" with who made it ("by",
-// "model") and when ("made", seconds since 1970), so a song comes back translated after
-// a relaunch and lyrics from another source still find their lines. The newest kKept files stay; iOS may
-// clear Caches when it runs low, which costs a translation again.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "LyricsTranslation.h"
 
-static const NSUInteger kKept = 200;
-
+// Retain the existing translation files when upgrading from the cache-based store.
 static NSURL *folder(void) {
-    NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    return [[caches URLByAppendingPathComponent:@"Vitrine" isDirectory:YES] URLByAppendingPathComponent:@"Translations" isDirectory:YES];
+    static NSURL *folder;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSURL *support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *caches = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *legacy = [caches URLByAppendingPathComponent:@"Vitrine/Translations" isDirectory:YES];
+        NSURL *parent = [support URLByAppendingPathComponent:@"Vitrine" isDirectory:YES];
+        NSURL *target = [parent URLByAppendingPathComponent:@"Translations" isDirectory:YES];
+        folder = target;
+        if ([files fileExistsAtPath:legacy.path] && ![files fileExistsAtPath:target.path]) {
+            if (![files createDirectoryAtURL:parent withIntermediateDirectories:YES attributes:nil error:nil] ||
+                ![files moveItemAtURL:legacy toURL:target error:nil]) folder = legacy;
+        }
+    });
+    return folder;
 }
 
 static NSURL *fileFor(NSString *track, NSString *language) {
@@ -87,17 +95,16 @@ SGTranslationSource *SGLyricsSaveTranslation(NSString *track, NSString *language
     dispatch_async(writes(), ^{
         [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil];
         [data writeToURL:fileFor(track, language) atomically:YES];
-        NSArray<NSURL *> *all = files();
-        if (all.count <= kKept) return;
-        NSArray<NSURL *> *oldestFirst = [all sortedArrayUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
-            NSDate *da, *db;
-            [a getResourceValue:&da forKey:NSURLContentModificationDateKey error:nil];
-            [b getResourceValue:&db forKey:NSURLContentModificationDateKey error:nil];
-            return [da ?: NSDate.distantPast compare:db ?: NSDate.distantPast];
-        }];
-        for (NSUInteger i = 0; i < all.count - kKept; i++) [NSFileManager.defaultManager removeItemAtURL:oldestFirst[i] error:nil];
+
     });
     return [SGTranslationSource by:source.by model:source.model made:now];
+}
+
+NSDictionary<NSString *, NSString *> *SGLyricsSavedTranslationText(NSString *track, NSString *language) {
+    if (!track.length || !language.length) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:fileFor(track, language)];
+    SGTranslationSource *source = nil;
+    return SGSavedTranslationLines(data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil, &source);
 }
 
 BOOL SGLyricsHasSavedTranslation(NSString *track, NSString *language) {

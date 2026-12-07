@@ -52,9 +52,6 @@ UIViewController *SGAdsSettingsPage(void) {
     })];
     [counts addObject:SGActionRow(@"Reset the counters", nil, ^{ SGResetAdBlock(); })];
 
-    SGModRow *fakePremium = SGOptionRow(@"Spoof Premium", nil, SGKeyFakePremium);
-    fakePremium.warning = SGFakePremiumWarning;
-
     // The redesign's Search keeps only its category cards, so the video carousel switch is the native look's.
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithObjects:
         SGWithSymbol(SGOptionRow(@"Hide ads", nil, SGKeyHideAds), @"speaker.slash"),
@@ -71,14 +68,11 @@ UIViewController *SGAdsSettingsPage(void) {
     sponsorBlockPage.waitsOn = SGKeySponsorBlockEnabled;
 
     return [[SGModPage alloc] initWithTitle:@"Premium, ads & privacy" intro:SGRestartNote sections:@[
-        SGNotedSection(@"Ads", ads, @"Audio ads between songs need Spoof Premium."),
+        SGSection(@"Ads", ads),
         SGNotedSection(@"Podcasts", @[
             sponsorBlock,
             sponsorBlockPage,
         ], @"Skips segments submitted to sponsor.ajay.app. Changes take effect immediately."),
-        SGNotedSection(@"Premium", @[
-            SGWithSymbol(fakePremium, @"crown"),
-        ], @"Free accounts only."),
         SGPrivacySection(),
         SGNotedSection(@"Ads blocked so far", counts,
                        @"\"3 of 214\" is 3 stopped of 214 checked. 0 of 0 means Spotify never asked, so that part does nothing on this version."),

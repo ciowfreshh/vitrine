@@ -15,6 +15,7 @@
 //   x 48, 12pt chevron on the right. A pushed page (trees/settings notifications opened.txt) is a
 //   UITableView bg #121212: header with an 11pt gray description at (16, 24), 53pt cells with the
 #import "Core/SGCore.h"
+#import "Shared/LyricsLibrary/SGLibraryScan.h"
 #import "Shared/Haptics/SGHapticRelay.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
@@ -362,4 +363,8 @@ static void attachDrawerRow(UICollectionView *list) {
     SGRegisterPages();
     SGCheckSigningOnce();
     SGWatchForUpdates();
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [SGLibraryScanner.shared resumeIfNeeded]; });
+        }];
 }
