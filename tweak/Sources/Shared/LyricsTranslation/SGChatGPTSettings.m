@@ -41,7 +41,7 @@ static NSString *reasoningName(NSString *effort) {
 @end
 
 @implementation SGChatGPTSettingsPage {
-    BOOL _previewing;
+    BOOL _previewing, _checkingInstant;
 }
 
 - (void)viewDidLoad {
@@ -100,7 +100,7 @@ static NSString *reasoningName(NSString *effort) {
 }
 
 - (void)preview {
-    if (_previewing) return;
+    if (_previewing || _checkingInstant) return;
     _previewing = YES;
     [self rebuildSections];
     NSMutableArray *lines = [NSMutableArray array];
@@ -121,6 +121,33 @@ static NSString *reasoningName(NSString *effort) {
         [self rebuildSections];
         if (error) [self error:error];
         else SGChatGPTPresentResult(self, @"Translation preview", [translations componentsJoinedByString:@"\n"]);
+    });
+}
+
+- (void)verifyInstant {
+    if (_previewing || _checkingInstant) return;
+    _checkingInstant = YES;
+    [self rebuildSections];
+    __weak typeof(self) weakSelf = self;
+    SGChatGPTVerifyInstant(SGLyricsTranslationTarget(), ^(NSArray *lines, SGTranslationSource *source, NSError *error) {
+        SGChatGPTSettingsPage *self = weakSelf;
+        if (!self) return;
+        self->_checkingInstant = NO;
+        if (!error && lines.count) {
+            [NSUserDefaults.standardUserDefaults setObject:@"instant" forKey:SGChatGPTProfileKey];
+            [self translationSettingsChanged];
+        }
+        [self rebuildSections];
+        if (error && error.code != SGChatGPTCancelled && error.code != SGChatGPTChanged) {
+            NSNumber *http = error.userInfo[@"http_status"];
+            NSString *code = SGChatGPTString(error.userInfo[@"service_code"]);
+            NSString *message = SGChatGPTErrorText(error);
+            if (http.integerValue > 0) message = [message stringByAppendingFormat:@"\nchat-latest · HTTP %@%@", http,
+                code.length ? [@" · " stringByAppendingString:code] : @""];
+            SGChatGPTPresentResult(self, @"Instant", message);
+        } else if (!error) {
+            SGChatGPTPresentResult(self, @"Instant verified", [lines componentsJoinedByString:@"\n"]);
+        }
     });
 }
 
@@ -161,12 +188,25 @@ static NSString *reasoningName(NSString *effort) {
                 return;
             }
             if (index < 0 || index > 1) return;
+            if (index == 0 && !account.instantVerified) {
+                dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf verifyInstant]; });
+                return;
+            }
             [prefs setObject:index == 0 ? @"instant" : @"work" forKey:SGChatGPTProfileKey];
             dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf translationSettingsChanged]; });
         });
     mode.subtitle = SGL(instant ? @"Uses the Instant model through Responses API. Availability depends on your ChatGPT plan."
                                : @"Uses Responses API with the selected model and reasoning effort.");
     [configuration addObject:mode];
+    [configuration addObject:SGStatRow(@"Instant status", ^NSString *{
+        SGChatGPTSettingsPage *self = weakSelf;
+        if (self && self->_checkingInstant) return @"Checking Instant…";
+        return account.instantVerified ? @"Instant verified" : @"Instant needs a successful test";
+    })];
+    if (account.planGranted && !account.limited && !_checkingInstant && !_previewing) {
+        [configuration addObject:SGActionRow(@"Test Instant", @"Translate one sample line before enabling Instant.",
+            ^{ [weakSelf verifyInstant]; })];
+    }
     NSArray<NSDictionary *> *catalog = account.models;
     NSString *selected = [prefs stringForKey:SGChatGPTModelKey];
     NSDictionary *current = SGChatGPTModel(catalog, selected);
@@ -207,10 +247,10 @@ static NSString *reasoningName(NSString *effort) {
         if (index >= 0 && index < (NSInteger)styles.count) [prefs setObject:styles[index] forKey:SGChatGPTStyleKey];
     })];
     [configuration addObject:SGActionRow(@"Custom translation prompt", nil, ^{ SGOpenChatGPTPromptEditor(); })];
-    if (account.planGranted && !account.limited && !_previewing) {
+    if (account.planGranted && !account.limited && !_previewing && !_checkingInstant) {
         [configuration addObject:SGActionRow(@"Test prompt", @"Translate a short original sample using the saved prompt", ^{ [weakSelf preview]; })];
     }
-    if (_previewing) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
+    if (_previewing || _checkingInstant) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
     [configuration addObject:SGSwitchRow(@"Full song context", @"Include the entire original song in each request", SGChatGPTFullContextKey)];
     [configuration addObject:SGOptionRow(@"Look up duet voices before translating",
         @"May use additional plan usage. Confirmed assignments are saved for this recording.", SGChatGPTResearchVoicesKey)];

@@ -638,7 +638,7 @@ static void raiseHost(UIWindow *window) {
     if (quick) [children addObject:quick];
     NSArray<UIMenuElement *> *ours = self.items();
     if (ours.count) [children addObject:inlineGroup(ours)];
-    UIMenu *more = [UIMenu menuWithTitle:@"More" image:[UIImage systemImageNamed:@"ellipsis.circle"]
+    UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"]
                           identifier:kMoreMenu options:0 children:rows];
     [children addObject:inlineGroup(@[more])];
     return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
@@ -970,10 +970,10 @@ static NSString *pageMenuKey(NSString *kind, NSString *title) {
     __weak SGRMenuSession *weakSelf = self;
     NSMutableArray<UIMenuElement *> *actions = [NSMutableArray array];
     for (SGRSheetRow *row in _pageRows) {
-        UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:nil handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf firePageRow:row]; };
         }];
-        action.subtitle = row.subtitle;
+        action.subtitle = SGL(row.subtitle);
         if (row.checked) action.state = UIMenuElementStateOn;
         if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
         [actions addObject:action];
@@ -1251,10 +1251,10 @@ static void rememberPage(NSString *kind) {
 
 - (UIAction *)actionFor:(SGRSheetRow *)row {
     __weak SGRMenuSession *weakSelf = self;
-    UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:nil handler:^(UIAction *picked) {
+    UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:nil handler:^(UIAction *picked) {
         weakSelf.pick = ^{ [weakSelf fire:row]; };
     }];
-    action.subtitle = row.subtitle;
+    action.subtitle = SGL(row.subtitle);
     if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
     return action;
 }
@@ -1277,7 +1277,7 @@ static void rememberPage(NSString *kind) {
         NSString *quick = item[2];
         SGRSheetRow *row = [self rowForQuick:quick];
         if (_groups ? !row : (seen && ![seen containsObject:quick])) continue;
-        UIAction *action = [UIAction actionWithTitle:item[0] image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(item[0]) image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf fireQuick:quick]; };
         }];
         if (row && !row.enabled) action.attributes = UIMenuElementAttributesDisabled;
@@ -1678,7 +1678,7 @@ void SGRSystemMenuWatch(UIView *button, SGRMenuItems items, SGRMenuKind kind) {
         if (button.accessibilityLabel.length) front.accessibilityLabel = button.accessibilityLabel;
         button.isAccessibilityElement = NO;
     }
-    if (!front.accessibilityLabel.length) front.accessibilityLabel = @"More";
+    if (!front.accessibilityLabel.length) front.accessibilityLabel = SGL(@"More");
     if (front.superview != button) [button addSubview:front];
     else if (button.subviews.lastObject != front) [button bringSubviewToFront:front];
     if (!CGRectEqualToRect(front.frame, button.bounds)) front.frame = button.bounds;

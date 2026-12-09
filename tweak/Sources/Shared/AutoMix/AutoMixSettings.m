@@ -3,6 +3,8 @@
 // It has no restart note: Spotify's player takes a new setting at the next track change.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
+#import "Settings/SGPageStyle.h"
+#import "SGAutoMixAudioProbe.h"
 #import "AutoMix.h"
 
 // Spotify's own crossfade slider (Settings > Playback) runs from 0, which is off and is the switch here, to 12 s.
@@ -27,7 +29,29 @@ UIViewController *SGAutoMixSettingsPage(void) {
     blend.waitsOn = SGKeyAutoMix;
 
     NSString *note = SGAutoMixAccountAllows() ? nil : @"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy.";
+    SGModRow *measure = SGActionRow(@"Start AutoMix test",
+        @"Play Liked Songs on this iPhone and let two tracks change naturally.", ^{
+        SGAutoMixTestStart();
+        UIViewController *presenter = SGTopController();
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"AutoMix test is running")
+            message:SGL(@"Return here after two transitions to copy the report. The test stops after six minutes.")
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Done") style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(alert);
+        [presenter presentViewController:alert animated:YES completion:nil];
+    });
+    SGModRow *copy = SGActionRow(@"Stop test and copy report", nil, ^{
+        NSString *report = SGAutoMixTestEnd();
+        if (report) UIPasteboard.generalPasteboard.string = report;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(report ? @"AutoMix report copied" : @"Start an AutoMix test first")
+            message:report ? SGL(@"Paste the report into the conversation. It contains timing and audio input counts.") : nil
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Done") style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(alert);
+        [SGTopController() presentViewController:alert animated:YES completion:nil];
+    });
     return [[SGModPage alloc] initWithTitle:@"AutoMix" intro:nil sections:@[
         SGNotedSection(nil, @[toggle, style, blend], note),
+        SGSection(@"AutoMix diagnostics", @[measure, copy]),
     ] footer:nil];
 }

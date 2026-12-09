@@ -107,6 +107,8 @@ void SGPlayerInvalidateSource(void);
 // Haptics), NULL until Spotify connects or starts one. Any thread; the render thread compares it with a render
 // notify's unit to process the music's output alone.
 AudioUnit SGPlayerMusicOutput(void);
+NSDictionary *SGPlayerAutoMixAudioSnapshot(void);
+void SGPlayerStopAutoMixAudioSnapshot(void);
 // The format Spotify hands the music's output (its input scope, element 0), the one the stage's buffers are
 // in. NO when there is no such output. Not on the render thread.
 BOOL SGPlayerMusicClientFormat(AudioStreamBasicDescription *format);

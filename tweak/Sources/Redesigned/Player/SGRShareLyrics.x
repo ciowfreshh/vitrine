@@ -48,29 +48,132 @@ static UIView *nativeLyrics(UIView *view) {
     return nil;
 }
 
-static NSUInteger shareRequest;
-
-static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts) {
-    if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
-    UIViewController *presenter = SGTopController();
-    UIView *lyrics = nativeLyrics(presenter.viewIfLoaded);
-    UIView *share = viewWithIdentifier(lyrics, [NSSet setWithArray:@[
-        @"Components.UI.LyricsControlsView.ShareButton", @"Components.UI.LyricsControlsView.ShareChip"]]);
-    if ([share isKindOfClass:UIControl.class]) {
-        UIControl *control = (UIControl *)share;
-        if (control.enabled && control.userInteractionEnabled) {
-            UIControlEvents events = control.allControlEvents;
-            UIControlEvents event = events & UIControlEventPrimaryActionTriggered ? UIControlEventPrimaryActionTriggered :
-                events & UIControlEventTouchUpInside ? UIControlEventTouchUpInside : 0;
-            if (event) {
-                [control sendActionsForControlEvents:event];
-                return;
-            }
+static BOOL activateControl(UIView *view) {
+    if (!view.userInteractionEnabled) return NO;
+    if ([view isKindOfClass:UIControl.class]) {
+        UIControl *control = (UIControl *)view;
+        if (!control.enabled) return NO;
+        UIControlEvents events = control.allControlEvents;
+        UIControlEvents event = events & UIControlEventPrimaryActionTriggered ? UIControlEventPrimaryActionTriggered :
+            events & UIControlEventTouchUpInside ? UIControlEventTouchUpInside : 0;
+        if (event) {
+            [control sendActionsForControlEvents:event];
+            return YES;
         }
     }
-    if (share.userInteractionEnabled && [share accessibilityActivate]) return;
+    return [view accessibilityActivate];
+}
+
+static UIViewController *visibleController(void) {
+    UIViewController *controller = SGTopController();
+    while ([controller isKindOfClass:UINavigationController.class] &&
+           ((UINavigationController *)controller).visibleViewController)
+        controller = ((UINavigationController *)controller).visibleViewController;
+    return controller;
+}
+
+static BOOL selectorView(UIView *view) {
+    if (!isVisible(view)) return NO;
+    NSString *name = NSStringFromClass(view.class);
+    if ([name containsString:@"ShareSelectorPage"] || [name containsString:@"ShareSelectorView"]) return YES;
+    NSString *identifier = view.accessibilityIdentifier;
+    if ([identifier isEqual:@"sShareSelectorBackButton"] || [identifier isEqual:@"sShareSelectorContinue"]) return YES;
+    for (UIView *child in view.subviews) if (selectorView(child)) return YES;
+    return NO;
+}
+
+@interface SGRShareReturn : NSObject
+@property (nonatomic, weak) UIViewController *origin, *intermediate;
+@property (nonatomic, weak) UIView *lyrics;
+@property (nonatomic) BOOL observedSelector, sharePressed;
+@property (nonatomic) CFTimeInterval observedCoverAt, deadline;
+@end
+@implementation SGRShareReturn
+@end
+
+static SGRShareReturn *shareReturn;
+static NSUInteger shareRequest;
+
+static void closeIntermediate(SGRShareReturn *flow) {
+    UIViewController *controller = visibleController();
+    UIView *lyrics = flow.lyrics;
+    if (!flow.origin || !isVisible(lyrics) ||
+        (controller != flow.intermediate && nativeLyrics(controller.viewIfLoaded) != lyrics)) return;
+    controller = flow.intermediate;
+    UIView *close = viewWithIdentifier(lyrics, [NSSet setWithArray:@[
+        @"Components.UI.LyricsHeader.CloseButton", @"Components.UI.LyricsHeader.BackButton"]]);
+    if (activateControl(close)) return;
+    UINavigationController *nav = controller.navigationController;
+    NSArray *stack = nav.viewControllers;
+    if (nav.topViewController == controller && stack.count >= 2 && stack[stack.count - 2] == flow.origin) {
+        [nav popViewControllerAnimated:YES];
+    } else if (controller.presentingViewController == flow.origin) {
+        [controller dismissViewControllerAnimated:YES completion:nil];
+    } else if (nav.presentingViewController == flow.origin && nav.topViewController == controller) {
+        [nav dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+
+static void watchReturn(SGRShareReturn *flow) {
+    if (shareReturn != flow) return;
+    if (!flow.origin || !flow.intermediate || CACurrentMediaTime() >= flow.deadline) {
+        shareReturn = nil;
+        return;
+    }
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+        UIViewController *front = visibleController();
+        BOOL selectorVisible = selectorView(front.viewIfLoaded);
+        BOOL nativeVisible = isVisible(flow.lyrics) && (front == flow.intermediate || nativeLyrics(front.viewIfLoaded) == flow.lyrics);
+        if (front == flow.origin && !nativeVisible && !selectorVisible) {
+            shareReturn = nil;
+            return;
+        }
+        BOOL covered = !nativeVisible || selectorVisible;
+        if (covered) {
+            if (selectorVisible ||
+                (flow.sharePressed && !nativeVisible && front != flow.origin && !SGIsAlertController(front)))
+                flow.observedSelector = YES;
+            flow.observedCoverAt = CACurrentMediaTime();
+        } else if (flow.observedSelector && !front.transitionCoordinator &&
+                   CACurrentMediaTime() - flow.observedCoverAt >= 0.30) {
+            shareReturn = nil;
+            closeIntermediate(flow);
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        watchReturn(flow);
+    });
+}
+
+static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts) {
+    if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) {
+        if (request == shareRequest) shareReturn = nil;
+        return;
+    }
+    UIViewController *presenter = visibleController();
+    UIView *lyrics = nativeLyrics(presenter.viewIfLoaded);
+    SGRShareReturn *flow = shareReturn;
+    if (lyrics && flow && !flow.lyrics) {
+        UIResponder *owner = lyrics;
+        while (owner && ![owner isKindOfClass:UIViewController.class]) owner = owner.nextResponder;
+        flow.lyrics = lyrics;
+        flow.intermediate = (UIViewController *)owner ?: presenter;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            watchReturn(flow);
+        });
+    }
+    UIView *share = viewWithIdentifier(lyrics, [NSSet setWithArray:@[
+        @"Components.UI.LyricsControlsView.ShareButton", @"Components.UI.LyricsControlsView.ShareChip"]]);
+    if (activateControl(share)) {
+        flow.sharePressed = YES;
+        return;
+    }
     if (!attempts) {
-        if (!lyrics) shareMessage(presenter, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+        if (!lyrics) {
+            shareReturn = nil;
+            shareMessage(presenter, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+        }
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -81,13 +184,17 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
 void SGRShareLyrics(NSString *trackURI) {
     if (![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
     NSUInteger request = ++shareRequest;
-    NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
-    // The bare selector can display lyrics without the presenter that handles Back and Continue.
-    // Let Spotify's own fullscreen Share action create the selector and its coordinator.
-    if (!nativeLyrics(SGTopController().viewIfLoaded) &&
-        (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone || !SGOpenSpotifyURI(fullscreen))) {
-        shareMessage(SGTopController(), @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
-        return;
+    shareReturn = nil;
+    UIViewController *origin = visibleController();
+    if (!nativeLyrics(origin.viewIfLoaded)) {
+        NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
+        if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone || !SGOpenSpotifyURI(fullscreen)) {
+            shareMessage(origin, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+            return;
+        }
+        shareReturn = [SGRShareReturn new];
+        shareReturn.origin = origin;
+        shareReturn.deadline = CACurrentMediaTime() + 600;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         activateNativeShare(trackURI, request, 18);

@@ -185,7 +185,7 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 @property (nonatomic) NSURLSessionTask *task;
 @property (nonatomic) NSURL *checkpoint;
 @property (nonatomic) NSUInteger revision, chunk, retries;
-@property (nonatomic) BOOL schema, fullContext, saving, force, finished, committing, researchVoices;
+@property (nonatomic) BOOL schema, fullContext, saving, force, finished, committing, researchVoices, checkingInstant;
 @property (nonatomic) SGChatGPTTranslationMode mode;
 - (void)begin;
 - (void)finish:(NSArray *)lines source:(SGTranslationSource *)source error:(NSError *)error;
@@ -203,7 +203,7 @@ static SGTranslationSource *recentSource;
     return _revision == SGChatGPTAccount.shared.revision && (SGChatGPTChosen() || _mode == SGChatGPTPreview) &&
         [_prompt isEqual:SGChatGPTCurrentPrompt()] && _fullContext == SGFlag(SGChatGPTFullContextKey, YES) &&
         [_style isEqual:[prefs stringForKey:SGChatGPTStyleKey] ?: @"prompt"] &&
-        [_profile isEqual:SGChatGPTTranslationProfile()] &&
+        (_checkingInstant || [_profile isEqual:SGChatGPTTranslationProfile()]) &&
         ([_profile isEqual:@"instant"] || [_effort isEqual:[prefs stringForKey:SGChatGPTEffortKey] ?: @""]) &&
         [_pronouns isEqual:SGChatGPTPronounRules(_track)] &&
         _researchVoices == (_track.length && SGFlag(SGChatGPTResearchVoicesKey, NO)) &&
@@ -216,6 +216,9 @@ static SGTranslationSource *recentSource;
     [_task cancel];
     _task = nil;
     if (currentJob == self) currentJob = nil;
+    if ([_profile isEqual:@"instant"] && error.code == SGChatGPTModelMissing &&
+        _revision == SGChatGPTAccount.shared.revision && !_checkingInstant)
+        [SGChatGPTAccount.shared setInstantVerified:NO];
     NSArray *completions = [_completions copy];
     [_completions removeAllObjects];
     for (SGChatGPTTranslationDone done in completions) done(lines, source, error);
@@ -552,8 +555,13 @@ static SGTranslationSource *recentSource;
 }
 @end
 
-void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
-                        SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+static void translate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
+                      SGChatGPTTranslationMode mode, BOOL checkingInstant, SGChatGPTTranslationDone done) {
+    NSString *profile = checkingInstant ? @"instant" : SGChatGPTTranslationProfile();
+    if (!checkingInstant && [profile isEqual:@"instant"] && !SGChatGPTAccount.shared.instantVerified) {
+        done(nil, nil, SGChatGPTError(SGChatGPTModelMissing));
+        return;
+    }
     if (!lines.count || !language.length) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (lines.count > 4000) { done(nil, nil, SGChatGPTError(SGChatGPTContextLimit)); return; }
     NSArray *rows = songRows(lines);
@@ -562,7 +570,8 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     if (currentJob) {
         if (mode == currentJob.mode && ((track == currentJob.track) || [track isEqual:currentJob.track]) &&
             [language isEqual:currentJob.language] && [rows isEqual:currentJob.rows] && [prompt isEqual:currentJob.prompt] &&
-            [currentJob.profile isEqual:SGChatGPTTranslationProfile()] && currentJob.revision == SGChatGPTAccount.shared.revision) {
+            currentJob.checkingInstant == checkingInstant && [currentJob.profile isEqual:profile] &&
+            currentJob.revision == SGChatGPTAccount.shared.revision) {
             [currentJob.completions addObject:[done copy]];
         } else {
             done(nil, nil, SGChatGPTError(SGChatGPTBusy));
@@ -587,10 +596,32 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     job.saving = mode != SGChatGPTPreview && SGChatGPTSaveEnabled();
     job.fullContext = SGFlag(SGChatGPTFullContextKey, YES);
     job.style = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTStyleKey] ?: @"prompt";
-    job.profile = SGChatGPTTranslationProfile();
+    job.profile = profile;
+    job.checkingInstant = checkingInstant;
     job.effort = [job.profile isEqual:@"instant"] ? @"" : [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";
     currentJob = job;
     [job begin];
+}
+
+void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
+                        SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+    translate(track, lines, language, song, mode, NO, done);
+}
+
+void SGChatGPTVerifyInstant(NSString *language, SGChatGPTTranslationDone done) {
+    SGChatGPTAccount *account = SGChatGPTAccount.shared;
+    NSUInteger revision = account.revision;
+    SGKaraokeLine *line = [SGKaraokeLine new];
+    SGKaraokeWord *word = [SGKaraokeWord new];
+    word.text = @"The last train carried me home.";
+    line.words = @[word];
+    translate(nil, @[line], language, @{@"language": @"en"}, SGChatGPTPreview, YES,
+        ^(NSArray *lines, SGTranslationSource *source, NSError *error) {
+        if (revision != account.revision) { done(nil, nil, SGChatGPTError(SGChatGPTChanged)); return; }
+        if (!error && lines.count && ![account setInstantVerified:YES]) error = SGChatGPTError(SGChatGPTStorage);
+        if (error.code == SGChatGPTModelMissing) [account setInstantVerified:NO];
+        done(error ? nil : lines, source, error);
+    });
 }
 
 void SGChatGPTCancelTranslation(NSString *track) {

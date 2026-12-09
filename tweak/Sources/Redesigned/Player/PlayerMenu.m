@@ -40,8 +40,8 @@ static NSString *speedText(double speed) {
 }
 
 static NSString *semitonesText(float semitones) {
-    if (semitones == 0) return @"Original";
-    return [NSString stringWithFormat:@"%@%.0f %@", semitones > 0 ? @"+" : @"−", fabsf(semitones), fabsf(semitones) == 1 ? @"Semitone" : @"Semitones"];
+    if (semitones == 0) return SGL(@"Original");
+    return [NSString stringWithFormat:@"%@%.0f %@", semitones > 0 ? @"+" : @"−", fabsf(semitones), fabsf(semitones) == 1 ? SGL(@"Semitone") : SGL(@"Semitones")];
 }
 
 // While pitch follows a speed that is not normal, the speed sets the pitch and the semitones are not played
@@ -55,8 +55,8 @@ static UIAction *soundMenu(void) {
     NSMutableArray<NSString *> *changed = [NSMutableArray array];
     if (SGPlayerSpeedAllowed() && fabs(SGPlayerSpeed() - 1) >= 0.01) [changed addObject:speedText(SGPlayerSpeed())];
     if (SGPlayerPitchAvailable() && !pitchFollowing() && SGPlayerPitch() != 0) [changed addObject:semitonesText(SGPlayerPitch())];
-    if (SGPlayerReverb() > 0) [changed addObject:[NSString stringWithFormat:@"Reverb %.0f%%", SGPlayerReverb()]];
-    UIAction *open = [UIAction actionWithTitle:@"Speed, Pitch & Reverb" image:symbol(@"slider.horizontal.3") identifier:SGRDropdownSpeedAction
+    if (SGPlayerReverb() > 0) [changed addObject:[NSString stringWithFormat:SGL(@"Reverb %.0f%%"), SGPlayerReverb()]];
+    UIAction *open = [UIAction actionWithTitle:SGL(@"Speed, Pitch & Reverb") image:symbol(@"slider.horizontal.3") identifier:SGRDropdownSpeedAction
                                        handler:^(UIAction *action) {
         if (SGBelowiOS26()) {
             UIViewController *panel = SGPlayerSpeedPitchPanelController();
@@ -64,7 +64,7 @@ static UIAction *soundMenu(void) {
         }
         SGPlayerShowSpeedPitchPanel(sg_moreButton);
     }];
-    open.subtitle = changed.count ? [changed componentsJoinedByString:@", "] : @"Normal";
+    open.subtitle = changed.count ? [changed componentsJoinedByString:@", "] : SGL(@"Normal");
     return open;
 }
 
@@ -72,9 +72,9 @@ static NSString *sheetKind(void);
 
 static NSString *timingText(NSArray<SGKaraokeLine *> *lines) {
     switch (SGKaraokeLinesTiming(lines)) {
-        case SGKaraokeTimingWords: return @"Word by word";
-        case SGKaraokeTimingLine: return @"Line by line";
-        default: return @"Not synced";
+        case SGKaraokeTimingWords: return SGL(@"Word by word");
+        case SGKaraokeTimingLine: return SGL(@"Line by line");
+        default: return SGL(@"Not synced");
     }
 }
 
@@ -132,15 +132,15 @@ static void chooseRow(NSString *track, SGRSourceRow *row) {
 static UIMenu *ownedLyricsSourceRows(NSString *track) {
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
     for (SGRSourceRow *row in sourceRows(track)) {
-        UIAction *action = [UIAction actionWithTitle:row.title image:nil identifier:nil handler:^(__unused UIAction *selected) {
+        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:nil identifier:nil handler:^(__unused UIAction *selected) {
             chooseRow(track, row);
         }];
-        action.subtitle = row.subtitle;
+        action.subtitle = SGL(row.subtitle);
         action.attributes = (row.asking || row.note) ? UIMenuElementAttributesDisabled : 0;
         action.state = row.picked ? UIMenuElementStateOn : UIMenuElementStateOff;
         [actions addObject:action];
     }
-    return [UIMenu menuWithTitle:@"Lyrics Source" children:actions];
+    return [UIMenu menuWithTitle:SGL(@"Lyrics Source") children:actions];
 }
 
 // The Lyrics Source panel, a popover from the ⋯ like Speed, Pitch & Reverb's: a menu's submenu ran its rows
@@ -164,7 +164,7 @@ static const CGFloat kSourcePanelWidth = 300, kSourcePanelMaxHeight = 440;
     [super viewDidLoad];
     self.tableView.backgroundColor = UIColor.clearColor;
     UILabel *title = [UILabel new];
-    title.text = @"Lyrics Source";
+    title.text = SGL(@"Lyrics Source");
     title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     title.textColor = UIColor.labelColor;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -215,8 +215,8 @@ static const CGFloat kSourcePanelWidth = 300, kSourcePanelMaxHeight = 440;
     SGRSourceRow *row = _rows[path.row];
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"source"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"source"];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
-    content.text = row.title;
-    content.secondaryText = row.subtitle;
+    content.text = SGL(row.title);
+    content.secondaryText = SGL(row.subtitle);
     BOOL dim = row.asking || row.note;
     content.textProperties.color = dim ? UIColor.secondaryLabelColor : UIColor.labelColor;
     content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
@@ -252,7 +252,7 @@ static UIAction *lyricsSourceItem(UIView *anchor) {
     NSString *track = SGKaraokePlayingTrack();
     if (!SGLyricsEnabled() || !track.length || [sheetKind() isEqualToString:@"episode"]) return nil;
     __weak UIView *from = anchor;
-    UIAction *open = [UIAction actionWithTitle:@"Lyrics Source" image:symbol(@"quote.bubble") identifier:SGRDropdownLyricsAction handler:^(UIAction *action) {
+    UIAction *open = [UIAction actionWithTitle:SGL(@"Lyrics Source") image:symbol(@"quote.bubble") identifier:SGRDropdownLyricsAction handler:^(UIAction *action) {
         if (SGBelowiOS26() && SGUseLegacyGlass()) {
             SGLyricsAskOffers(track);
             if (SGRDropdownPresentLiveRows(from, ^UIMenu *{ return ownedLyricsSourceRows(track); },
@@ -269,7 +269,7 @@ static UIAction *lyricsSourceItem(UIView *anchor) {
 }
 
 static NSString *offsetText(NSInteger ms) {
-    return ms ? [NSString stringWithFormat:@"%+.1f s", ms / 1000.0] : @"No offset";
+    return ms ? [NSString stringWithFormat:@"%+.1f s", ms / 1000.0] : SGL(@"No offset");
 }
 
 static UIMenuIdentifier const kTimingMenu = @"spotifyglass.lyricsTiming";
@@ -294,17 +294,17 @@ static UIMenu *lyricsTimingItem(UIContextMenuInteraction *hold) {
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
     for (NSNumber *step in @[@-100, @100, @-500, @500]) {
         NSInteger ms = step.integerValue;
-        NSString *title = [NSString stringWithFormat:@"%@ %.1f s", ms < 0 ? @"Earlier" : @"Later", labs(ms) / 1000.0];
+        NSString *title = [NSString stringWithFormat:@"%@ %.1f s", ms < 0 ? SGL(@"Earlier") : SGL(@"Later"), labs(ms) / 1000.0];
         UIAction *action = [UIAction actionWithTitle:title image:symbol(ms < 0 ? @"backward" : @"forward") identifier:nil
                                              handler:^(__unused UIAction *selected) { change(SGLyricsTrackOffsetMs(track) + ms); }];
         action.attributes = UIMenuElementAttributesKeepsMenuPresented;
         [actions addObject:action];
     }
-    UIAction *reset = [UIAction actionWithTitle:@"Reset" image:symbol(@"arrow.counterclockwise") identifier:nil
+    UIAction *reset = [UIAction actionWithTitle:SGL(@"Reset") image:symbol(@"arrow.counterclockwise") identifier:nil
                                         handler:^(__unused UIAction *selected) { change(0); }];
     reset.attributes = UIMenuElementAttributesKeepsMenuPresented | (SGLyricsTrackOffsetMs(track) ? 0 : UIMenuElementAttributesDisabled);
     [actions addObject:reset];
-    UIMenu *menu = [UIMenu menuWithTitle:@"Lyrics timing" image:symbol(@"timer") identifier:kTimingMenu options:0 children:actions];
+    UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Lyrics timing") image:symbol(@"timer") identifier:kTimingMenu options:0 children:actions];
     menu.subtitle = offsetText(SGLyricsTrackOffsetMs(track));
     return menu;
 }
@@ -355,7 +355,7 @@ static NSArray<UIMenuElement *> *playerItems(void) {
         for (NSArray *background in backgrounds) {
             SGRPlayerBackgroundKind kind = [background[0] integerValue];
             if (kind == current) continue;
-            [items addObject:[UIAction actionWithTitle:background[1] image:symbol(background[2]) identifier:nil
+            [items addObject:[UIAction actionWithTitle:SGL(background[1]) image:symbol(background[2]) identifier:nil
                                                handler:^(UIAction *action) { SGRPlayerMenuSetBackground(kind); }]];
         }
     }

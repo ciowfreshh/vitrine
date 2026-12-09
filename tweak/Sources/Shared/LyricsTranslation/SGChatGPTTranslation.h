@@ -10,13 +10,14 @@ typedef NS_ENUM(NSUInteger, SGChatGPTTranslationMode) {
 // Main queue. A manual request starts fresh unless it is resuming its validated partial checkpoint.
 BOOL SGChatGPTChosen(void);
 BOOL SGChatGPTAutoEnabled(void);
-#define SGChatGPTProfileKey @"spotifyglass.lyrics.chatgpt-account.profile"
+#define SGChatGPTProfileKey @"spotifyglass.lyrics.chatgpt-account.profile-v2"
 NSString *SGChatGPTTranslationProfile(void);
 BOOL SGChatGPTSaveEnabled(void);
 NSString *SGChatGPTCurrentPrompt(void);
 NSString *SGChatGPTErrorText(NSError *error);
 void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
                         SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done);
+void SGChatGPTVerifyInstant(NSString *language, SGChatGPTTranslationDone done);
 void SGChatGPTCancelTranslation(NSString *track);
 void SGChatGPTForgetJobs(NSString *track, NSString *language);
 void SGChatGPTApplyTranslation(NSArray<SGKaraokeLine *> *lines, NSArray<NSString *> *translations);

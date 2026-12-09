@@ -104,7 +104,7 @@ static BOOL writeVault(NSDictionary *vault) {
 
 static NSDictionary *clearTokens(NSDictionary *record) {
     NSMutableDictionary *mapping = [record mutableCopy];
-    [mapping removeObjectsForKeys:@[@"access", @"refresh", @"idToken", @"scopes", @"expiry", @"earliest", @"verified", @"limited"]];
+    [mapping removeObjectsForKeys:@[@"access", @"refresh", @"idToken", @"scopes", @"expiry", @"earliest", @"verified", @"limited", @"instantVerified"]];
     return mapping;
 }
 
@@ -152,6 +152,19 @@ static NSDictionary *clearTokens(NSDictionary *record) {
 - (BOOL)signedIn { return !_vaultFailed && SGChatGPTValidToken(SGChatGPTString([self record][@"idToken"])); }
 - (BOOL)planGranted { return self.signedIn && SGChatGPTGranted(SGChatGPTString([self record][@"scopes"])); }
 - (BOOL)inferenceVerified { return self.planGranted && [[self record][@"verified"] boolValue]; }
+- (BOOL)instantVerified { return self.planGranted && [[self record][@"instantVerified"] boolValue]; }
+
+- (BOOL)setInstantVerified:(BOOL)verified {
+    if (!self.planGranted) return NO;
+    if (self.instantVerified == verified) return YES;
+    NSMutableDictionary *record = [[self record] mutableCopy];
+    if (verified) record[@"instantVerified"] = @YES;
+    else [record removeObjectForKey:@"instantVerified"];
+    if (![self store:record client:self.clientID activate:NO]) return NO;
+    [self announce];
+    return YES;
+}
+
 - (BOOL)limited { return [[self record][@"limited"] boolValue]; }
 - (BOOL)busy { return _attempt || _revoking; }
 - (NSError *)accessIssue { return _admissionError; }

@@ -70,6 +70,7 @@
 #import "SGMixerLimit.h"
 #import "SGTimePitch.h"
 #import "Shared/Lossless/SGAnchor.h"
+#import "Shared/AutoMix/SGAutoMixAudioProbe.h"
 
 // The unit stays in this long after speed and pitch both came back to normal.
 static const double kOffAfter = 1.5;
@@ -831,6 +832,12 @@ static OSStatus setProperty(AudioUnit unit, AudioUnitPropertyID property, AudioU
         if (property == kAudioUnitProperty_StreamFormat && current
             && (unit == atomic_load(&current->unit) || unit == atomic_load(&current->source))) SGPlayerInvalidateSource();
         OSStatus status = sg_setProperty(unit, property, scope, element, data, size);
+        if (status == noErr && property == kAudioUnitProperty_MakeConnection && scope == kAudioUnitScope_Input &&
+            data && size >= sizeof(AudioUnitConnection)) {
+            pthread_mutex_lock(&sg_outputsLock);
+            SGAutoMixProbeConnection(unit, data);
+            pthread_mutex_unlock(&sg_outputsLock);
+        }
         if (status == noErr && (property == kAudioUnitProperty_StreamFormat || property == kAudioUnitProperty_MaximumFramesPerSlice)) sourceChanged(unit);
         return status;
     }
@@ -975,6 +982,7 @@ static OSStatus disposeUnit(AudioComponentInstance unit) {
         reselect(NO, @"a unit disposed");
     }
     // Under the lock, so its slot is not used again while its last render may still be running.
+    SGAutoMixProbeForget(unit);
     OSStatus status = sg_dispose(unit);
     pthread_mutex_unlock(&sg_outputsLock);
     return status;
@@ -1241,6 +1249,20 @@ void SGPlayerSetGain(float gain) {
 AudioUnit SGPlayerMusicOutput(void) {
     Output *output = music();
     return output ? atomic_load(&output->unit) : NULL;
+}
+
+NSDictionary *SGPlayerAutoMixAudioSnapshot(void) {
+    pthread_mutex_lock(&sg_outputsLock);
+    Output *output = music();
+    NSDictionary *reading = SGAutoMixProbeInspect(output ? atomic_load(&output->source) : NULL);
+    pthread_mutex_unlock(&sg_outputsLock);
+    return reading;
+}
+
+void SGPlayerStopAutoMixAudioSnapshot(void) {
+    pthread_mutex_lock(&sg_outputsLock);
+    SGAutoMixProbeStop();
+    pthread_mutex_unlock(&sg_outputsLock);
 }
 
 BOOL SGPlayerMusicClientFormat(AudioStreamBasicDescription *format) {
