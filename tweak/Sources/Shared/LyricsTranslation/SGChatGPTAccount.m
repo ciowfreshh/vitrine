@@ -154,7 +154,7 @@ static NSDictionary *clearTokens(NSDictionary *record) {
 - (BOOL)inferenceVerified { return self.planGranted && [[self record][@"verified"] boolValue]; }
 - (BOOL)instantVerified { return self.planGranted && [[self record][@"instantVerified"] boolValue]; }
 
-- (BOOL)setInstantVerified:(BOOL)verified {
+- (BOOL)recordInstantVerified:(BOOL)verified {
     if (!self.planGranted) return NO;
     if (self.instantVerified == verified) return YES;
     NSMutableDictionary *record = [[self record] mutableCopy];

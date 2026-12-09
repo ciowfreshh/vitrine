@@ -23,7 +23,7 @@ extern NSNotificationName const SGChatGPTAccountDidChange;
 - (void)forgetLocalAccounts;
 - (void)allowUsageRetry;
 - (void)noteCompletedInference;
-- (BOOL)setInstantVerified:(BOOL)verified;
+- (BOOL)recordInstantVerified:(BOOL)verified;
 - (void)noteInferenceError:(NSError *)error;
 - (void)modelsRefreshing:(BOOL)force done:(void (^)(NSArray<NSDictionary *> *models, NSError *error))done;
 - (void)accessTokenReplacing:(NSString *)rejected done:(void (^)(NSString *token, NSError *error))done;

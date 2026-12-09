@@ -218,7 +218,7 @@ static SGTranslationSource *recentSource;
     if (currentJob == self) currentJob = nil;
     if ([_profile isEqual:@"instant"] && error.code == SGChatGPTModelMissing &&
         _revision == SGChatGPTAccount.shared.revision && !_checkingInstant)
-        [SGChatGPTAccount.shared setInstantVerified:NO];
+        [SGChatGPTAccount.shared recordInstantVerified:NO];
     NSArray *completions = [_completions copy];
     [_completions removeAllObjects];
     for (SGChatGPTTranslationDone done in completions) done(lines, source, error);
@@ -618,8 +618,8 @@ void SGChatGPTVerifyInstant(NSString *language, SGChatGPTTranslationDone done) {
     translate(nil, @[line], language, @{@"language": @"en"}, SGChatGPTPreview, YES,
         ^(NSArray *lines, SGTranslationSource *source, NSError *error) {
         if (revision != account.revision) { done(nil, nil, SGChatGPTError(SGChatGPTChanged)); return; }
-        if (!error && lines.count && ![account setInstantVerified:YES]) error = SGChatGPTError(SGChatGPTStorage);
-        if (error.code == SGChatGPTModelMissing) [account setInstantVerified:NO];
+        if (!error && lines.count && ![account recordInstantVerified:YES]) error = SGChatGPTError(SGChatGPTStorage);
+        if (error.code == SGChatGPTModelMissing) [account recordInstantVerified:NO];
         done(error ? nil : lines, source, error);
     });
 }
