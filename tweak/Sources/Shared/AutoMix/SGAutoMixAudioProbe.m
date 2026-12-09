@@ -57,12 +57,12 @@ static void detach(Tap *tap) {
     AudioUnitRemoveRenderNotify(tap->unit, observeRender, tap);
 }
 
-void SGAutoMixProbeStop(void) {
+static void SGAutoMixProbeStop(void) {
     for (NSUInteger i = 0; i < usedTaps; i++) detach(&taps[i]);
     observedMixer = NULL;
 }
 
-void SGAutoMixProbeConnection(AudioUnit unit, const AudioUnitConnection *connection) {
+static void SGAutoMixProbeConnection(AudioUnit unit, const AudioUnitConnection *connection) {
     if (!unit || !connection) return;
     Connection *empty = NULL;
     for (NSUInteger i = 0; i < kGraphLinks; i++) {
@@ -79,7 +79,7 @@ void SGAutoMixProbeConnection(AudioUnit unit, const AudioUnitConnection *connect
         *empty = (Connection){unit, connection->sourceAudioUnit, connection->destInputNumber, connection->sourceOutputNumber};
 }
 
-void SGAutoMixProbeForget(AudioUnit unit) {
+static void SGAutoMixProbeForget(AudioUnit unit) {
     if (unit == observedMixer) SGAutoMixProbeStop();
     for (NSUInteger i = 0; i < usedTaps; i++) {
         if (taps[i].unit == unit) detach(&taps[i]);
@@ -114,7 +114,7 @@ static Tap *tapFor(Connection link) {
     return tap;
 }
 
-NSDictionary *SGAutoMixProbeInspect(AudioUnit mixer) {
+static NSDictionary *SGAutoMixProbeInspect(AudioUnit mixer) {
     if (observedMixer != mixer) {
         SGAutoMixProbeStop();
         observedMixer = mixer;
@@ -217,4 +217,10 @@ NSString *SGAutoMixTestEnd(void) {
     transitions = nil;
     lastReport = json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : nil;
     return lastReport;
+}
+
+__attribute__((constructor)) static void registerAudioGraphProbe(void) {
+    SGPlayerSetAudioGraphProbe((SGPlayerAudioGraphProbe){
+        SGAutoMixProbeConnection, SGAutoMixProbeForget, SGAutoMixProbeInspect, SGAutoMixProbeStop
+    });
 }

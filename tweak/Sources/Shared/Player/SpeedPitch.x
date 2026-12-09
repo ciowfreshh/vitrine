@@ -70,7 +70,6 @@
 #import "SGMixerLimit.h"
 #import "SGTimePitch.h"
 #import "Shared/Lossless/SGAnchor.h"
-#import "Shared/AutoMix/SGAutoMixAudioProbe.h"
 
 // The unit stays in this long after speed and pitch both came back to normal.
 static const double kOffAfter = 1.5;
@@ -137,6 +136,7 @@ typedef struct {
 static Output sg_outputs[kMaxOutputs];
 static _Atomic(Output *) sg_music;           // the output carrying the processors
 static pthread_mutex_t sg_outputsLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
+static SGPlayerAudioGraphProbe sg_audioGraphProbe;
 static dispatch_queue_t sg_outputsQueue;
 static SGPlayerOutputWatcher sg_watchers[kMaxWatchers];
 static BOOL sg_reachable;                    // Spotify's AudioOutputUnitStart could be rebound or hooked
@@ -835,7 +835,7 @@ static OSStatus setProperty(AudioUnit unit, AudioUnitPropertyID property, AudioU
         if (status == noErr && property == kAudioUnitProperty_MakeConnection && scope == kAudioUnitScope_Input &&
             data && size >= sizeof(AudioUnitConnection)) {
             pthread_mutex_lock(&sg_outputsLock);
-            SGAutoMixProbeConnection(unit, data);
+            if (sg_audioGraphProbe.connection) sg_audioGraphProbe.connection(unit, data);
             pthread_mutex_unlock(&sg_outputsLock);
         }
         if (status == noErr && (property == kAudioUnitProperty_StreamFormat || property == kAudioUnitProperty_MaximumFramesPerSlice)) sourceChanged(unit);
@@ -982,7 +982,7 @@ static OSStatus disposeUnit(AudioComponentInstance unit) {
         reselect(NO, @"a unit disposed");
     }
     // Under the lock, so its slot is not used again while its last render may still be running.
-    SGAutoMixProbeForget(unit);
+    if (sg_audioGraphProbe.forget) sg_audioGraphProbe.forget(unit);
     OSStatus status = sg_dispose(unit);
     pthread_mutex_unlock(&sg_outputsLock);
     return status;
@@ -1251,17 +1251,24 @@ AudioUnit SGPlayerMusicOutput(void) {
     return output ? atomic_load(&output->unit) : NULL;
 }
 
+void SGPlayerSetAudioGraphProbe(SGPlayerAudioGraphProbe probe) {
+    pthread_mutex_lock(&sg_outputsLock);
+    sg_audioGraphProbe = probe;
+    pthread_mutex_unlock(&sg_outputsLock);
+}
+
 NSDictionary *SGPlayerAutoMixAudioSnapshot(void) {
     pthread_mutex_lock(&sg_outputsLock);
     Output *output = music();
-    NSDictionary *reading = SGAutoMixProbeInspect(output ? atomic_load(&output->source) : NULL);
+    NSDictionary *reading = sg_audioGraphProbe.inspect ?
+        sg_audioGraphProbe.inspect(output ? atomic_load(&output->source) : NULL) : @{};
     pthread_mutex_unlock(&sg_outputsLock);
     return reading;
 }
 
 void SGPlayerStopAutoMixAudioSnapshot(void) {
     pthread_mutex_lock(&sg_outputsLock);
-    SGAutoMixProbeStop();
+    if (sg_audioGraphProbe.stop) sg_audioGraphProbe.stop();
     pthread_mutex_unlock(&sg_outputsLock);
 }
 

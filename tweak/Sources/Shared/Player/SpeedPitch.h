@@ -107,6 +107,14 @@ void SGPlayerInvalidateSource(void);
 // Haptics), NULL until Spotify connects or starts one. Any thread; the render thread compares it with a render
 // notify's unit to process the music's output alone.
 AudioUnit SGPlayerMusicOutput(void);
+// Optional diagnostic observer. It never owns the player's source or stage.
+typedef struct {
+    void (*connection)(AudioUnit unit, const AudioUnitConnection *connection);
+    void (*forget)(AudioUnit unit);
+    NSDictionary *(*inspect)(AudioUnit mixer);
+    void (*stop)(void);
+} SGPlayerAudioGraphProbe;
+void SGPlayerSetAudioGraphProbe(SGPlayerAudioGraphProbe probe);
 NSDictionary *SGPlayerAutoMixAudioSnapshot(void);
 void SGPlayerStopAutoMixAudioSnapshot(void);
 // The format Spotify hands the music's output (its input scope, element 0), the one the stage's buffers are

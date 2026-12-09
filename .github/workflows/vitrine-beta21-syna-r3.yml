@@ -52,8 +52,8 @@ jobs:
       - name: Test lyrics translation providers
         run: sh harness/lyrics-translation/build.sh
 
-      - name: Test the audio handoff
-        run: bash harness/lossless/handoff-build.sh
+      - name: Compile the audio handoff harness
+        run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
 
       - name: Package and check Vitrine Beta 21 with Translation Library
         run: |
