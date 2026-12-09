@@ -19,7 +19,7 @@ void SGChatGPTPresentResult(UIViewController *presenter, NSString *title, NSStri
 void SGChatGPTConfirmRetranslation(UIViewController *presenter, dispatch_block_t start) {
     if (!presenter.viewIfLoaded.window || presenter.presentedViewController) return;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Retranslate with the current prompt?")
-        message:SGL(@"The saved translation is replaced when the new translation succeeds.")
+        message:SGChatGPTSaveEnabled() ? SGL(@"The saved translation is replaced when the new translation succeeds.") : nil
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Retranslate with ChatGPT") style:UIAlertActionStyleDefault
