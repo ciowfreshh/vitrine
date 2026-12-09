@@ -1,5 +1,4 @@
 #import "SGLyricsLibrary.h"
-#import "SGLibraryInstant.h"
 #import "Shared/LyricsTranslation/SGChatGPTPronouns.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryOriginal.h"
@@ -203,25 +202,8 @@ static NSString *statusTitle(NSString *status) {
     }
     if (translate.count) [actions insertObject:[UIMenu menuWithTitle:SGL(@"ChatGPT translation queue")
         image:[UIImage systemImageNamed:@"sparkles"] identifier:nil options:0 children:translate] atIndex:0];
-    NSMutableArray *instant = [NSMutableArray arrayWithObject:
-        [self action:SGL(@"Paste Instant result") symbol:@"doc.on.clipboard" selector:@selector(pasteInstant) disabled:_busy]];
-    if (SGLibraryHasInstantQueue()) {
-        [instant addObject:[self action:SGL(@"Prepare the next Instant group") symbol:@"forward"
-            selector:@selector(nextInstant) disabled:_busy]];
-        [instant addObject:[self action:SGL(@"Clear Instant queue") symbol:@"xmark"
-            selector:@selector(clearInstant) disabled:_busy]];
-    } else {
-        [instant addObject:[self action:SGL(@"Prepare selected songs for Instant") symbol:@"text.quote"
-            selector:@selector(prepareInstant) disabled:_busy || !_selected.count]];
-    }
-    [actions insertObject:[UIMenu menuWithTitle:@"Instant" image:[UIImage systemImageNamed:@"bolt"] identifier:nil options:0 children:instant] atIndex:0];
     _actions.menu = [UIMenu menuWithChildren:actions];
 }
-
-- (void)pasteInstant { SGLibraryPasteInstant(self); }
-- (void)nextInstant { SGLibraryNextInstant(self); }
-- (void)clearInstant { SGLibraryClearInstantQueue(); }
-- (void)prepareInstant { SGLibraryStartInstant(self, [_selected.allObjects sortedArrayUsingSelector:@selector(compare:)]); }
 
 - (void)queueError:(NSError *)error {
     if (error) SGChatGPTPresentResult(self, @"ChatGPT Account", error.userInfo[NSLocalizedDescriptionKey] ?: SGChatGPTErrorText(error));
@@ -422,7 +404,6 @@ static NSString *statusTitle(NSString *status) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
             [self updateMenu];
-            if (report) SGLibraryInstantDidImport(report);
             if (!report) {
                 NSString *message = [error.domain isEqualToString:@"SpotifySYNA.LyricsLibrary"] ? error.localizedDescription : @"Không đọc được tệp đã chọn.";
                 [self alert:@"Nhập không thành công" message:message];
@@ -543,19 +524,13 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     if (_track.length && _lines.count) {
         NSString *track = _track;
         NSArray *lines = _lines;
-        __weak typeof(self) weakSelf = self;
-        NSMutableArray *available = [NSMutableArray arrayWithArray:@[
-            [UIAction actionWithTitle:@"Instant" image:[UIImage systemImageNamed:@"bolt"] identifier:nil
-                handler:^(__unused UIAction *action) { SGLibraryInstantForTrack(weakSelf, track, lines); }],
-            [UIAction actionWithTitle:SGL(@"Paste Instant result") image:[UIImage systemImageNamed:@"doc.on.clipboard"] identifier:nil
-                handler:^(__unused UIAction *action) { SGLibraryPasteInstant(weakSelf); }],
-        ]];
+        NSMutableArray *available = [NSMutableArray array];
         UIMenu *pronouns = SGChatGPTPronounMenu(self, track, lines);
         if (pronouns) [available addObject:pronouns];
         if (SGChatGPTChosen() && SGAITranslatorReady()) {
         BOOL translated = SGKaraokeHasTranslations(_lines);
         __weak typeof(self) weakSelf = self;
-        UIAction *translate = [UIAction actionWithTitle:SGL(_translatingTrack ? @"Cancel translation" : translated ? @"Retranslate" : @"Translate with ChatGPT")
+        UIAction *translate = [UIAction actionWithTitle:SGL(_translatingTrack ? @"Cancel translation" : translated ? @"Retranslate with ChatGPT" : @"Translate with ChatGPT")
             image:[UIImage systemImageNamed:@"sparkles"] identifier:nil handler:^(UIAction *action) {
             SGLibraryPlayingPage *self = weakSelf;
             if (!self) return;

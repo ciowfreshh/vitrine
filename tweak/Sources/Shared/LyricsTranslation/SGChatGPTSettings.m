@@ -150,10 +150,27 @@ static NSString *reasoningName(NSString *effort) {
         [prefs setObject:SGChatGPTProvider forKey:SGKeyAITranslator];
         [weakSelf translationSettingsChanged];
     })];
+    BOOL instant = [SGChatGPTTranslationProfile() isEqual:@"instant"];
+    SGModRow *mode = SGMenuRow(@"ChatGPT translation mode", @[@"Instant", @"Work", @"Codex (unavailable)"],
+        ^NSString *{ return [SGChatGPTTranslationProfile() isEqual:@"instant"] ? @"Instant" : @"Work"; },
+        ^(NSInteger index) {
+            if (index == 2) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    SGChatGPTPresentResult(SGTopController(), @"Codex", SGL(@"This build has no Codex connection."));
+                });
+                return;
+            }
+            if (index < 0 || index > 1) return;
+            [prefs setObject:index == 0 ? @"instant" : @"work" forKey:SGChatGPTProfileKey];
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf translationSettingsChanged]; });
+        });
+    mode.subtitle = SGL(instant ? @"Uses the Instant model through Responses API. Availability depends on your ChatGPT plan."
+                               : @"Uses Responses API with the selected model and reasoning effort.");
+    [configuration addObject:mode];
     NSArray<NSDictionary *> *catalog = account.models;
     NSString *selected = [prefs stringForKey:SGChatGPTModelKey];
     NSDictionary *current = SGChatGPTModel(catalog, selected);
-    if (catalog.count && account.planGranted) {
+    if (!instant && catalog.count && account.planGranted) {
         NSMutableArray *names = [NSMutableArray arrayWithObject:@"Automatic"];
         for (NSDictionary *model in catalog) [names addObject:SGChatGPTString(model[@"display_name"]) ?: model[@"slug"]];
         [configuration addObject:SGMenuRow(@"AI model", names, ^NSString *{
@@ -172,7 +189,7 @@ static NSString *reasoningName(NSString *effort) {
         [account modelsRefreshing:YES done:^(NSArray *models, NSError *error) { [weakSelf error:error]; }];
     })];
     NSArray *efforts = SGChatGPTModelEfforts(current);
-    if (efforts.count) {
+    if (!instant && efforts.count) {
         NSMutableArray *labels = [NSMutableArray arrayWithObject:@"Automatic"];
         for (NSString *effort in efforts) [labels addObject:reasoningName(effort)];
         [configuration addObject:SGMenuRow(@"Reasoning effort", labels, ^{ return reasoningName([prefs stringForKey:SGChatGPTEffortKey]); },

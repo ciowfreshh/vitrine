@@ -18,7 +18,7 @@
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Redesigned/ContextMenu/SGRDropdownController.h"
 #import "Shared/Player/PlayerState.h"
-#import "Shared/Navigation/Links.h"
+#import "SGRShareLyrics.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
@@ -335,21 +335,10 @@ static UIMenuElement *downloadItem(void) {
 static UIAction *shareLyricsItem(void) {
     NSString *track = SGURIString(SGPlayerState().track.URI);
     if (![track hasPrefix:@"spotify:track:"]) return nil;
-    return [UIAction actionWithTitle:SGL(@"Share lyrics") image:symbol(@"text.quote") identifier:nil handler:^(__unused UIAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![SGURIString(SGPlayerState().track.URI) isEqual:track]) return;
-            // Spotify 9.1.90 registers this URI for its own lyrics selector. A missing handler
-            // falls back to Spotify's fullscreen lyrics, which has its native Share button.
-            NSURL *selector = [NSURL URLWithString:@"spotify:lyrics-share-selector"];
-            if (SGSpotifyURIRoute(selector, NULL) == SGLinkRouteOpens && SGOpenSpotifyURI(selector)) return;
-            NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
-            if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteOpens && SGOpenSpotifyURI(fullscreen)) return;
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Share lyrics")
-                message:SGL(@"Spotify's lyrics picker is unavailable for this track.") preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Close") style:UIAlertActionStyleCancel handler:nil]];
-            [SGTopController() presentViewController:alert animated:YES completion:nil];
-        });
-    }];
+    return [UIAction actionWithTitle:SGL(@"Share lyrics") image:symbol(@"text.quote") identifier:nil
+        handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyrics(track); });
+        }];
 }
 
 static NSArray<UIMenuElement *> *playerItems(void) {

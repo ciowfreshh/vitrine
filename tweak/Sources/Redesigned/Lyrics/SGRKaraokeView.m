@@ -23,7 +23,6 @@
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 #import "Shared/LyricsTranslation/SGChatGPTPronouns.h"
-#import "Shared/LyricsLibrary/SGLibraryInstant.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -1104,10 +1103,6 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     if (_track.length && _lines.count && !_sample && !translating && !_askingChatGPT) {
         NSString *track = _track;
         NSArray *lines = _lines;
-        [items addObject:[UIAction actionWithTitle:@"Instant" image:[UIImage systemImageNamed:@"bolt"] identifier:nil
-            handler:^(__unused UIAction *action) { SGLibraryInstantForTrack(SGTopController(), track, lines); }]];
-        [items addObject:[UIAction actionWithTitle:SGL(@"Paste Instant result") image:[UIImage systemImageNamed:@"doc.on.clipboard"]
-            identifier:nil handler:^(__unused UIAction *action) { SGLibraryPasteInstant(SGTopController()); }]];
         UIMenu *pronouns = SGChatGPTPronounMenu(nil, track, lines);
         if (pronouns) [items addObject:pronouns];
     }
@@ -1116,7 +1111,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
         SGChatGPTTranslationMode mode = _hasTranslation ? SGChatGPTRetranslate : SGChatGPTManual;
         __weak typeof(self) weakSelf = self;
         UIAction *action = [UIAction actionWithTitle:SGL(cancel ? @"Cancel translation" :
-            mode == SGChatGPTRetranslate ? @"Retranslate · Work" : @"Translate · Work")
+            mode == SGChatGPTRetranslate ? @"Retranslate with ChatGPT" : @"Translate with ChatGPT")
             image:[UIImage systemImageNamed:cancel ? @"xmark" : @"sparkles"] identifier:nil handler:^(__kindof UIAction *item) {
             if (cancel) SGChatGPTCancelTranslation(nil);
             else [weakSelf translateChatGPT:mode];

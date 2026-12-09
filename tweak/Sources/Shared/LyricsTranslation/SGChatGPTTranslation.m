@@ -16,6 +16,11 @@ BOOL SGChatGPTAutoEnabled(void) {
         SGChatGPTAccount.shared.planGranted && !SGChatGPTAccount.shared.limited;
 }
 
+NSString *SGChatGPTTranslationProfile(void) {
+    NSString *choice = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTProfileKey];
+    return [choice isEqual:@"instant"] ? @"instant" : @"work";
+}
+
 BOOL SGChatGPTSaveEnabled(void) { return SGFlag(SGChatGPTSaveKey, YES); }
 
 NSString *SGChatGPTCurrentPrompt(void) {
@@ -171,7 +176,10 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
     return metadata;
 }
 
-static NSDictionary *translationModel(NSArray *catalog, NSString *selection, NSString *effort) {
+static NSDictionary *translationModel(NSArray *catalog, NSString *selection, NSString *effort, NSString *profile) {
+    // The published Responses API alias for the Instant model used in ChatGPT. An actual
+    // inference request verifies plan access. Never silently substitute a Work model.
+    if ([profile isEqual:@"instant"]) return @{@"slug": @"chat-latest"};
     if (selection.length || !effort.length) return SGChatGPTModel(catalog, selection);
     NSArray *compatible = [catalog filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *model, NSDictionary *bindings) {
         return [SGChatGPTModelEfforts(model) containsObject:effort];
@@ -180,7 +188,7 @@ static NSDictionary *translationModel(NSArray *catalog, NSString *selection, NSS
 }
 
 @interface SGChatGPTJob : NSObject
-@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual;
+@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual, *profile;
 @property (nonatomic) NSDictionary *song, *recipe, *pronouns, *voices;
 @property (nonatomic) NSArray<NSDictionary *> *rows;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
@@ -206,7 +214,8 @@ static SGTranslationSource *recentSource;
     return _revision == SGChatGPTAccount.shared.revision && (SGChatGPTChosen() || _mode == SGChatGPTPreview) &&
         [_prompt isEqual:SGChatGPTCurrentPrompt()] && _fullContext == SGFlag(SGChatGPTFullContextKey, YES) &&
         [_style isEqual:[prefs stringForKey:SGChatGPTStyleKey] ?: @"prompt"] &&
-        [_effort isEqual:[prefs stringForKey:SGChatGPTEffortKey] ?: @""] &&
+        [_profile isEqual:SGChatGPTTranslationProfile()] &&
+        ([_profile isEqual:@"instant"] || [_effort isEqual:[prefs stringForKey:SGChatGPTEffortKey] ?: @""]) &&
         [_pronouns isEqual:SGChatGPTPronounRules(_track)] &&
         _researchVoices == (_track.length && SGFlag(SGChatGPTResearchVoicesKey, NO)) &&
         _saving == (_mode != SGChatGPTPreview && SGChatGPTSaveEnabled());
@@ -231,7 +240,7 @@ static SGTranslationSource *recentSource;
             return;
         }
         NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-        NSDictionary *model = translationModel(catalog, selection, self->_effort);
+        NSDictionary *model = translationModel(catalog, selection, self->_effort, self->_profile);
         NSArray *efforts = SGChatGPTModelEfforts(model);
         self->_model = SGChatGPTString(model[@"slug"]);
         if (!self->_model || (self->_effort.length && ![efforts containsObject:self->_effort])) {
@@ -367,7 +376,7 @@ static SGTranslationSource *recentSource;
 - (BOOL)configurationStillMatches {
     if (![self settingsMatch]) return NO;
     NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-    NSString *slug = SGChatGPTString(translationModel(SGChatGPTAccount.shared.models, selection, _effort)[@"slug"]);
+    NSString *slug = SGChatGPTString(translationModel(SGChatGPTAccount.shared.models, selection, _effort, _profile)[@"slug"]);
     return [_model isEqual:slug];
 }
 
@@ -564,7 +573,7 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     if (currentJob) {
         if (mode == currentJob.mode && ((track == currentJob.track) || [track isEqual:currentJob.track]) &&
             [language isEqual:currentJob.language] && [rows isEqual:currentJob.rows] && [prompt isEqual:currentJob.prompt] &&
-            currentJob.revision == SGChatGPTAccount.shared.revision) {
+            [currentJob.profile isEqual:SGChatGPTTranslationProfile()] && currentJob.revision == SGChatGPTAccount.shared.revision) {
             [currentJob.completions addObject:[done copy]];
         } else {
             done(nil, nil, SGChatGPTError(SGChatGPTBusy));
@@ -589,7 +598,8 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     job.saving = mode != SGChatGPTPreview && SGChatGPTSaveEnabled();
     job.fullContext = SGFlag(SGChatGPTFullContextKey, YES);
     job.style = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTStyleKey] ?: @"prompt";
-    job.effort = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";
+    job.profile = SGChatGPTTranslationProfile();
+    job.effort = [job.profile isEqual:@"instant"] ? @"" : [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";
     currentJob = job;
     [job begin];
 }
