@@ -176,17 +176,6 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
     return metadata;
 }
 
-static NSDictionary *translationModel(NSArray *catalog, NSString *selection, NSString *effort, NSString *profile) {
-    // The published Responses API alias for the Instant model used in ChatGPT. An actual
-    // inference request verifies plan access. Never silently substitute a Work model.
-    if ([profile isEqual:@"instant"]) return @{@"slug": @"chat-latest"};
-    if (selection.length || !effort.length) return SGChatGPTModel(catalog, selection);
-    NSArray *compatible = [catalog filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *model, NSDictionary *bindings) {
-        return [SGChatGPTModelEfforts(model) containsObject:effort];
-    }]];
-    return SGChatGPTModel(compatible, nil);
-}
-
 @interface SGChatGPTJob : NSObject
 @property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual, *profile;
 @property (nonatomic) NSDictionary *song, *recipe, *pronouns, *voices;
@@ -240,7 +229,7 @@ static SGTranslationSource *recentSource;
             return;
         }
         NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-        NSDictionary *model = translationModel(catalog, selection, self->_effort, self->_profile);
+        NSDictionary *model = SGChatGPTTranslationModel(catalog, selection, self->_effort, self->_profile);
         NSArray *efforts = SGChatGPTModelEfforts(model);
         self->_model = SGChatGPTString(model[@"slug"]);
         if (!self->_model || (self->_effort.length && ![efforts containsObject:self->_effort])) {
@@ -376,7 +365,7 @@ static SGTranslationSource *recentSource;
 - (BOOL)configurationStillMatches {
     if (![self settingsMatch]) return NO;
     NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-    NSString *slug = SGChatGPTString(translationModel(SGChatGPTAccount.shared.models, selection, _effort, _profile)[@"slug"]);
+    NSString *slug = SGChatGPTString(SGChatGPTTranslationModel(SGChatGPTAccount.shared.models, selection, _effort, _profile)[@"slug"]);
     return [_model isEqual:slug];
 }
 

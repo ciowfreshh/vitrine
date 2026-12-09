@@ -46,6 +46,7 @@ NSDictionary *SGChatGPTCallback(NSURL *url, NSURL *redirect, NSString *state, NS
 NSArray<NSDictionary *> *SGChatGPTCatalog(id payload);
 NSDictionary *SGChatGPTModel(NSArray<NSDictionary *> *catalog, NSString *selected);
 NSArray<NSString *> *SGChatGPTModelEfforts(NSDictionary *model);
+NSDictionary *SGChatGPTTranslationModel(NSArray<NSDictionary *> *catalog, NSString *selection, NSString *effort, NSString *profile);
 NSDictionary *SGChatGPTSongInput(NSDictionary *song, NSString *language, NSString *style, NSArray<NSDictionary *> *rows,
                                   NSArray<NSDictionary *> *batch, NSArray<NSString *> *completed, BOOL fullContext);
 NSDictionary *SGChatGPTRecipe(NSString *track, NSString *language, NSString *model, NSString *effort, NSString *style,

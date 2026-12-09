@@ -255,6 +255,17 @@ NSArray<NSString *> *SGChatGPTModelEfforts(NSDictionary *model) {
     return levels;
 }
 
+NSDictionary *SGChatGPTTranslationModel(NSArray<NSDictionary *> *catalog, NSString *selection, NSString *effort, NSString *profile) {
+    // The published Responses API alias for the Instant model used in ChatGPT. An actual
+    // inference request verifies plan access. Never silently substitute a Work model.
+    if ([profile isEqual:@"instant"]) return @{@"slug": @"chat-latest"};
+    if (selection.length || !effort.length) return SGChatGPTModel(catalog, selection);
+    NSArray *compatible = [catalog filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *model, NSDictionary *bindings) {
+        return [SGChatGPTModelEfforts(model) containsObject:effort];
+    }]];
+    return SGChatGPTModel(compatible, nil);
+}
+
 NSDictionary *SGChatGPTSongInput(NSDictionary *song, NSString *language, NSString *style, NSArray<NSDictionary *> *rows,
                                   NSArray<NSDictionary *> *batch, NSArray<NSString *> *completed, BOOL fullContext) {
     NSMutableDictionary *input = [song mutableCopy];

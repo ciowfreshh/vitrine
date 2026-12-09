@@ -136,8 +136,30 @@ static void saveCard(UIViewController *controller, UIButton *button, UIView *car
 
 static char saveButtonKey;
 
+static UIView *singleLyricsCard(UIView *root) {
+    // In 9.1.90 ShareLyricsForegroundView owns a single lyricsCard, even when its
+    // accessibility identifier is on an accessibility element instead of a UIView.
+    if (!isVisible(root)) return nil;
+    NSString *name = NSStringFromClass(root.class);
+    if ([name isEqual:@"Share_ECMKit.ShareLyricsForegroundView"] ||
+        [name isEqual:@"_TtC12Share_ECMKit25ShareLyricsForegroundView"]) {
+        UIView *onlyChild = nil;
+        for (UIView *child in root.subviews) {
+            if (!isVisible(child)) continue;
+            if (onlyChild) return nil;
+            onlyChild = child;
+        }
+        return onlyChild;
+    }
+    for (UIView *child in root.subviews) {
+        UIView *card = singleLyricsCard(child);
+        if (card) return card;
+    }
+    return nil;
+}
+
 static UIView *lyricCard(UIView *root) {
-    return viewWithIdentifier(root, [NSSet setWithObject:@"Components.UI.LyricsSharingCard"]);
+    return viewWithIdentifier(root, [NSSet setWithObject:@"Components.UI.LyricsSharingCard"]) ?: singleLyricsCard(root);
 }
 
 static void attachSaveButton(UIViewController *controller) {
@@ -187,5 +209,7 @@ static void attachSaveButton(UIViewController *controller) {
     if (!SGRedesignedUI()) return;
     Class share = NSClassFromString(@"Share_LyricsImpl.LyricsShareFormatViewController");
     if (!share) share = NSClassFromString(@"_TtC16Share_LyricsImpl31LyricsShareFormatViewController");
-    if ([share isSubclassOfClass:UIViewController.class]) %init(SGRShareLyricsPhoto, SGRSpotifyLyricsShare=share);
+    if ([share isSubclassOfClass:UIViewController.class]) {
+        %init(SGRShareLyricsPhoto, SGRSpotifyLyricsShare=share);
+    }
 }

@@ -169,6 +169,11 @@ static void catalogAndErrors(void) {
     CHECK([SGChatGPTModel(models, nil)[@"slug"] isEqual:@"fixture-sol"]);
     CHECK([SGChatGPTModel(models, @"fixture-sol")[@"slug"] isEqual:@"fixture-sol"]);
     CHECK(!SGChatGPTModel(models, @"hidden-pro"));
+    NSDictionary *instant = SGChatGPTTranslationModel(models, @"fixture-astra", @"high", @"instant");
+    CHECK([instant[@"slug"] isEqual:@"chat-latest"]);
+    CHECK(!SGChatGPTModelEfforts(instant).count);
+    CHECK([SGChatGPTTranslationModel(models, nil, @"high", @"work")[@"slug"] isEqual:@"fixture-astra"]);
+    CHECK([SGChatGPTTranslationModel(models, nil, nil, @"work")[@"slug"] isEqual:@"fixture-sol"]);
     CHECK([SGChatGPTModelEfforts(SGChatGPTModel(models, @"fixture-astra")) isEqual:@[@"medium", @"high"]]);
     CHECK(SGChatGPTResponseError(@{@"error": @{@"code": @"subscription_sharing_user_not_eligible"}}, 403, nil, nil).code == SGChatGPTRestricted);
     CHECK(SGChatGPTResponseError(@{}, 429, nil, @"20").code == SGChatGPTRateLimit);
