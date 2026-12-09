@@ -7,6 +7,9 @@
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "LyricsTranslation.h"
+#import "SGChatGPTTranslation.h"
+#import "SGChatGPTSettings.h"
+#import "Shared/LyricsLibrary/SGChatGPTBatch.h"
 #import "BatchTranslation.h"
 
 @interface SGEntityPage : NSObject
@@ -255,6 +258,14 @@ static void fetchLyricsForTrack(NSString *trackID, NSDictionary<NSString *, NSSt
     });
 }
 
+void SGBatchFetchTrackLyrics(NSString *trackID, void (^done)(NSArray<SGKaraokeLine *> *)) {
+    SGSpclientHeaders(^(NSDictionary<NSString *, NSString *> *headers) {
+        fetchLyricsForTrack(trackID, headers, ^(NSArray<SGKaraokeLine *> *lines) {
+            dispatch_async(dispatch_get_main_queue(), ^{ done(lines); });
+        });
+    });
+}
+
 static void filterCandidateSongs(NSArray<NSString *> *trackIDs, NSString *targetLang,
                                  void (^completion)(NSArray<SGBatchCandidateSong *> *candidates, NSUInteger savedCount, NSUInteger sameLangCount)) {
     BOOL skipSaved = SGLyricsBatchSkipSaved();
@@ -341,6 +352,8 @@ void SGBatchTranslateURI(NSString *uri, SGBatchTranslationEngine engine, UIWindo
     BOOL isAlbum = SGAlbumQueueIsAlbumURI(uri);
     NSString *entityName = isAlbum ? @"Album" : @"Playlist";
     NSString *targetLang = SGLyricsTranslationTarget();
+    BOOL chatGPT = engine == SGBatchTranslationEngineAI && SGChatGPTChosen();
+    SGChatGPTBatch *queue = chatGPT ? SGChatGPTBatch.shared : nil;
 
     [SGAlbumQueueNotice showIn:window title:[NSString stringWithFormat:@"Translating %@", entityName] detail:@"Resolving songs…" symbol:@"translate" persistent:YES];
 
@@ -348,6 +361,17 @@ void SGBatchTranslateURI(NSString *uri, SGBatchTranslationEngine engine, UIWindo
         if (resolveError || !trackIDs.count) {
             sg_translating = NO;
             [SGAlbumQueueNotice showIn:window title:[NSString stringWithFormat:@"Could Not Load %@", entityName] detail:resolveError ?: @"No songs found" symbol:@"exclamationmark.circle" persistent:NO];
+            return;
+        }
+        if (chatGPT) {
+            sg_translating = NO;
+            // The same durable queue serves album/playlist actions and the SYNA library.
+            NSError *problem = [queue startTracks:trackIDs language:targetLang];
+            SGChatGPTPresentResult(SGTopController(), @"ChatGPT Account", problem ?
+                (problem.userInfo[NSLocalizedDescriptionKey] ?: SGChatGPTErrorText(problem)) :
+                SGL(@"Open the ChatGPT translation queue to continue."));
+            [SGAlbumQueueNotice showIn:window title:SGL(@"ChatGPT Account")
+                detail:problem ? SGChatGPTErrorText(problem) : SGL(@"Translating songs…") symbol:@"translate" persistent:NO];
             return;
         }
         [SGAlbumQueueNotice showIn:window title:[NSString stringWithFormat:@"Translating %@", entityName] detail:@"Checking lyrics…" symbol:@"translate" persistent:YES];

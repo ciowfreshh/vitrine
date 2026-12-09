@@ -7,6 +7,9 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/LyricsTranslation/SGChatGPTAccount.h"
+#import "Shared/LyricsTranslation/SGChatGPTSettings.h"
+#import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 
 // What the files reach outside what is checked here; none of it is called.
 @implementation SGLyricsResult
@@ -24,6 +27,25 @@ void SGPresentDark(UIViewController *controller) {}
 BOOL SGFlag(NSString *key, BOOL fallback) {
     id v = [NSUserDefaults.standardUserDefaults objectForKey:key];
     return v ? [v boolValue] : fallback;
+}
+
+// The legacy-provider harness does not open the account UI or run inference.
+@implementation SGChatGPTAccount
++ (instancetype)shared { return nil; }
+- (void)forgetLocalAccounts {}
+@end
+BOOL SGChatGPTChosen(void) { return NO; }
+NSString *SGL(NSString *text) { return text; }
+NSString *SGChatGPTCurrentPrompt(void) { return SGChatGPTDefaultPrompt; }
+NSString *SGChatGPTErrorText(NSError *error) { return nil; }
+NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines) { return nil; }
+SGModRow *SGChatGPTSettingsRow(void) { return nil; }
+void SGChatGPTApplyTranslation(NSArray<SGKaraokeLine *> *lines, NSArray<NSString *> *translations) {}
+void SGChatGPTCancelTranslation(NSString *track) {}
+void SGChatGPTForgetJobs(NSString *track, NSString *language) {}
+void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
+                        SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+    abort();
 }
 
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #cond); exit(1); } } while (0)

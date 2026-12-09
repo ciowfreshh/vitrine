@@ -36,6 +36,7 @@
 // and off below iOS 18, where the mic could only say it cannot (SGSingButtonShown). Karaoke itself stays on its own
 // switch, which this does not touch.
 #define SGKeySingButton @"spotifyglass.sing.button"
+#define SGKeySingButtonAutoHide @"spotifyglass.redesign.sing.buttonAutoHide"
 extern NSNotificationName const SGSingButtonDidChangeNotification;
 BOOL SGSingButtonShown(void);
 // The vocals' level, 0 (gone) through 1 (as the song has them) to 2 (the vocals alone) at the slider's top.
