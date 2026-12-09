@@ -1,0 +1,27 @@
+#import "SGChatGPTWire.h"
+
+@class SGKaraokeLine, SGTranslationSource;
+
+typedef void (^SGChatGPTTranslationDone)(NSArray<NSString *> *lines, SGTranslationSource *source, NSError *error);
+typedef NS_ENUM(NSUInteger, SGChatGPTTranslationMode) {
+    SGChatGPTManual, SGChatGPTRetranslate, SGChatGPTAutomatic, SGChatGPTQueued, SGChatGPTPreview
+};
+
+// Main queue. A manual request starts fresh unless it is resuming its validated partial checkpoint.
+BOOL SGChatGPTChosen(void);
+BOOL SGChatGPTAutoEnabled(void);
+BOOL SGChatGPTSaveEnabled(void);
+NSString *SGChatGPTCurrentPrompt(void);
+NSString *SGChatGPTErrorText(NSError *error);
+void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
+                        SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done);
+void SGChatGPTCancelTranslation(NSString *track);
+void SGChatGPTForgetJobs(NSString *track, NSString *language);
+void SGChatGPTApplyTranslation(NSArray<SGKaraokeLine *> *lines, NSArray<NSString *> *translations);
+NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines);
+
+// The existing Saved Translations record gains an ordered snapshot and recipe metadata.
+NSDictionary *SGChatGPTSavedRecord(NSString *track, NSString *language);
+NSArray<NSString *> *SGChatGPTSavedOrdered(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines);
+void SGChatGPTSaveOrdered(NSDictionary *metadata, NSArray<NSDictionary *> *rows, NSArray<NSString *> *translations,
+                          void (^done)(SGTranslationSource *saved));

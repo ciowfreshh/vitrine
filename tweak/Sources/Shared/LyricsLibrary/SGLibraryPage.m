@@ -3,9 +3,15 @@
 #import "SGLibraryOriginal.h"
 #import "SGLibraryScan.h"
 #import "SGLibraryStore.h"
+#import "SGChatGPTBatch.h"
+#import "Core/SGLanguage.h"
 #import "Settings/SGPage.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/LyricsTranslation/BatchTranslation.h"
+#import "Shared/LyricsTranslation/SGChatGPTAccount.h"
+#import "Shared/LyricsTranslation/SGChatGPTSettings.h"
+#import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Player/SGLastTrack.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -57,6 +63,8 @@ static NSString *statusTitle(NSString *status) {
     self.tableView.tableHeaderView = _status;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryChanged:) name:SGLibraryDidChange object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scanChanged:) name:SGLibraryScanDidChange object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scanChanged:) name:SGChatGPTBatchDidChange object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryChanged:) name:SGLyricsTranslationsDidChangeNotification object:nil];
     [self updateStatus];
     [self refresh];
 }
@@ -85,7 +93,7 @@ static NSString *statusTitle(NSString *status) {
 - (void)updateStatus {
     SGLibraryScanner *scanner = SGLibraryScanner.shared;
     _status.text = [NSString stringWithFormat:@"%lu bài · %lu đã chọn\n%@", (unsigned long)_all.count,
-                    (unsigned long)_selected.count, scanner.progress ?: @"Quét Bài hát đã thích để tải lời gốc."];
+        (unsigned long)_selected.count, SGChatGPTBatch.shared.progress ?: scanner.progress ?: @"Quét Bài hát đã thích để tải lời gốc."];
     [self updateMenu];
 }
 
@@ -93,8 +101,14 @@ static NSString *statusTitle(NSString *status) {
     NSUInteger revision = ++_refresh;
     dispatch_async(SGLibraryQueue(), ^{
         NSMutableArray *results = [NSMutableArray array];
+        NSString *language = SGLyricsTranslationTarget();
         for (NSDictionary *track in [SGLibraryLocalStore() summaries]) {
-            if (SGLibraryHasNamedLyrics(track)) [results addObject:track];
+            if (!SGLibraryHasNamedLyrics(track)) continue;
+            if (SGChatGPTSavedRecord(track[@"trackId"], language)) {
+                NSMutableDictionary *withStatus = [track mutableCopy];
+                withStatus[@"status"] = @"translated";
+                [results addObject:withStatus];
+            } else [results addObject:track];
         }
         NSSet *ids = [NSSet setWithArray:[results valueForKey:@"trackId"]];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -160,7 +174,7 @@ static NSString *statusTitle(NSString *status) {
         [filters addObject:action];
     }
     BOOL scan = SGLibraryScanner.shared.isRunning;
-    _actions.menu = [UIMenu menuWithChildren:@[
+    NSMutableArray *actions = [NSMutableArray arrayWithArray:@[
         [self action:scan ? @"Tạm dừng" : (SGLibraryScanner.shared.progress ? @"Quét tiếp / quét lại" : @"Quét Bài hát đã thích")
                symbol:scan ? @"pause.circle" : @"heart" selector:@selector(scan) disabled:_busy],
         [self action:@"Nguồn lời được cấp phép" symbol:@"link" selector:@selector(editSource) disabled:scan || _busy],
@@ -175,6 +189,54 @@ static NSString *statusTitle(NSString *status) {
         [self action:@"Nhập JSON hoặc ZIP" symbol:@"square.and.arrow.down" selector:@selector(pickImport) disabled:_busy],
         [self action:@"Xóa lời lưu của mục đã chọn" symbol:@"trash" selector:@selector(confirmDelete) disabled:!_selected.count || _busy || scan],
     ]];
+    SGChatGPTBatch *queue = SGChatGPTBatch.shared;
+    NSMutableArray *translate = [NSMutableArray array];
+    if (queue.pending) {
+        [translate addObject:[self action:SGL(queue.running ? @"Pause translation" : @"Resume translation") symbol:queue.running ? @"pause" : @"play"
+            selector:queue.running ? @selector(pauseQueue) : @selector(resumeQueue) disabled:NO]];
+        [translate addObject:[self action:SGL(@"Cancel translation queue") symbol:@"xmark" selector:@selector(cancelQueue) disabled:NO]];
+    } else if (SGChatGPTChosen()) {
+        [translate addObject:[self action:SGL(@"Translate selected songs") symbol:@"sparkles" selector:@selector(translateSelected) disabled:!_selected.count || _busy]];
+        [translate addObject:[self action:SGL(@"Translate scanned Liked Songs") symbol:@"heart" selector:@selector(translateLiked) disabled:scan || _busy]];
+    }
+    if (translate.count) [actions insertObject:[UIMenu menuWithTitle:SGL(@"ChatGPT translation queue")
+        image:[UIImage systemImageNamed:@"sparkles"] identifier:nil options:0 children:translate] atIndex:0];
+    _actions.menu = [UIMenu menuWithChildren:actions];
+}
+
+- (void)queueError:(NSError *)error {
+    if (error) SGChatGPTPresentResult(self, @"ChatGPT Account", error.userInfo[NSLocalizedDescriptionKey] ?: SGChatGPTErrorText(error));
+}
+
+- (void)translateSelected {
+    [self queueError:[SGChatGPTBatch.shared startTracks:[_selected.allObjects sortedArrayUsingSelector:@selector(compare:)]
+        language:SGLyricsTranslationTarget()]];
+}
+
+- (void)translateLiked {
+    dispatch_async(SGLibraryQueue(), ^{
+        NSSet *liked = SGLibraryScannedLikedIDs();
+        NSMutableArray *tracks = [NSMutableArray array];
+        for (NSDictionary *summary in [SGLibraryLocalStore() summaries])
+            if ([liked containsObject:summary[@"trackId"]] && SGLibraryHasNamedLyrics(summary)) [tracks addObject:summary[@"trackId"]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!tracks.count) SGChatGPTPresentResult(self, @"ChatGPT Account", SGL(@"Scan Liked Songs before translating them."));
+            else [self queueError:[SGChatGPTBatch.shared startTracks:tracks language:SGLyricsTranslationTarget()]];
+        });
+    });
+}
+
+- (void)pauseQueue { [SGChatGPTBatch.shared pause]; }
+- (void)resumeQueue { [self queueError:[SGChatGPTBatch.shared resume]]; }
+
+- (void)cancelQueue {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Cancel translation queue")
+        message:SGL(@"Completed translations stay saved.") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Keep queue") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel translation queue") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [SGChatGPTBatch.shared cancel];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)scan {
@@ -283,6 +345,14 @@ static NSString *statusTitle(NSString *status) {
         BOOL ok = [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] &&
             [SGLibraryLocalStore() exportIDs:ids toURL:url translations:^NSDictionary *(NSString *trackID) {
                 return SGLyricsSavedTranslationText(trackID, language);
+            } orderedTranslations:^NSArray *(NSDictionary *record) {
+                NSArray<NSNumber *> *order;
+                NSArray *lines = SGLibraryTranslationLines(record, &order);
+                NSArray *translations = SGChatGPTSavedOrdered(record[@"trackId"], language, lines);
+                if (!translations.count || translations.count != order.count) return nil;
+                NSMutableArray *document = [translations mutableCopy];
+                for (NSUInteger i = 0; i < order.count; i++) document[order[i].unsignedIntegerValue] = translations[i];
+                return document;
             } error:&error];
         if (!ok) [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -406,6 +476,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     NSDictionary *_song;
     NSArray<SGKaraokeLine *> *_lines;
     NSInteger _active;
+    NSString *_autoTrack, *_translatingTrack;
     NSUInteger _revision;
 }
 
@@ -421,6 +492,8 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     }
     [self updateToggle];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryChanged:) name:SGLibraryDidChange object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(translationChanged:) name:SGLyricsTranslationsDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(accountChanged:) name:SGChatGPTAccountDidChange object:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -438,9 +511,60 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)libraryChanged:(NSNotification *)notification { [self reloadLyrics]; }
+- (void)accountChanged:(NSNotification *)notification { [self updateToggle]; }
+- (void)translationChanged:(NSNotification *)notification {
+    if (notification.object && ![notification.object isEqual:_track]) return;
+    [self reloadLyrics];
+}
 
 - (void)updateToggle {
-    self.navigationItem.rightBarButtonItem.title = SGLibraryShowsTranslation() ? @"Hiện lời gốc" : @"Hiện bản dịch";
+    UIBarButtonItem *toggle = [[UIBarButtonItem alloc] initWithTitle:SGL(SGLibraryShowsTranslation() ? @"Show original" : @"Show translation")
+        style:UIBarButtonItemStylePlain target:self action:@selector(toggle)];
+    if (SGChatGPTChosen() && SGAITranslatorReady() && _lines.count) {
+        BOOL translated = SGKaraokeHasTranslations(_lines);
+        __weak typeof(self) weakSelf = self;
+        UIAction *translate = [UIAction actionWithTitle:SGL(_translatingTrack ? @"Cancel translation" : translated ? @"Retranslate" : @"Translate with ChatGPT")
+            image:[UIImage systemImageNamed:@"sparkles"] identifier:nil handler:^(UIAction *action) {
+            SGLibraryPlayingPage *self = weakSelf;
+            if (!self) return;
+            if (self->_translatingTrack) SGChatGPTCancelTranslation(self->_translatingTrack);
+            else [self translate:translated ? SGChatGPTRetranslate : SGChatGPTManual];
+        }];
+        NSMutableArray *actions = [NSMutableArray arrayWithObject:translate];
+        NSDictionary *saved = SGChatGPTSavedRecord(_track, SGLyricsTranslationTarget());
+        NSString *promptHash = SGChatGPTHash([SGChatGPTCurrentPrompt() dataUsingEncoding:NSUTF8StringEncoding]);
+        if (saved && ![saved[@"metadata"][@"prompt_hash"] isEqual:promptHash]) {
+            UIAction *outdated = [UIAction actionWithTitle:SGL(@"Saved with a previous prompt") image:nil identifier:nil handler:^(__kindof UIAction *action) {}];
+            outdated.attributes = UIMenuElementAttributesDisabled;
+            [actions addObject:outdated];
+        }
+        UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"translate"]
+            menu:[UIMenu menuWithChildren:actions]];
+        self.navigationItem.rightBarButtonItems = @[item, toggle];
+    } else self.navigationItem.rightBarButtonItems = @[toggle];
+}
+
+- (void)translate:(SGChatGPTTranslationMode)mode {
+    if (_translatingTrack || !_track.length || !_lines.count) return;
+    NSString *track = _track, *language = SGLyricsTranslationTarget();
+    NSArray *asked = _lines;
+    _translatingTrack = track;
+    [self updateToggle];
+    __weak typeof(self) weakSelf = self;
+    SGChatGPTTranslate(track, asked, language, _song, mode,
+        ^(NSArray *translated, SGTranslationSource *source, NSError *error) {
+        SGLibraryPlayingPage *self = weakSelf;
+        if (!self) return;
+        self->_translatingTrack = nil;
+        if (translated && self->_lines == asked && [self->_track isEqual:track] && [language isEqual:SGLyricsTranslationTarget()]) {
+            SGChatGPTApplyTranslation(asked, translated);
+            [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGLibraryShowTranslationKey];
+            [self.tableView reloadData];
+        } else if (error && mode != SGChatGPTAutomatic && error.code != SGChatGPTCancelled) {
+            SGChatGPTPresentResult(self, @"ChatGPT Account", SGChatGPTErrorText(error));
+        }
+        [self updateToggle];
+    });
 }
 
 - (void)toggle {
@@ -452,16 +576,29 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 - (void)reloadLyrics {
     NSString *track = _track;
     NSUInteger revision = ++_revision;
+    NSString *language = SGLyricsTranslationTarget();
+    BOOL chatGPT = SGChatGPTChosen();
     dispatch_async(SGLibraryQueue(), ^{
         NSDictionary *song = [SGLibraryLocalStore() track:track error:nil];
-        NSArray *lines = SGLibraryKaraokeLines(song);
+        NSArray *lines = chatGPT || SGChatGPTSavedRecord(track, language) ?
+            SGLibraryTranslationLines(song, NULL) : SGLibraryKaraokeLines(song);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_revision) return;
             self->_song = song;
-            self->_lines = lines;
+            NSArray *chosen = lines ?: SGKaraokeLinesForTrack(track);
+            self->_lines = [[NSArray alloc] initWithArray:chosen ?: @[] copyItems:YES];
+            SGLyricsSyncSavedTranslation(track, SGLyricsTranslationTarget(), self->_lines);
             self->_active = -1;
+            [self updateToggle];
             [self.tableView reloadData];
             [self tick];
+            if (track.length && self.viewIfLoaded.window && self->_lines.count && ![self->_autoTrack isEqual:track] &&
+                SGChatGPTAutoEnabled() && !SGKaraokeHasTranslations(self->_lines) &&
+                SGLyricsHasSavedTranslation(track, SGLyricsTranslationTarget()) == NO &&
+                SGKaraokeInAnotherLanguage(self->_lines, SGLyricsTranslationTarget())) {
+                self->_autoTrack = track;
+                [self translate:SGChatGPTAutomatic];
+            }
         });
     });
 }
@@ -470,6 +607,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     NSString *current = SGKaraokePlayingTrack();
     if (current != _track && ![current isEqual:_track]) {
         _track = current;
+        _autoTrack = nil;
         _song = nil;
         _lines = nil;
         [self.tableView reloadData];

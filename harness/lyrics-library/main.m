@@ -220,6 +220,23 @@ int main(void) {
         check(playback.count == 2 && playback[0].start == 1000 && playback[1].start == 3000 &&
               [playback[0].translation isEqual:@"Dòng thứ nhất"] && [playback[1].translation isEqual:@"Dòng điệp khúc"] &&
               SGKaraokeLeadLine(playback, 3500) == 1, @"repeated line playback uses index and exact timing");
+        NSMutableDictionary *laterFirst = [saved mutableCopy];
+        NSMutableDictionary *later = [saved[@"lines"][0] mutableCopy];
+        later[@"startMs"] = @5000;
+        later[@"endMs"] = @6000;
+        laterFirst[@"lines"] = @[later, saved[@"lines"][1], @{@"id": @"2", @"index": @2, @"text": @"♪", @"startMs": @4500, @"endMs": @4700}];
+        NSArray<NSNumber *> *documentOrder = nil;
+        NSArray<SGKaraokeLine *> *withBreak = SGLibraryTranslationLines(laterFirst, &documentOrder);
+        check(withBreak.count == 3 && [documentOrder isEqual:@[@1, @2, @0]] && withBreak[1].start == 4500 &&
+              withBreak[2].start == 5000, @"translation retains separator and stable document IDs through timing sort");
+        NSURL *orderedJSON = temporary(root, @"ordered-saved.json");
+        check([store exportIDs:@[first] toURL:orderedJSON translations:nil
+            orderedTranslations:^NSArray *(NSDictionary *track) { return @[@"Bản thứ nhất", @"Bản điệp khúc"]; } error:nil],
+            @"export ordered translations for repeated text");
+        NSDictionary *orderedExport = SGLibraryReadJSON([NSData dataWithContentsOfURL:orderedJSON], nil);
+        check([orderedExport[@"lines"][0][@"translation"] isEqual:@"Bản thứ nhất"] &&
+              [orderedExport[@"lines"][1][@"translation"] isEqual:@"Bản điệp khúc"] &&
+              [orderedExport[@"lines"][1][@"startMs"] isEqual:@3000], @"ordered export preserves times and repeated lines");
         NSArray<SGKaraokeLine *> *plain = SGLibraryKaraokeLines([store track:trackID(7) error:nil]);
         check(SGKaraokeLinesTiming(plain) == SGKaraokeTimingNone, @"untimed lyrics");
         NSMutableDictionary *damaged = [translatedTrack(original) mutableCopy];

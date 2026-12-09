@@ -2,6 +2,7 @@
 #import "Shared/AppIcon/AppIcon.h"
 #import "Shared/Fonts/Fonts.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "Redesigned/Player/Player.h"
 #import "Settings/SGModPage.h"
@@ -155,6 +156,7 @@ static UIViewController *lyricsPage(void) {
         ]];
     } else {
         [sections addObject:timing];
+        [sections addObject:SGSection(@"Translation", @[SGLyricsTranslationLanguageRow(), SGChatGPTSettingsRow(), SGSavedTranslationsRow()])];
     }
     [sections addObject:SGSection(nil, more)];
     // The redesign's page leads with its lyrics playing in the look the page sets, and that look's presets.

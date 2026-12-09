@@ -84,6 +84,12 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
 
 - (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url
     translations:(NSDictionary<NSString *, NSString *> *(^)(NSString *trackID))translations error:(NSError **)error {
+    return [self exportIDs:ids toURL:url translations:translations orderedTranslations:nil error:error];
+}
+
+- (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url
+    translations:(NSDictionary<NSString *, NSString *> *(^)(NSString *trackID))translations
+    orderedTranslations:(NSArray<NSString *> *(^)(NSDictionary *track))ordered error:(NSError **)error {
     BOOL single = [url.pathExtension.lowercaseString isEqualToString:@"json"];
     SGLibraryZIPWriter *zip = [SGLibraryZIPWriter new];
     NSMutableArray *manifest = [NSMutableArray arrayWithCapacity:ids.count];
@@ -95,13 +101,15 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
             return NO;
         }
         if (!SGLibraryHasNamedLyrics(track)) continue;
-        NSDictionary *saved = translations ? translations(trackID) : nil;
-        if (saved.count) {
+        NSArray *byIndex = ordered ? ordered(track) : nil;
+        if (byIndex.count != [track[@"lines"] count]) byIndex = nil;
+        NSDictionary *saved = !byIndex && translations ? translations(trackID) : nil;
+        if (saved.count || byIndex.count) {
             NSMutableArray *lines = [NSMutableArray array];
             BOOL added = NO;
             for (NSDictionary *line in track[@"lines"]) {
-                id translated = saved[line[@"text"]];
-                if (!line[@"translation"] && [translated isKindOfClass:NSString.class] &&
+                id translated = byIndex ? byIndex[lines.count] : saved[line[@"text"]];
+                if ((byIndex || !line[@"translation"]) && [translated isKindOfClass:NSString.class] &&
                     [translated length] <= 16000 &&
                     [translated stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
                     NSMutableDictionary *withTranslation = [line mutableCopy];

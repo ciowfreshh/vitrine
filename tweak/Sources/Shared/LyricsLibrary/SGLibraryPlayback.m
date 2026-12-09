@@ -9,12 +9,15 @@ BOOL SGLibraryShowsTranslation(void) {
     return value ? value.boolValue : YES;
 }
 
-NSArray<SGKaraokeLine *> *SGLibraryKaraokeLines(NSDictionary *record) {
+static NSArray<SGKaraokeLine *> *karaokeLines(NSDictionary *record, BOOL keepSeparators, NSArray<NSNumber *> **documentIndices) {
     NSMutableArray<SGKaraokeLine *> *result = [NSMutableArray array];
+    NSMapTable<SGKaraokeLine *, NSNumber *> *indices = documentIndices ? [NSMapTable strongToStrongObjectsMapTable] : nil;
+    NSUInteger index = 0;
     for (NSDictionary *row in record[@"lines"]) {
+        NSUInteger documentIndex = index++;
         NSString *text = row[@"text"];
-        if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ||
-            [text isEqual:@"♪"]) continue;
+        if (!keepSeparators && (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ||
+            [text isEqual:@"♪"])) continue;
         BOOL timed = row[@"startMs"] != NSNull.null;
         NSInteger start = timed ? [row[@"startMs"] integerValue] : 0;
         NSInteger end = row[@"endMs"] != NSNull.null ? [row[@"endMs"] integerValue] : start + 1800;
@@ -28,9 +31,24 @@ NSArray<SGKaraokeLine *> *SGLibraryKaraokeLines(NSDictionary *record) {
         line.end = word.end;
         line.timing = timed ? SGKaraokeTimingLine : SGKaraokeTimingNone;
         line.translation = row[@"translation"];
+        [indices setObject:@(documentIndex) forKey:line];
         [result addObject:line];
     }
-    return result.count ? SGKaraokeInTimeOrder(result) : nil;
+    NSArray *sorted = result.count ? SGKaraokeInTimeOrder(result) : nil;
+    if (documentIndices) {
+        NSMutableArray *order = [NSMutableArray arrayWithCapacity:sorted.count];
+        for (SGKaraokeLine *line in sorted) [order addObject:[indices objectForKey:line]];
+        *documentIndices = order;
+    }
+    return sorted;
+}
+
+NSArray<SGKaraokeLine *> *SGLibraryKaraokeLines(NSDictionary *record) {
+    return karaokeLines(record, NO, NULL);
+}
+
+NSArray<SGKaraokeLine *> *SGLibraryTranslationLines(NSDictionary *record, NSArray<NSNumber *> **documentIndices) {
+    return karaokeLines(record, YES, documentIndices);
 }
 
 

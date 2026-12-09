@@ -3,6 +3,7 @@
 // not in the settings, so a settings export never carries it. Only the lyrics' text and the language go out,
 // to the chosen provider.
 #import <UIKit/UIKit.h>
+#import "SGChatGPTWire.h"
 
 @class SGKaraokeLine, SGModRow;
 
@@ -23,7 +24,6 @@ NSArray<SGModRow *> *SGOnDeviceTranslatorRows(void);
 // (unset: Vitrine's), and per provider spotifyglass.lyrics.<id>.model. An OpenAI-compatible server (unset: OpenAI's)
 // is kept in the Keychain beside its key, not here. All read at each translation.
 #define SGKeyAITranslator @"spotifyglass.lyrics.ai"
-#define SGKeyAIPrompt @"spotifyglass.lyrics.prompt"
 // Gemini's thinking level (unset: low) and the request timeout in seconds for every provider (unset: 120).
 #define SGKeyAIThinking @"spotifyglass.lyrics.gemini.thinking"
 #define SGKeyAITimeout @"spotifyglass.lyrics.ai.timeout"
@@ -41,8 +41,10 @@ BOOL SGLyricsBatchSkipSaved(void);
 #define SGTranslatedByAppleIntelligence @"intelligence"
 @interface SGTranslationSource : NSObject
 @property (nonatomic, copy, readonly) NSString *by, *model;
+@property (nonatomic, copy, readonly) NSDictionary *metadata;
 @property (nonatomic, readonly) NSDate *made;   // nil: not known
 + (instancetype)by:(NSString *)by model:(NSString *)model made:(NSDate *)made;
++ (instancetype)by:(NSString *)by model:(NSString *)model made:(NSDate *)made metadata:(NSDictionary *)metadata;
 @property (nonatomic, readonly) NSString *name;   // "Gemini (gemini-3.6-flash)", "Translate on iPhone", "Unknown"
 @property (nonatomic, readonly) BOOL deletable;   // made by an AI provider, or by no one known
 @end

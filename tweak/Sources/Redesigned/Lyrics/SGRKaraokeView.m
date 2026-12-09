@@ -19,6 +19,9 @@
 #import "Shared/Sing/Sing.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/LyricsTranslation/SGChatGPTAccount.h"
+#import "Shared/LyricsTranslation/SGChatGPTSettings.h"
+#import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -232,7 +235,7 @@ typedef struct {
     CFTimeInterval _stillSince;   // when the position stopped moving, 0 while it moves
     SGKaraokeStyle *_style;   // how the lines were laid out
     BOOL _hasSpoken, _hasTranslation;   // whether the song has any line with either
-    NSDictionary *_libraryRecord;
+    NSDictionary *_libraryRecord, *_libraryChatGPTMetadata;
     NSArray<SGKaraokeLine *> *_libraryLines;
     NSArray<SGKaraokeLine *> *_activeLibraryLines;
     NSArray<SGKaraokeLine *> *_libraryPlaybackBase;
@@ -244,6 +247,8 @@ typedef struct {
     NSArray<SGKaraokeLine *> *_passedOver;   // lines kept for the song that changed nothing here, not looked at again
     UIView *_extrasBox;   // the Kit's glass and _extras over it, which holds none, so its alpha can fade
     UIButton *_extras;
+    NSString *_chatGPTAutoTrack;
+    BOOL _askingChatGPT;
     NSArray<SGKaraokeLine *> *_translating;   // the lines a translator is translating, nil while it is not
     SGRSingButton *_sing;   // across from _extras
     CGFloat _builtWidth, _placedHeight;
@@ -421,7 +426,7 @@ typedef struct {
         return;
     }
     NSArray *overlay = SGLibraryOverlayTranslations(_libraryPlaybackBase, _libraryLines);
-    _activeLibraryLines = overlay == _libraryPlaybackBase ? nil : overlay;
+    _activeLibraryLines = overlay == _libraryPlaybackBase ? (_libraryChatGPTMetadata ? _libraryLines : nil) : overlay;
 }
 
 - (void)libraryPlaybackChanged:(NSNotification *)notification {
@@ -436,15 +441,30 @@ typedef struct {
     NSString *track = _track;
     NSUInteger revision = ++_libraryRevision;
     if (!track.length) return;
+    NSString *language = SGLyricsTranslationTarget();
     __weak typeof(self) weakSelf = self;
     dispatch_async(SGLibraryQueue(), ^{
         NSDictionary *record = [SGLibraryLocalStore() track:track error:nil];
         NSArray<SGKaraokeLine *> *lines = [record[@"status"] isEqual:@"translated"] ? SGLibraryKaraokeLines(record) : nil;
+        NSDictionary *metadata = nil;
+        if (record) {
+            NSArray *candidate = SGLibraryTranslationLines(record, NULL);
+            NSDictionary *saved = SGChatGPTSavedRecord(track, language);
+            NSArray *ordered = SGChatGPTArray(saved[@"ordered"]);
+            if (ordered.count && candidate.count == ordered.count &&
+                [saved[@"metadata"][@"lyrics_hash"] isEqual:SGChatGPTLyricsHash(candidate)]) {
+                SGChatGPTApplyTranslation(candidate, ordered);
+                metadata = saved[@"metadata"];
+                lines = candidate;
+            }
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             SGRKaraokeView *page = weakSelf;
-            if (!page || page->_libraryRevision != revision ||
-                (!lines && !page->_libraryLines) || [page->_libraryRecord isEqual:record]) return;
+            if (!page || page->_libraryRevision != revision || (!lines && !page->_libraryLines)) return;
+            if ([page->_libraryRecord isEqual:record] && (page->_libraryChatGPTMetadata == metadata ||
+                [page->_libraryChatGPTMetadata isEqual:metadata])) return;
             page->_libraryRecord = lines ? record : nil;
+            page->_libraryChatGPTMetadata = metadata;
             page->_libraryLines = lines;
             [page syncLibraryLines];
             [page dropLines];
@@ -813,7 +833,16 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     _hasSpoken = _hasTranslation = _untranslated = NO;
     _plain = SGKaraokeLinesTiming(_lines) == SGKaraokeTimingNone;
     _savedLanguage = SGLyricsTranslationTarget();
-    _saved = (_sample || _activeLibraryLines) ? nil : SGLyricsSyncSavedTranslation(_track, _savedLanguage, _lines);
+    NSDictionary *savedChatGPT = !_sample && _activeLibraryLines ? SGChatGPTSavedRecord(_track, _savedLanguage) : nil;
+    _saved = (_sample || (_activeLibraryLines && !savedChatGPT)) ? nil : SGLyricsSyncSavedTranslation(_track, _savedLanguage, _lines);
+    if (_activeLibraryLines && _libraryChatGPTMetadata && SGLibraryShowsTranslation() && savedChatGPT) {
+        NSDictionary *metadata = _libraryChatGPTMetadata;
+        // The library overlay already matched its own exact lyrics and timestamps.
+        if (!_saved && [metadata isEqual:savedChatGPT[@"metadata"]]) {
+            _saved = [SGTranslationSource by:SGChatGPTProvider model:metadata[@"model"]
+                made:[NSDate dateWithTimeIntervalSince1970:[metadata[@"timestamp"] doubleValue]] metadata:metadata];
+        }
+    }
     _foreign = SGKaraokeInAnotherLanguage(_lines, _savedLanguage);
     NSInteger sungTo = 0;   // the top of the song counts as where the singing before the first line ends
     for (NSUInteger i = 0; i < count; i++) {
@@ -832,6 +861,17 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     }
     [self offerExtras];
     [self askMeanings];
+    if (!_sample && !_translating && !_hasTranslation && _track.length && self.window &&
+        ![_chatGPTAutoTrack isEqual:_track] && SGChatGPTAutoEnabled() && (_foreign || SGHidden(SGKeyLyricsTranslateEverySong)) &&
+        !SGLyricsHasSavedTranslation(_track, _savedLanguage)) {
+        _chatGPTAutoTrack = [_track copy];
+        __weak typeof(self) weakSelf = self;
+        NSArray *lines = _lines;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGRKaraokeView *view = weakSelf;
+            if (view && view->_lines == lines && view.window && SGChatGPTAutoEnabled()) [view translateChatGPT:SGChatGPTAutomatic];
+        });
+    }
 }
 
 // Measures the song for the width and, once that is in, places it; Spotify's own lines stay in view
@@ -868,7 +908,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     NSArray *order = _activeLibraryLines ? @[@(SGRLyricsTextLyrics), @(SGRLyricsTextTranslation), @(SGRLyricsTextPronunciation)] : SGRLyricsTextOrder();
     SGKaraokeStyle *style = [[SGKaraokeStyle alloc] initWithSize:_fontSize order:order
                                                      pronunciation:!replace && _hasSpoken && SGFlag(SGRKeyLyricsPronunciation, NO)
-                                                       translation:_hasTranslation && (_activeLibraryLines || SGFlag(SGRKeyLyricsTranslation, NO))
+                                                       translation:_hasTranslation && (_libraryLines ? SGLibraryShowsTranslation() : SGFlag(SGRKeyLyricsTranslation, NO))
                                                          romanised:romanised && !replace];
     style.japanese = romanised && SGLyricsLooksJapanese(_lines);
     style.romanisedReplace = replace;
@@ -931,9 +971,10 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     BOOL wanted = _lines && !_sample && !_activeLibraryLines && (_foreign || SGHidden(SGKeyLyricsTranslateEverySong)) && _untranslated;
     BOOL onDevice = wanted && SGFlag(SGKeyLyricsTranslateOnDevice, YES) && SGOnDeviceTranslation.translationAvailable;
     BOOL intelligence = wanted && SGFlag(SGKeyLyricsAppleIntelligence, YES) && [SGOnDeviceTranslation appleIntelligenceAvailable:language];
-    BOOL ai = wanted && SGAITranslatorReady();
+    BOOL ai = wanted && !SGChatGPTChosen() && SGAITranslatorReady();
+    BOOL chatGPT = _lines.count && _track.length && !_sample && SGChatGPTChosen() && SGAITranslatorReady();
     BOOL translatable = ai || onDevice || intelligence;
-    BOOL offered = _lines && !_sample && (_hasSpoken || _hasTranslation || _libraryLines || translatable);
+    BOOL offered = _lines && !_sample && (_hasSpoken || _hasTranslation || _libraryLines || translatable || chatGPT || _askingChatGPT);
     if (!offered) {
         _extrasBox.hidden = YES;
         [self setNeedsLayout];
@@ -996,6 +1037,14 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
                                       : @"Không rõ ngày";
         source.attributes = UIMenuElementAttributesDisabled;
         NSMutableArray<UIMenuElement *> *about = [NSMutableArray arrayWithObject:source];
+        if ([_saved.by isEqual:SGChatGPTProvider]) {
+            NSString *hash = SGChatGPTHash([SGChatGPTCurrentPrompt() dataUsingEncoding:NSUTF8StringEncoding]);
+            if (![_saved.metadata[@"prompt_hash"] isEqual:hash]) {
+                UIAction *previous = [UIAction actionWithTitle:SGL(@"Saved with a previous prompt") image:nil identifier:nil handler:^(__kindof UIAction *action) {}];
+                previous.attributes = UIMenuElementAttributesDisabled;
+                [about addObject:previous];
+            }
+        }
         // Not while a translator works: its next batch would save the file again.
         if (_saved.deletable && !translating) {
             NSString *track = _track, *language = _savedLanguage;
@@ -1038,9 +1087,50 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
             SGLyricsTranslateWithAI(track, lines, to, done);
         });
     }
+    if ((chatGPT && !translating && !_askingChatGPT) || _askingChatGPT) {
+        BOOL cancel = _askingChatGPT;
+        SGChatGPTTranslationMode mode = _hasTranslation ? SGChatGPTRetranslate : SGChatGPTManual;
+        __weak typeof(self) weakSelf = self;
+        UIAction *action = [UIAction actionWithTitle:SGL(cancel ? @"Cancel translation" :
+            mode == SGChatGPTRetranslate ? @"Retranslate with ChatGPT" : @"Translate with ChatGPT")
+            image:[UIImage systemImageNamed:cancel ? @"xmark" : @"sparkles"] identifier:nil handler:^(__kindof UIAction *item) {
+            if (cancel) SGChatGPTCancelTranslation(nil);
+            else [weakSelf translateChatGPT:mode];
+        }];
+        if (!cancel) action.subtitle = SGL(@"Sends lyrics and your prompt to OpenAI");
+        [items addObject:action];
+    }
     _extras.menu = [UIMenu menuWithChildren:items];
     _extrasBox.hidden = NO;
     [self setNeedsLayout];
+}
+
+- (void)translateChatGPT:(SGChatGPTTranslationMode)mode {
+    NSArray<SGKaraokeLine *> *lines = _lines;
+    NSString *track = _track, *language = SGLyricsTranslationTarget();
+    if (!track.length || !lines.count || _translating == lines || _askingChatGPT) return;
+    _translating = lines;
+    _askingChatGPT = YES;
+    [self offerExtras];
+    __weak typeof(self) weakSelf = self;
+    SGChatGPTTranslate(track, lines, language, nil, mode, ^(NSArray *translations, SGTranslationSource *source, NSError *error) {
+        SGRKaraokeView *self = weakSelf;
+        if (!self) return;
+        if (self->_translating == lines) self->_translating = nil;
+        self->_askingChatGPT = NO;
+        if (translations && lines == self->_lines && [language isEqual:SGLyricsTranslationTarget()]) {
+            SGChatGPTApplyTranslation(lines, translations);
+            self->_saved = source;
+            self->_hasTranslation = SGKaraokeHasTranslations(lines);
+            self->_untranslated = anyUntranslated(lines);
+            if (self->_activeLibraryLines) [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGLibraryShowTranslationKey];
+            if (!SGFlag(SGRKeyLyricsTranslation, NO)) SGRSetLyricsTextShown(SGRLyricsTextTranslation, YES);
+            [self restyle];
+        }
+        [self offerExtras];
+        if (error && mode != SGChatGPTAutomatic && error.code != SGChatGPTCancelled && lines == self->_lines)
+            SGChatGPTPresentResult(SGTopController(), @"ChatGPT Account", SGChatGPTErrorText(error));
+    });
 }
 
 // The song's lines into the Lyrics page's language, or the phone's: each line without a translation takes
@@ -1121,6 +1211,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 
 // The saved translations deleted, or Translate any song switched: the song is synced again and redrawn.
 - (void)translationsChanged {
+    if (!_sample && _track.length) [self libraryChanged:nil];
     if (!_lines) return;
     [self timeLines];
     [self restyle];
@@ -1455,8 +1546,10 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
         SGLog(@"karaoke: page shows track %@, lyrics %@", track, [self linesFor:track] ? @"captured" : @"not captured yet");
         _track = track;
         _libraryRecord = nil;
+        _libraryChatGPTMetadata = nil;
         _libraryLines = nil;
         _activeLibraryLines = nil;
+        _chatGPTAutoTrack = nil;
         _libraryPlaybackBase = nil;
         [self dropLines];
         [self libraryChanged:nil];

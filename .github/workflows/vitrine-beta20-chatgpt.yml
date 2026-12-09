@@ -1,0 +1,130 @@
+name: Build Vitrine Beta 20 with ChatGPT and Translation Library
+
+on:
+  push:
+    branches: [build/syna-vitrine-beta20-chatgpt]
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install tools
+        run: |
+          brew install make dpkg ldid openssl@3
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+
+      - name: Verify the Spotify 9.1.90 input used by Beta 17
+        run: |
+          mkdir -p ipa
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://github.com/codeboy2012/PwEevee/releases/download/v3.1.6.1/com.spotify.client_9.1.90_und3fined.ipa' \
+            --output ipa/spotify.ipa
+          echo '409601a58953818eea17edb92963d10256ae6fcf00c69954105e5becc08ec296  ipa/spotify.ipa' | shasum -a 256 -c -
+
+      - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
+        run: bash harness/chatgpt-translation/check.sh
+
+      - name: Test translation files and scan resume
+        run: bash harness/lyrics-library/check.sh
+
+      - name: Test lyrics translation providers
+        run: sh harness/lyrics-translation/build.sh
+
+      - name: Package and check Vitrine Beta 20 with Translation Library
+        run: |
+          test "$(cat version.txt)" = '1.0.0-beta.20'
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta20_ChatGPT.ipa
+          unzip -tq out/Vitrine_Beta20_ChatGPT.ipa
+          python3 - out/Vitrine_Beta20_ChatGPT.ipa <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info = [path for path in ipa.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', path)]
+              if len(info) != 1:
+                  raise SystemExit('Expected one app in the packaged IPA')
+              app = plistlib.loads(ipa.read(info[0]))
+              expected = {
+                  'CFBundleIdentifier': 'com.spotify.client',
+                  'CFBundleShortVersionString': '9.1.90',
+                  'CFBundleDisplayName': 'Spotify',
+              }
+              for key, value in expected.items():
+                  if app.get(key) != value:
+                      raise SystemExit(f'Unexpected {key}: {app.get(key)!r}')
+              tweaks = [path for path in ipa.namelist() if path.endswith('/spotifyglass.dylib')]
+              if len(tweaks) != 1:
+                  raise SystemExit('Expected one Vitrine tweak')
+              compiled = ipa.read(tweaks[0])
+              for label in ('1.0.0-beta.20', 'Thư viện bản dịch', 'Chọn tất cả', 'Xuất mục đã chọn', 'Nhập JSON hoặc ZIP'):
+                  if label.encode('utf-8') not in compiled and label.encode('utf-16le') not in compiled:
+                      raise SystemExit(f'Vietnamese settings are missing from the dylib: {label}')
+              for marker in (b'SGChatGPTAccount', b'SGChatGPTBatch', b'dynamic_agent_client', b'chatgpt.tokens.use.direct'):
+                  if marker not in compiled:
+                      raise SystemExit(f'ChatGPT integration is missing from the dylib: {marker!r}')
+          PY
+          shasum -a 256 out/Vitrine_Beta20_ChatGPT.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the IPA for private delivery
+        run: |
+          cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEQzCCAqugAwIBAgIUH/vf29pkAmxJNeuWcFp0cdP1lvAwDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmVml0cmluZSBCZXRhIDIwIHByaXZhdGUgYnVpbGQgZGVs
+          aXZlcnkwHhcNMjYxMjA5MDU1MDM3WhcNMjYxMjE2MDU1MDM3WjAxMS8wLQYDVQQD
+          DCZWaXRyaW5lIEJldGEgMjAgcHJpdmF0ZSBidWlsZCBkZWxpdmVyeTCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBAL1ppxvEhar2ttUAJ78uqkIIyWlQ8Il8
+          OtTSCTkCcyCYSJ0EDfgmq1VLG03deGx436HHDD4yqQJW56z4Tgmmu5tRuR0fZQEb
+          HToknEmnsQ2Cexsb/pawmz4Wq4gCPAxi98ftSzPSDtPTIXFI4TRRxPLCkY4L9thk
+          /xExWxDD8aR1SaaMYJrAccCEoEgVazAvn/AI94rx+DOTJu/OWQ9QxMVfti7DpcuU
+          rp/rhgBpwJTMuVY3rh8eN+6x2ge1y62fiLe6wNF1xfYbPdsW3vkX6J76MUlWCsR+
+          0jmmWGioMrvYWWmbHxho99OiseIotkslrP1W/ebuxRjdjzjNHEtj3BHySReAUvnb
+          4lDqSnEIVxuQB+TdS+zVoSvSITlQgdQUxTXzTq3GvAjHbpOdI9KvowSux+vba0Pw
+          Vgr/I4on5OHNHN1a+D4DzEkd1WqTXbb4HpObbWttqINvdDXO7hhltPwwOVjZ+/EZ
+          aS/xO9+Aj9YQ5O8xk6NFa1G/FvyMAdCQVQIDAQABo1MwUTAdBgNVHQ4EFgQUoOAu
+          07DMb2obSs4XBYldYKkQWEUwHwYDVR0jBBgwFoAUoOAu07DMb2obSs4XBYldYKkQ
+          WEUwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAcbAvFQCKFR6w
+          7+Ps19AM3cpRcXZvg2G+NZE6XLxdqc1dL/9HfnxY7NRzugkFiI9zJeUb0exHHtzO
+          6f69LpHP9mXwSLjdWy/wz1gW0bzo+i6bV1ZiCEK6DQIXTSCOlDNtt1GyDJ9ovCHE
+          HuN3zFjwWJZM77AT7tLBRIP4gqkOFch8h8jmr64x+5Hj4tkb15qtk1N8kamQuimJ
+          pwVwuXN5XBSSjygGSKqI8MZjLBajOGh9ol803zfZLgmfqYgQF/mj7awqXnSalsz7
+          +5nC0rMkM9ZzraAbcElTgGSZelfO4RV1/oZpABPVGsKoT8BrHtWahlI4U7EeiPL5
+          28LLLn07tqBqXof9Jo5e5l8nKSLgad0pdaDOSWLctXv/6gZW062QmYeRlZeCBTNK
+          IOJVDWOvm8dJWAoR9iBv0AyuvOuDXAB0SyEzKpo50ESruta7uoTwAjrllO3GFDVh
+          v4DZLtWyRk6N1s1SK8GUABf0K/myBzyefpAqzBjekq5ivTZ+xrf3
+          -----END CERTIFICATE-----
+          PEM
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/Vitrine_Beta20_ChatGPT.ipa -out out/Vitrine_Beta20_ChatGPT.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Vitrine_Beta20_ChatGPT_encrypted
+          path: out/Vitrine_Beta20_ChatGPT.ipa.cms
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

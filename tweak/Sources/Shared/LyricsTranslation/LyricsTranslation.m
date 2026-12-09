@@ -9,6 +9,9 @@
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Headers/SPTPlayer.h"
 #import "LyricsTranslation.h"
+#import "SGChatGPTAccount.h"
+#import "SGChatGPTSettings.h"
+#import "SGChatGPTTranslation.h"
 
 static NSString *const kDefaultPrompt =
     @"Translate the lines of this song into {language}: exactly {count} translations, one per input line and in "
@@ -414,21 +417,25 @@ static NSString *fingerprint(NSString *text) {
 }
 
 BOOL SGAITranslatorReady(void) {
+    if (SGChatGPTChosen()) return SGChatGPTAccount.shared.planGranted && !SGChatGPTAccount.shared.limited;
     const SGAIProvider *p = chosen();
     return storedSecret(p, kKeyAccount) && model(p) && (!isOpenAI(p) || openAIServer());
 }
 
 NSString *SGAITranslatorName(void) {
+    if (SGChatGPTChosen()) return SGL(@"ChatGPT Account");
     const SGAIProvider *p = chosen();
     return isOpenAI(p) && model(p) ? model(p) : p->name;
 }
 
 NSString *SGAITranslatorRecipient(void) {
+    if (SGChatGPTChosen()) return @"OpenAI";
     const SGAIProvider *p = chosen();
     return p->company ?: speaker(p);
 }
 
 SGTranslationSource *SGAITranslatorSource(void) {
+    if (SGChatGPTChosen()) return [SGTranslationSource by:SGChatGPTProvider model:nil made:nil];
     const SGAIProvider *p = chosen();
     return [SGTranslationSource by:p->tag model:model(p) made:nil];
 }
@@ -436,14 +443,20 @@ SGTranslationSource *SGAITranslatorSource(void) {
 @implementation SGTranslationSource
 
 + (instancetype)by:(NSString *)by model:(NSString *)model made:(NSDate *)made {
+    return [self by:by model:model made:made metadata:nil];
+}
+
++ (instancetype)by:(NSString *)by model:(NSString *)model made:(NSDate *)made metadata:(NSDictionary *)metadata {
     SGTranslationSource *source = [self new];
     source->_by = [by copy];
     source->_model = [model copy];
     source->_made = made;
+    source->_metadata = [metadata copy];
     return source;
 }
 
 - (NSString *)name {
+    if ([_by isEqual:SGChatGPTProvider]) return _model.length ? [NSString stringWithFormat:@"%@ (%@)", SGL(@"ChatGPT Account"), _model] : SGL(@"ChatGPT Account");
     const SGAIProvider *p = providerFor(_by);
     if (p) return _model.length ? [NSString stringWithFormat:@"%@ (%@)", p->name, _model] : p->name;
     if ([_by isEqualToString:SGTranslatedOnDevice]) return @"Translate on iPhone";
@@ -608,6 +621,11 @@ void SGLyricsForgetAITranslation(NSString *trackID, NSString *languageTag) {
 
 void SGLyricsTranslateWithAI(NSString *trackID, NSArray<SGKaraokeLine *> *lines, NSString *languageTag,
                              void (^done)(NSArray<NSString *> *translations, NSString *error)) {
+    if (SGChatGPTChosen()) {
+        SGChatGPTTranslate(trackID, lines, languageTag, nil, SGChatGPTManual,
+            ^(NSArray *translations, SGTranslationSource *source, NSError *error) { done(translations, SGChatGPTErrorText(error)); });
+        return;
+    }
     const SGAIProvider *p = chosen();
     NSString *key = storedSecret(p, kKeyAccount), *modelID = model(p), *template = promptTemplate();
     if (!key || !modelID) {
@@ -1023,6 +1041,7 @@ void SGLyricsTranslateBatchWithAI(NSDictionary<NSString *, NSArray<NSString *> *
                                   void (^onPhase)(NSString *phase),
                                   void (^onSong)(NSString *trackKey, NSArray<NSString *> *lines),
                                   void (^done)(NSDictionary<NSString *, NSArray<NSString *> *> *results, NSString *error)) {
+    if (SGChatGPTChosen()) { done(nil, SGL(@"Open the ChatGPT translation queue to continue.")); return; }
     const SGAIProvider *p = chosen();
     NSString *key = storedSecret(p, kKeyAccount), *modelID = model(p), *template = SGLyricsBatchPromptTemplate();
     if (!key || !modelID) {
@@ -1165,6 +1184,8 @@ NSArray<SGModRow *> *SGOnDeviceTranslatorRows(void) {
 }
 
 void SGAIForgetKeys(void) {
+    [SGChatGPTAccount.shared forgetLocalAccounts];
+    SGChatGPTCancelTranslation(nil);
     // One delete per provider's own service, every account in it (key and server), never another app's items.
     for (NSUInteger i = 0; i < kProviderCount; i++) {
         SecItemDelete((__bridge CFDictionaryRef)@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
@@ -1459,23 +1480,24 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
 // The prompt in a sheet: the checkmark stores it, Default puts Vitrine's back in the field. Stored equal to the
 // default, or empty, it is removed, so a later change to the default reaches it.
 @interface SGPromptEditor : UIViewController
-- (instancetype)initWithBatch:(BOOL)batch;
+- (instancetype)initWithBatch:(BOOL)batch chatGPT:(BOOL)chatGPT;
 @end
 
 @implementation SGPromptEditor {
     UITextView *_text;
-    BOOL _batch;
+    BOOL _batch, _chatGPT;
 }
 
-- (instancetype)initWithBatch:(BOOL)batch {
+- (instancetype)initWithBatch:(BOOL)batch chatGPT:(BOOL)chatGPT {
     if (!(self = [super init])) return nil;
     _batch = batch;
+    _chatGPT = chatGPT;
     return self;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = _batch ? @"Batch prompt" : @"Translation prompt";
+    self.title = SGL(_batch ? @"Batch prompt" : @"Translation prompt");
     self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     _text = [UITextView new];
     _text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -1484,7 +1506,7 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
     _text.textContainerInset = UIEdgeInsetsMake(16, 16, 16, 16);
     _text.alwaysBounceVertical = YES;
     _text.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    _text.text = _batch ? SGLyricsBatchPromptTemplate() : promptTemplate();
+    _text.text = _batch ? SGLyricsBatchPromptTemplate() : _chatGPT ? SGChatGPTCurrentPrompt() : promptTemplate();
     _text.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_text];
     UILabel *note = [UILabel new];
@@ -1492,6 +1514,8 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
                          @"the songs' lines follow as a JSON object mapping track IDs to arrays of lines."
                        : @"For every AI translator. {language} and {count} are filled in for each song; the translator is then "
                          @"told the shape of its answer, and the song's lines follow as a JSON array.";
+    if (_chatGPT) note.text = SGL(@"The saved prompt is used for every ChatGPT request, including each batch.");
+    else note.text = SGL(note.text);
     note.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     note.adjustsFontForContentSizeCategory = YES;
     note.textColor = UIColor.secondaryLabelColor;
@@ -1511,8 +1535,8 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
     // Plain: Spotify's white tint fills a Done item's glass and hides its glyph.
     UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"checkmark"] style:UIBarButtonItemStylePlain target:self action:@selector(save)];
-    done.accessibilityLabel = @"Save";
-    UIBarButtonItem *reset = [[UIBarButtonItem alloc] initWithTitle:@"Default" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+    done.accessibilityLabel = SGL(@"Save");
+    UIBarButtonItem *reset = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Default") style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
     self.navigationItem.rightBarButtonItems = @[done, reset];
 }
 
@@ -1521,23 +1545,34 @@ static NSArray<NSString *> *modelMenu(const SGAIProvider *p) {
 }
 
 - (void)reset {
-    _text.text = _batch ? kDefaultBatchPrompt : kDefaultPrompt;
+    _text.text = _batch ? kDefaultBatchPrompt : _chatGPT ? SGChatGPTDefaultPrompt : kDefaultPrompt;
 }
 
 - (void)save {
-    NSString *prompt = [_text.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSString *def = _batch ? kDefaultBatchPrompt : kDefaultPrompt;
+    NSString *prompt = _chatGPT ? (_text.text ?: @"") : [_text.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *def = _batch ? kDefaultBatchPrompt : _chatGPT ? SGChatGPTDefaultPrompt : kDefaultPrompt;
     NSString *key = _batch ? SGKeyLyricsBatchPrompt : SGKeyAIPrompt;
     if (!prompt.length || [prompt isEqualToString:def]) [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
     else [NSUserDefaults.standardUserDefaults setObject:prompt forKey:key];
     SGLog(@"ai: %@ prompt %@", _batch ? @"batch" : @"", storedString(key) ? [@"edited, " stringByAppendingString:fingerprint(prompt)] : @"default");
+    translatorChanged();
     [self close];
 }
 @end
 
+static void openPromptEditor(BOOL batch, BOOL chatGPT) {
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[SGPromptEditor alloc] initWithBatch:batch chatGPT:chatGPT]];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    SGPresentDark(nav);
+    [SGTopController() presentViewController:nav animated:YES completion:nil];
+}
+
+void SGOpenChatGPTPromptEditor(void) { openPromptEditor(NO, YES); }
+
 NSArray<SGModRow *> *SGAITranslatorRows(void) {
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (NSUInteger i = 0; i < kProviderCount; i++) [names addObject:kProviders[i].name];
+    [names addObject:@"ChatGPT Account"];
     // A pick in a menu row reloads the page's rows; the model row's menu is the chosen provider's presets.
     SGModRow *models = SGMenuRow(@"Model", modelMenu(chosen()), ^NSString *{
         const SGAIProvider *p = chosen();
@@ -1575,11 +1610,13 @@ NSArray<SGModRow *> *SGAITranslatorRows(void) {
         else askForModel();
         translatorChanged();
     };
-    SGModRow *provider = SGMenuRow(@"AI translator", names, ^NSString *{ return chosen()->name; }, ^(NSInteger index) {
-        if (index == 0) [NSUserDefaults.standardUserDefaults removeObjectForKey:SGKeyAITranslator];
+    SGModRow *provider = SGMenuRow(@"AI translator", names, ^NSString *{ return SGChatGPTChosen() ? @"ChatGPT Account" : chosen()->name; }, ^(NSInteger index) {
+        if (index < 0 || index > (NSInteger)kProviderCount) return;
+        if (index == (NSInteger)kProviderCount) [NSUserDefaults.standardUserDefaults setObject:SGChatGPTProvider forKey:SGKeyAITranslator];
+        else if (index == 0) [NSUserDefaults.standardUserDefaults removeObjectForKey:SGKeyAITranslator];
         else [NSUserDefaults.standardUserDefaults setObject:kProviders[index].tag forKey:SGKeyAITranslator];
         weakModels.menu = modelMenu(chosen());
-        SGLog(@"ai: translator %@", chosen()->tag);
+        SGLog(@"ai: translator %@", SGChatGPTChosen() ? SGChatGPTProvider : chosen()->tag);
         translatorChanged();
     });
     SGModRow *key = SGStatActionRow(@"API key", @"Translate any song from the lyrics' corner menu", ^NSString *{
@@ -1589,10 +1626,7 @@ NSArray<SGModRow *> *SGAITranslatorRows(void) {
     }, ^{ askForKey(); });
     SGModRow *prompt = SGStatActionRow(@"Translation prompt", @"What the AI translator is told to do with a song's lines",
                                        ^NSString *{ return storedString(SGKeyAIPrompt) ? @"Edited" : @"Default"; }, ^{
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[SGPromptEditor new]];
-        nav.modalPresentationStyle = UIModalPresentationPageSheet;
-        SGPresentDark(nav);
-        [SGTopController() presentViewController:nav animated:YES completion:nil];
+        openPromptEditor(NO, NO);
     });
     // Low first: 3.8 Flash refuses minimal.
     NSArray<NSString *> *thinkingLevels = @[@"Low", @"Medium", @"High"];
@@ -1603,7 +1637,7 @@ NSArray<SGModRow *> *SGAITranslatorRows(void) {
         else [NSUserDefaults.standardUserDefaults setObject:thinkingLevels[index].lowercaseString forKey:SGKeyAIThinking];
         translatorChanged();
     });
-    thinking.visible = ^{ return [chosen()->tag isEqualToString:@"gemini"]; };
+    thinking.visible = ^BOOL{ return !SGChatGPTChosen() && [chosen()->tag isEqualToString:@"gemini"]; };
 
     NSArray<NSNumber *> *timeoutSeconds = @[@30, @60, @90, @(kDefaultAITimeout), @180, @240, @300];
     NSMutableArray<NSString *> *timeouts = [NSMutableArray array];
@@ -1628,11 +1662,11 @@ NSArray<SGModRow *> *SGAITranslatorRows(void) {
     });
     SGModRow *batchPromptRow = SGStatActionRow(@"Batch prompt", @"Prompt used when translating multiple songs at once",
                                                ^NSString *{ return storedString(SGKeyLyricsBatchPrompt) ? @"Edited" : @"Default"; }, ^{
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[SGPromptEditor alloc] initWithBatch:YES]];
-        nav.modalPresentationStyle = UIModalPresentationPageSheet;
-        SGPresentDark(nav);
-        [SGTopController() presentViewController:nav animated:YES completion:nil];
+        openPromptEditor(YES, NO);
     });
     SGModRow *skipSavedRow = SGSwitchRow(@"Skip saved translations", @"Skip songs that already have a saved translation", SGKeyLyricsBatchSkipSaved);
-    return @[provider, key, models, thinking, timeout, prompt, batchSizeRow, batchPromptRow, skipSavedRow];
+    SGModRow *chatGPT = SGChatGPTSettingsRow();
+    chatGPT.visible = ^{ return SGChatGPTChosen(); };
+    models.visible = key.visible = prompt.visible = batchSizeRow.visible = batchPromptRow.visible = ^BOOL{ return !SGChatGPTChosen(); };
+    return @[provider, chatGPT, key, models, thinking, timeout, prompt, batchSizeRow, batchPromptRow, skipSavedRow];
 }
