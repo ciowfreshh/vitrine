@@ -1,5 +1,4 @@
 #import "SGLyricsLibrary.h"
-#import "Shared/LyricsTranslation/SGChatGPTPronouns.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryOriginal.h"
 #import "SGLibraryScan.h"
@@ -521,33 +520,29 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 - (void)updateToggle {
     UIBarButtonItem *toggle = [[UIBarButtonItem alloc] initWithTitle:SGL(SGLibraryShowsTranslation() ? @"Show original" : @"Show translation")
         style:UIBarButtonItemStylePlain target:self action:@selector(toggle)];
-    if (_track.length && _lines.count) {
-        NSString *track = _track;
-        NSArray *lines = _lines;
-        NSMutableArray *available = [NSMutableArray array];
-        UIMenu *pronouns = SGChatGPTPronounMenu(self, track, lines);
-        if (pronouns) [available addObject:pronouns];
-        if (SGChatGPTChosen() && SGAITranslatorReady()) {
+    if (_track.length && _lines.count && SGChatGPTChosen() && SGAITranslatorReady()) {
         BOOL translated = SGKaraokeHasTranslations(_lines);
+        NSString *track = _track;
         __weak typeof(self) weakSelf = self;
         UIAction *translate = [UIAction actionWithTitle:SGL(_translatingTrack ? @"Cancel translation" : translated ? @"Retranslate with ChatGPT" : @"Translate with ChatGPT")
             image:[UIImage systemImageNamed:@"sparkles"] identifier:nil handler:^(UIAction *action) {
             SGLibraryPlayingPage *self = weakSelf;
             if (!self) return;
             if (self->_translatingTrack) SGChatGPTCancelTranslation(self->_translatingTrack);
-            else [self translate:translated ? SGChatGPTRetranslate : SGChatGPTManual];
+            else if (translated) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    SGChatGPTConfirmRetranslation(weakSelf, ^{
+                        SGLibraryPlayingPage *page = weakSelf;
+                        if (page && [page->_track isEqual:track]) [page translate:SGChatGPTRetranslate];
+                    });
+                });
+            } else [self translate:SGChatGPTManual];
         }];
-        [available addObject:translate];
         NSDictionary *saved = SGChatGPTSavedRecord(_track, SGLyricsTranslationTarget());
-        NSString *promptHash = SGChatGPTHash([SGChatGPTCurrentPrompt() dataUsingEncoding:NSUTF8StringEncoding]);
-        if (saved && ![saved[@"metadata"][@"prompt_hash"] isEqual:promptHash]) {
-            UIAction *outdated = [UIAction actionWithTitle:SGL(@"Saved with a previous prompt") image:nil identifier:nil handler:^(__kindof UIAction *action) {}];
-            outdated.attributes = UIMenuElementAttributesDisabled;
-            [available addObject:outdated];
-        }
-        }
+        if (saved && !SGChatGPTSavedUsesPrompt(saved[@"metadata"], SGChatGPTCurrentPrompt()))
+            translate.subtitle = SGL(@"Previous translation settings");
         UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"translate"]
-            menu:[UIMenu menuWithChildren:available]];
+            menu:[UIMenu menuWithChildren:@[translate]]];
         self.navigationItem.rightBarButtonItems = @[item, toggle];
     } else self.navigationItem.rightBarButtonItems = @[toggle];
 }

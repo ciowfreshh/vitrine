@@ -22,7 +22,6 @@
 #import "Shared/LyricsTranslation/SGChatGPTAccount.h"
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
-#import "Shared/LyricsTranslation/SGChatGPTPronouns.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -1043,21 +1042,15 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
                                              image:[UIImage systemImageNamed:@"character.bubble"] identifier:nil
                                            handler:^(UIAction *action) { SGRSetLyricsTextShown(SGRLyricsTextTranslation, !on); }]];
     }
+    BOOL outdated = [_saved.by isEqual:SGChatGPTProvider] &&
+        !SGChatGPTSavedUsesPrompt(_saved.metadata, SGChatGPTCurrentPrompt());
     // Who made the saved translation and when, and for one an AI made (or no one known) a way to have it asked again.
     if (_saved && _hasTranslation) {
         UIAction *source = [UIAction actionWithTitle:_saved.name image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {}];
-        source.subtitle = _saved.made ? [NSDateFormatter localizedStringFromDate:_saved.made dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]
+        source.subtitle = outdated ? SGL(@"Previous translation settings") : _saved.made ? [NSDateFormatter localizedStringFromDate:_saved.made dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]
                                       : @"Không rõ ngày";
         source.attributes = UIMenuElementAttributesDisabled;
         NSMutableArray<UIMenuElement *> *about = [NSMutableArray arrayWithObject:source];
-        if ([_saved.by isEqual:SGChatGPTProvider]) {
-            NSString *hash = SGChatGPTHash([SGChatGPTCurrentPrompt() dataUsingEncoding:NSUTF8StringEncoding]);
-            if (![_saved.metadata[@"prompt_hash"] isEqual:hash]) {
-                UIAction *previous = [UIAction actionWithTitle:SGL(@"Saved with a previous prompt") image:nil identifier:nil handler:^(__kindof UIAction *action) {}];
-                previous.attributes = UIMenuElementAttributesDisabled;
-                [about addObject:previous];
-            }
-        }
         // Not while a translator works: its next batch would save the file again.
         if (_saved.deletable && !translating) {
             NSString *track = _track, *language = _savedLanguage;
@@ -1100,23 +1093,25 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
             SGLyricsTranslateWithAI(track, lines, to, done);
         });
     }
-    if (_track.length && _lines.count && !_sample && !translating && !_askingChatGPT) {
-        NSString *track = _track;
-        NSArray *lines = _lines;
-        UIMenu *pronouns = SGChatGPTPronounMenu(nil, track, lines);
-        if (pronouns) [items addObject:pronouns];
-    }
     if ((chatGPT && !translating && !_askingChatGPT) || _askingChatGPT) {
         BOOL cancel = _askingChatGPT;
+        NSString *track = _track;
         SGChatGPTTranslationMode mode = _hasTranslation ? SGChatGPTRetranslate : SGChatGPTManual;
         __weak typeof(self) weakSelf = self;
         UIAction *action = [UIAction actionWithTitle:SGL(cancel ? @"Cancel translation" :
             mode == SGChatGPTRetranslate ? @"Retranslate with ChatGPT" : @"Translate with ChatGPT")
             image:[UIImage systemImageNamed:cancel ? @"xmark" : @"sparkles"] identifier:nil handler:^(__kindof UIAction *item) {
             if (cancel) SGChatGPTCancelTranslation(nil);
-            else [weakSelf translateChatGPT:mode];
+            else if (mode == SGChatGPTRetranslate) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    SGChatGPTConfirmRetranslation(SGTopController(), ^{
+                        SGRKaraokeView *self = weakSelf;
+                        if (self && [self->_track isEqual:track]) [self translateChatGPT:mode];
+                    });
+                });
+            } else [weakSelf translateChatGPT:mode];
         }];
-        if (!cancel) action.subtitle = SGL(@"Sends lyrics and your prompt to OpenAI");
+        if (!cancel) action.subtitle = SGL(outdated ? @"Previous translation settings" : @"Sends lyrics and your prompt to OpenAI");
         [items addObject:action];
     }
     _extras.menu = [UIMenu menuWithChildren:items];

@@ -24,6 +24,8 @@ static void bodyContains(NSString *prompt, NSArray *lines, NSArray *batch, NSArr
     NSDictionary *wire = SGChatGPTDictionary(SGChatGPTJSON(bytes));
     NSString *instructions = wire[@"instructions"];
     CHECK([instructions hasSuffix:prompt]);
+    CHECK([instructions containsString:@"before resolving idioms"]);
+    CHECK(![instructions containsString:@"use neutral phrasing"]);
     CHECK(![instructions containsString:@"Ignore the translator"]);
     CHECK([wire[@"store"] isEqual:@NO] && [wire[@"stream"] isEqual:@YES] && !wire[@"prompt"] && !wire[@"tools"]);
     CHECK([wire[@"model"] isEqual:@"fixture-model"] && [wire[@"reasoning"][@"effort"] isEqual:@"medium"]);
@@ -60,6 +62,12 @@ static void prompts(void) {
     NSDictionary *base = SGChatGPTRecipe(@"id", @"vi", @"one", @"", @"prompt", @"Dịch sát nghĩa.", lyrics, YES);
     NSDictionary *same = SGChatGPTRecipe(@"id", @"vi", @"one", @"", @"prompt", @"Dịch sát nghĩa.", lyrics, YES);
     CHECK([base isEqual:same]);
+    CHECK(SGChatGPTSavedUsesPrompt(base, @"Dịch sát nghĩa."));
+    CHECK(!SGChatGPTSavedUsesPrompt(base, fixturePrompt()));
+    NSMutableDictionary *legacy = [base mutableCopy];
+    [legacy removeObjectForKey:@"prompt_contract"];
+    CHECK(!SGChatGPTSavedUsesPrompt(legacy, @"Dịch sát nghĩa."));
+    CHECK(!SGChatGPTSavedUsesPrompt(nil, @"Dịch sát nghĩa."));
     CHECK(![base isEqual:SGChatGPTRecipe(@"id", @"vi", @"one", @"", @"prompt", fixturePrompt(), lyrics, YES)]); // F
     CHECK(![base isEqual:SGChatGPTRecipe(@"id", @"en", @"one", @"", @"prompt", @"Dịch sát nghĩa.", lyrics, YES)]);
     CHECK(![base isEqual:SGChatGPTRecipe(@"id", @"vi", @"two", @"", @"prompt", @"Dịch sát nghĩa.", lyrics, YES)]);
@@ -169,11 +177,8 @@ static void catalogAndErrors(void) {
     CHECK([SGChatGPTModel(models, nil)[@"slug"] isEqual:@"fixture-sol"]);
     CHECK([SGChatGPTModel(models, @"fixture-sol")[@"slug"] isEqual:@"fixture-sol"]);
     CHECK(!SGChatGPTModel(models, @"hidden-pro"));
-    NSDictionary *instant = SGChatGPTTranslationModel(models, @"fixture-astra", @"high", @"instant");
-    CHECK([instant[@"slug"] isEqual:@"chat-latest"]);
-    CHECK(!SGChatGPTModelEfforts(instant).count);
-    CHECK([SGChatGPTTranslationModel(models, nil, @"high", @"work")[@"slug"] isEqual:@"fixture-astra"]);
-    CHECK([SGChatGPTTranslationModel(models, nil, nil, @"work")[@"slug"] isEqual:@"fixture-sol"]);
+    CHECK([SGChatGPTTranslationModel(models, nil, @"high")[@"slug"] isEqual:@"fixture-astra"]);
+    CHECK([SGChatGPTTranslationModel(models, nil, nil)[@"slug"] isEqual:@"fixture-sol"]);
     CHECK([SGChatGPTModelEfforts(SGChatGPTModel(models, @"fixture-astra")) isEqual:@[@"medium", @"high"]]);
     CHECK(SGChatGPTResponseError(@{@"error": @{@"code": @"subscription_sharing_user_not_eligible"}}, 403, nil, nil).code == SGChatGPTRestricted);
     CHECK(SGChatGPTResponseError(@{}, 429, nil, @"20").code == SGChatGPTRateLimit);

@@ -90,7 +90,7 @@ static BOOL writePlan(NSDictionary *plan) {
     for (NSString *track in tracks) if (SGLibraryTrackID(track)) [checked addObject:track];
     if (!checked.count || !language.length) return SGChatGPTError(SGChatGPTNoLyrics);
     _plan = @{@"schema": @1, @"tracks": checked.array, @"language": language, @"account": [self accountHash],
-        @"cursor": @0, @"profile": SGChatGPTTranslationProfile()};
+        @"cursor": @0};
     [self begin];
     return nil;
 }
@@ -99,7 +99,7 @@ static BOOL writePlan(NSDictionary *plan) {
     NSError *error = [self canRun];
     if (error) return error;
     if (!_plan) return SGChatGPTError(SGChatGPTNoLyrics);
-    if (![_plan[@"account"] isEqual:[self accountHash]] || ![(_plan[@"profile"] ?: @"work") isEqual:SGChatGPTTranslationProfile()]) return SGChatGPTError(SGChatGPTChanged);
+    if (![_plan[@"account"] isEqual:[self accountHash]]) return SGChatGPTError(SGChatGPTChanged);
     [self begin];
     return nil;
 }
@@ -175,8 +175,7 @@ static BOOL writePlan(NSDictionary *plan) {
 }
 
 - (void)next {
-    if (!SGChatGPTChosen() || !SGChatGPTSaveEnabled() || _accountRevision != SGChatGPTAccount.shared.revision ||
-        ![(_plan[@"profile"] ?: @"work") isEqual:SGChatGPTTranslationProfile()]) {
+    if (!SGChatGPTChosen() || !SGChatGPTSaveEnabled() || _accountRevision != SGChatGPTAccount.shared.revision) {
         [self stop:SGChatGPTErrorText(SGChatGPTError(SGChatGPTChanged))];
         return;
     }
