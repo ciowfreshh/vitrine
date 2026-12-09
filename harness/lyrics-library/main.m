@@ -215,6 +215,26 @@ int main(void) {
               [SGLibraryReadJSON([NSData dataWithContentsOfURL:single], nil) isEqual:original], @"one track exports as a standalone JSON");
         writeJSON(translatedTrack(original), single);
         check([[store importURL:single error:nil][@"translated"] intValue] == 1, @"import translations");
+
+        SGLibraryStore *instant = [[SGLibraryStore alloc] initWithDirectory:temporary(root, @"instant")];
+        NSMutableDictionary *withVoice = [original mutableCopy];
+        NSMutableDictionary *firstVoice = [original[@"lines"][0] mutableCopy];
+        firstVoice[@"voice"] = @"A";
+        withVoice[@"lines"] = @[firstVoice, original[@"lines"][1]];
+        check([instant save:withVoice error:nil], @"save original timings and voice for Instant");
+        NSMutableDictionary *result = [@{@"trackId": first, @"fingerprint": @"wrong",
+            @"translations": @[@"Dòng một", @"Dòng hai"]} mutableCopy];
+        NSDictionary *response = @{@"format": @"spotify-syna-instant-v1", @"tracks": @[result]};
+        check(![instant importInstantResponse:response error:nil] &&
+            [[instant track:first error:nil][@"status"] isEqual:@"original"], @"wrong fingerprint does not change the song");
+        result[@"fingerprint"] = SGLibraryLyricsFingerprint([instant track:first error:nil]);
+        check([[instant importInstantResponse:response error:nil][@"instantTracks"] isEqual:@[first]],
+              @"accept matching Instant lines");
+        NSDictionary *instantResult = [instant track:first error:nil];
+        check([instantResult[@"lines"][0][@"translation"] isEqual:@"Dòng một"] &&
+              [instantResult[@"lines"][0][@"voice"] isEqual:@"A"] &&
+              [instantResult[@"lines"][1][@"startMs"] isEqual:original[@"lines"][1][@"startMs"]],
+              @"Instant imports text while preserving sync and voices");
         NSDictionary *saved = [store track:ids[0] error:nil];
         NSArray<SGKaraokeLine *> *playback = SGLibraryKaraokeLines(saved);
         check(playback.count == 2 && playback[0].start == 1000 && playback[1].start == 3000 &&
@@ -265,6 +285,10 @@ int main(void) {
         check([[restored importURL:backup error:nil][@"errors"] integerValue] == 0 && restored.summaries.count == exported,
               @"retry is idempotent after interruption and restores deleted copy");
         NSString *next;
+        check([SGLibraryCollectionOwner(@{@"uri": @"spotify:user:fixture:collection"}) isEqual:@"fixture"] &&
+              [SGLibraryCollectionOwner(@{@"metadata": @{@"owner_uri": @"spotify:user:fixture"}}) isEqual:@"fixture"] &&
+              !SGLibraryCollectionOwner(@{@"uri": @"spotify:collection:tracks"}) &&
+              !SGLibraryCollectionOwner(@{@"uri": @"spotify:user:fixture:playlist"}), @"resolve a liked collection owner");
         NSDictionary *page = @{@"pages": @[@{@"tracks": @[@{@"uri": original[@"uri"], @"metadata": @{@"name": @"Tên bài"}},
             @{@"uri": @"spotify:local:skip"}], @"next_page_url": @"hm://collection/v1/page2"}]};
         check(SGLibraryCollectionPage(page, &next, nil).count == 1 &&

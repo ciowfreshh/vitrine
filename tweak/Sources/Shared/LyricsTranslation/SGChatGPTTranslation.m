@@ -171,8 +171,16 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
     return metadata;
 }
 
+static NSDictionary *translationModel(NSArray *catalog, NSString *selection, NSString *effort) {
+    if (selection.length || !effort.length) return SGChatGPTModel(catalog, selection);
+    NSArray *compatible = [catalog filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *model, NSDictionary *bindings) {
+        return [SGChatGPTModelEfforts(model) containsObject:effort];
+    }]];
+    return SGChatGPTModel(compatible, nil);
+}
+
 @interface SGChatGPTJob : NSObject
-@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *style, *actual;
+@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual;
 @property (nonatomic) NSDictionary *song, *recipe, *pronouns, *voices;
 @property (nonatomic) NSArray<NSDictionary *> *rows;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
@@ -223,11 +231,20 @@ static SGTranslationSource *recentSource;
             return;
         }
         NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-        NSDictionary *model = SGChatGPTModel(catalog, selection);
+        NSDictionary *model = translationModel(catalog, selection, self->_effort);
+        NSArray *efforts = SGChatGPTModelEfforts(model);
         self->_model = SGChatGPTString(model[@"slug"]);
-        if (!self->_model || (self->_effort.length && ![SGChatGPTModelEfforts(model) containsObject:self->_effort])) {
+        if (!self->_model || (self->_effort.length && ![efforts containsObject:self->_effort])) {
             [self finish:nil source:nil error:SGChatGPTError(SGChatGPTModelMissing)];
             return;
+        }
+        self->_requestEffort = self->_effort;
+        if (!self->_requestEffort.length) {
+            for (NSString *level in @[@"low", @"minimal", @"none"]) {
+                if (![efforts containsObject:level]) continue;
+                self->_requestEffort = level;
+                break;
+            }
         }
         [self prepareVoices];
     }];
@@ -248,7 +265,7 @@ static SGTranslationSource *recentSource;
     if (rules.count) song[@"pronouns"] = rules;
     _song = song;
     NSString *track = _track ?: @"";
-    NSMutableDictionary *recipe = [SGChatGPTRecipe(track, _language, _model, _effort,
+    NSMutableDictionary *recipe = [SGChatGPTRecipe(track, _language, _model, _requestEffort,
         _style, _prompt, _rows, _fullContext) mutableCopy];
     if (!recipe) { [self finish:nil source:nil error:SGChatGPTError(SGChatGPTUnsupportedRequest)]; return; }
     if (voices.count || rules.count) recipe[@"voices_hash"] = SGChatGPTJSONHash(@[voices, rules]) ?: @"";
@@ -350,7 +367,7 @@ static SGTranslationSource *recentSource;
 - (BOOL)configurationStillMatches {
     if (![self settingsMatch]) return NO;
     NSString *selection = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTModelKey];
-    NSString *slug = SGChatGPTString(SGChatGPTModel(SGChatGPTAccount.shared.models, selection)[@"slug"]);
+    NSString *slug = SGChatGPTString(translationModel(SGChatGPTAccount.shared.models, selection, _effort)[@"slug"]);
     return [_model isEqual:slug];
 }
 
@@ -435,7 +452,7 @@ static SGTranslationSource *recentSource;
         }
         NSDictionary *input = SGChatGPTSongInput(self->_song, self->_language, self->_style, self->_rows, batch,
             self->_completed, self->_fullContext);
-        NSDictionary *body = SGChatGPTResponseBody(self->_model, self->_effort, self->_prompt, input, self->_schema);
+        NSDictionary *body = SGChatGPTResponseBody(self->_model, self->_requestEffort, self->_prompt, input, self->_schema);
         NSData *json = body ? [NSJSONSerialization dataWithJSONObject:body options:0 error:nil] : nil;
         if (!json.length || json.length > 512 * 1024) {
             [self finish:nil source:nil error:SGChatGPTError(SGChatGPTContextLimit)];

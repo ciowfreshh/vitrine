@@ -1152,7 +1152,8 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
             [self restyle];
         }
         [self offerExtras];
-        if (error && mode != SGChatGPTAutomatic && error.code != SGChatGPTCancelled && lines == self->_lines)
+        if (error && mode != SGChatGPTAutomatic && error.code != SGChatGPTCancelled && lines == self->_lines &&
+            self.window && !self.hidden && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
             SGChatGPTPresentResult(SGTopController(), @"ChatGPT Account", SGChatGPTErrorText(error));
     });
 }
