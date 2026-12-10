@@ -5,7 +5,7 @@
 #import "Shared/LyricsTranslation/SGChatGPTAccount.h"
 #import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 
-static UIBackgroundTaskIdentifier libraryTask = UIBackgroundTaskInvalid;
+static UIBackgroundTaskIdentifier libraryTask;
 
 static void endLibraryTask(void) {
     if (libraryTask == UIBackgroundTaskInvalid) return;
@@ -14,6 +14,7 @@ static void endLibraryTask(void) {
 }
 
 __attribute__((constructor)) static void watchLibraryResume(void) {
+    libraryTask = UIBackgroundTaskInvalid;
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *notification) {
             if (libraryTask != UIBackgroundTaskInvalid) return;
