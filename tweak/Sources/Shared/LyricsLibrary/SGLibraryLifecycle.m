@@ -16,7 +16,7 @@ static void endLibraryTask(void) {
 __attribute__((constructor)) static void watchLibraryResume(void) {
     libraryTask = UIBackgroundTaskInvalid;
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *notification) {
+        object:nil queue:nil usingBlock:^(__unused NSNotification *notification) {
             if (libraryTask != UIBackgroundTaskInvalid) return;
             libraryTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"Vitrine lyrics"
                 expirationHandler:^{
@@ -38,10 +38,12 @@ __attribute__((constructor)) static void watchLibraryResume(void) {
         }];
     __block NSUInteger revision = NSNotFound;
     [NSNotificationCenter.defaultCenter addObserverForName:SGChatGPTAccountDidChange
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *notification) {
-            NSUInteger updated = SGChatGPTAccount.shared.revision;
-            if (revision == updated) return;
-            revision = updated;
-            if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) SGChatGPTResumePlayerJobs();
+        object:nil queue:nil usingBlock:^(__unused NSNotification *notification) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSUInteger updated = SGChatGPTAccount.shared.revision;
+                if (revision == updated) return;
+                revision = updated;
+                if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) SGChatGPTResumePlayerJobs();
+            });
         }];
 }

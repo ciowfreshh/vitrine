@@ -9,6 +9,7 @@ permissions:
 
 env:
   THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
 
 jobs:
   build:
@@ -17,11 +18,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
+
+      - name: Check modified Objective-C files against the iPhone SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          changed="$(git diff --name-only c6f98657c5003b3e65db679ce1d2b73ef86850a6 HEAD -- 'tweak/Sources/*.m')"
+          failure=0
+          while IFS= read -r path; do
+            echo "::group::$path"
+            xcrun --sdk iphoneos clang -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 \
+              -isysroot "$sdk" -Itweak/Sources '-DSG_VERSION="1.0.0-beta.21"' -DSG_DRIVER=0 "$path" || failure=1
+            echo "::endgroup::"
+          done <<< "$changed"
+          exit "$failure"
 
       - uses: actions/checkout@v5
         with:

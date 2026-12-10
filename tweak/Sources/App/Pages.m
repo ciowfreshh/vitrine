@@ -1,6 +1,7 @@
 #import "Core/SGCore.h"
 #import "Shared/AppIcon/AppIcon.h"
 #import "Shared/Fonts/Fonts.h"
+#import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsLibrary/SGLyricsLibrary.h"
