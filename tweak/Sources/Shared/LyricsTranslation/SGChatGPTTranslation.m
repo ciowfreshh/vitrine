@@ -180,6 +180,7 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 
 @interface SGChatGPTJob : NSObject
 @property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual, *playerKey, *executionID;
+@property (nonatomic, copy) NSString *batchExecutionID;
 @property (nonatomic) NSDictionary *song, *recipe, *offlineOriginal;
 @property (nonatomic) NSArray<NSDictionary *> *rows, *targets;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
@@ -263,7 +264,8 @@ static void startNextPlayerJob(void);
     if (_selective) recipe[@"bulk_vi"] = @1;
     _recipe = recipe;
     NSString *binding = SGChatGPTAccount.shared.accountBinding ?: SGChatGPTAccount.shared.clientID;
-    if (_executionID) binding = [binding stringByAppendingFormat:@".%@", _executionID];
+    NSString *execution = _executionID ?: _batchExecutionID;
+    if (execution) binding = [binding stringByAppendingFormat:@".%@", execution];
     if (_saving && track.length && binding.length) _checkpoint = checkpointURL(track, _language, binding);
     [self restoreAndStart];
 }
@@ -281,13 +283,14 @@ static void startNextPlayerJob(void);
         [self finish:recentLines source:recentSource error:nil];
         return;
     }
-    if ((canReuse || _executionID) && _track.length) {
+    if ((canReuse || _executionID || _batchExecutionID) && _track.length) {
         NSDictionary *saved = SGChatGPTSavedRecord(_track, _language), *metadata = SGChatGPTDictionary(saved[@"metadata"]);
         NSArray *translated = SGChatGPTArray(saved[@"ordered"]);
         BOOL match = metadata && translated.count == _rows.count;
         NSArray *required = _mode == SGChatGPTQueued ? @[@"track_id", @"language", @"lyrics_hash"] : _recipe.allKeys;
         for (NSString *key in required) if (![_recipe[key] isEqual:metadata[key]]) { match = NO; break; }
-        if (match && !canReuse) match = [_executionID isEqual:metadata[@"player_job_id"]];
+        if (match && !canReuse)
+            match = [_executionID isEqual:metadata[@"player_job_id"]] || [_batchExecutionID isEqual:metadata[@"batch_job_id"]];
         if (match) {
             SGTranslationSource *source = [SGTranslationSource by:SGChatGPTProvider model:metadata[@"model"]
                 made:[NSDate dateWithTimeIntervalSince1970:[saved[@"made"] doubleValue]] metadata:metadata];
@@ -465,6 +468,7 @@ static void startNextPlayerJob(void);
     }
     NSMutableDictionary *metadata = [_recipe mutableCopy];
     if (_executionID) metadata[@"player_job_id"] = _executionID;
+    if (_batchExecutionID) metadata[@"batch_job_id"] = _batchExecutionID;
     metadata[@"model"] = _actual;
     metadata[@"artist"] = _song[@"artist"] ?: @"";
     metadata[@"title"] = _song[@"title"] ?: @"";
@@ -767,6 +771,21 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     }
     SGChatGPTJob *job = newJob(track, language, info, rows, mode, done);
     if (!job.targets.count) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
+    if (mode == SGChatGPTQueued) {
+        job.batchExecutionID = SGChatGPTString(song[@"translation_queue_execution"]);
+        if (SGLyricsBatchSkipSaved() && SGLyricsHasSavedTranslation(track, language)) {
+            NSArray *saved = SGLyricsResolvedSavedTranslations(track, language, lines);
+            BOOL covered = saved.count == rows.count;
+            for (NSDictionary *target in job.targets) {
+                NSUInteger index = [target[@"id"] unsignedIntegerValue];
+                if (![target[@"empty"] boolValue] && (!covered || ![saved[index] isKindOfClass:NSString.class])) {
+                    covered = NO;
+                    break;
+                }
+            }
+            if (covered) { done(nil, nil, nil); return; }
+        }
+    }
     if (job.saving && mode != SGChatGPTQueued && SGLibraryTrackID(track) && [job.song[@"title"] length] && [job.song[@"artist"] length]) {
         NSDictionary *trackInfo = @{@"trackId": track, @"uri": [@"spotify:track:" stringByAppendingString:track],
             @"title": job.song[@"title"], @"artists": @[job.song[@"artist"]]};

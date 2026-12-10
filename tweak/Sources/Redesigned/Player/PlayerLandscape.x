@@ -192,20 +192,20 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     CGFloat left = CGRectGetMinX(safe) + kSide;
     CGFloat titleHeight = ceil(_title.font.lineHeight), artistHeight = ceil(_artist.font.lineHeight);
     CGFloat textHeight = MAX(titleHeight + artistHeight, kControlSide), controlsHeight = kControlSide;
-    CGFloat side = MIN(column - kSide, safe.size.height - 2 * kSide - textHeight - controlsHeight - 2 * kCoverGap);
+    CGFloat side = MAX(0, MIN(column - kSide, safe.size.height - 2 * kSide - textHeight - controlsHeight - 2 * kCoverGap));
     BOOL centered = SGInt(SGRKeyLandscapeCenteredCover, 0) == 1;
+    CGFloat textReserve = textHeight + kCoverGap;
     CGFloat top = CGRectGetMidY(safe) - (side + kCoverGap + textHeight + kCoverGap + controlsHeight) / 2;
     if (centered) {
         BOOL title = !_controlsResting || SGInt(SGRKeyLandscapeKeepTitle, 1) == 1;
         BOOL artist = !_controlsResting || SGInt(SGRKeyLandscapeKeepArtist, 1) == 1;
         BOOL close = !_controlsResting || SGInt(SGRKeyLandscapeKeepClose, 0) == 1;
         BOOL play = !_controlsResting || SGInt(SGRKeyLandscapeKeepPlayback, 0) == 1;
-        CGFloat visibleText = title || artist || close ? textHeight + kCoverGap : 0;
+        textReserve = title || artist || close ? textHeight + kCoverGap : 0;
         CGFloat visibleControls = play ? controlsHeight + kCoverGap : 0;
-        CGFloat below = visibleText + visibleControls;
+        CGFloat below = textReserve + visibleControls;
         side = MAX(0, MIN(column - kSide, safe.size.height - 2 * kSide - below));
         top = MIN(CGRectGetMidY(safe) - side / 2, CGRectGetMaxY(safe) - kSide - side - below);
-        textHeight = visibleText ? textHeight : -kCoverGap;
     }
     _cover.frame = CGRectMake(left + (centered ? (column - kSide - side) / 2 : 0), top, side, side);
     // The close button at the text's trailing end, its glyph (about 20pt in the 44pt square) at the cover's edge.
@@ -214,7 +214,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     _close.frame = CGRectMake(left + infoWidth - kControlSide + 12, textTop + (textHeight - kControlSide) / 2, kControlSide, kControlSide);
     _title.frame = CGRectMake(left, textTop + (textHeight - titleHeight - artistHeight) / 2, infoWidth - kControlSide, titleHeight);
     _artist.frame = CGRectMake(left, CGRectGetMaxY(_title.frame), infoWidth - kControlSide, artistHeight);
-    _controls.frame = CGRectMake(left + infoWidth * 0.1, textTop + textHeight + kCoverGap, infoWidth * 0.8, controlsHeight);
+    _controls.frame = CGRectMake(left + infoWidth * 0.1, textTop + textReserve, infoWidth * 0.8, controlsHeight);
     CGFloat linesLeft = left + infoWidth + kSide;
     _stage.frame = CGRectMake(linesLeft, CGRectGetMinY(safe), CGRectGetMaxX(safe) - linesLeft, safe.size.height);
     _lyrics.frame = _stage.bounds;

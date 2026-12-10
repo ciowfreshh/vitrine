@@ -333,7 +333,7 @@ static BOOL hasWords(SGKaraokeLine *line);
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restyle) name:SGLyricsRomanisedDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryChanged:) name:SGLibraryDidChange object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryPlaybackChanged:) name:SGKaraokeLinesKeptNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(translationsChanged) name:SGLyricsTranslationsDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(translationsChanged:) name:SGLyricsTranslationsDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playerTranslationChanged:) name:SGChatGPTPlayerJobDidChange object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sourceChosen:) name:SGLyricsSourceChosenNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lookChanged) name:SGRLyricsLookDidChangeNotification object:nil];
@@ -450,7 +450,7 @@ static BOOL hasWords(SGKaraokeLine *line);
 }
 
 - (void)libraryChanged:(NSNotification *)notification {
-    if (_sample) return;
+    if (_sample || (notification.object && ![notification.object isEqual:_track])) return;
     NSString *track = _track;
     NSUInteger revision = ++_libraryRevision;
     if (!track.length) return;
@@ -1245,7 +1245,8 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 }
 
 // The saved translations deleted, or Translate any song switched: the song is synced again and redrawn.
-- (void)translationsChanged {
+- (void)translationsChanged:(NSNotification *)notification {
+    if (notification.object && ![notification.object isEqual:_track]) return;
     if (!_sample && _track.length) [self libraryChanged:nil];
     if (!_sample && _libraryLines.count) {
         [self syncLibraryLines];

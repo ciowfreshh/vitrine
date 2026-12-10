@@ -92,8 +92,8 @@ NSString *SGLibraryCollectionOwner(id json) {
     return nil;
 }
 
-// A successful authenticated current-user collection can lack an explicit owner. Keep its progress
-// bound to that exact session, without storing the bearer or guessing which account it belongs to.
+// A successful authenticated current-user collection can lack an explicit owner. Persist a scoped
+// fingerprint and use its liked-track anchor to recognize the collection after token rotation.
 static NSString *scanSessionScope(NSDictionary *headers) {
     NSString *authorization = string(headers[@"authorization"]);
     NSData *data = [authorization dataUsingEncoding:NSUTF8StringEncoding];

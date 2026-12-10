@@ -106,23 +106,25 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         NSDictionary *saved = !byIndex && translations ? translations(trackID) : nil;
         if (saved.count || byIndex.count) {
             NSMutableArray *lines = [NSMutableArray array];
-            BOOL added = NO;
+            BOOL changed = NO, hasTranslations = NO;
             for (NSDictionary *line in track[@"lines"]) {
                 id translated = byIndex ? byIndex[lines.count] : saved[line[@"text"]];
                 if ((byIndex || !line[@"translation"]) && [translated isKindOfClass:NSString.class] &&
-                    [translated length] <= 16000 &&
-                    [translated stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+                    [translated length] <= 16000) {
                     NSMutableDictionary *withTranslation = [line mutableCopy];
-                    withTranslation[@"translation"] = translated;
+                    if ([translated stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
+                        withTranslation[@"translation"] = translated;
+                    else [withTranslation removeObjectForKey:@"translation"];
                     [lines addObject:withTranslation];
-                    added = YES;
+                    changed |= ![withTranslation isEqual:line];
                 } else {
                     [lines addObject:line];
                 }
+                hasTranslations |= [lines.lastObject[@"translation"] length] > 0;
             }
-            if (added) {
+            if (changed) {
                 NSMutableDictionary *withTranslations = [track mutableCopy];
-                withTranslations[@"status"] = @"translated";
+                withTranslations[@"status"] = hasTranslations ? @"translated" : @"original";
                 withTranslations[@"lines"] = lines;
                 track = withTranslations;
             }

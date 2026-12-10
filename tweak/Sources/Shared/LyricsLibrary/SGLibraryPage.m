@@ -38,6 +38,10 @@ static NSString *statusTitle(NSString *status) {
     NSURL *_export;
     NSUInteger _refresh, _searchRevision;
     NSUInteger _offlineTranslations;
+    NSMutableDictionary<NSString *, NSNumber *> *_translationStatus;
+    NSString *_translationStatusLanguage;
+    NSMutableSet<NSString *> *_dirtyTracks;
+    BOOL _queuedRefresh, _invalidateTranslations;
     BOOL _busy;
 }
 
@@ -45,6 +49,7 @@ static NSString *statusTitle(NSString *status) {
     [super viewDidLoad];
     self.title = @"Thư viện bản dịch";
     _selected = [NSMutableSet set];
+    _dirtyTracks = [NSMutableSet set];
     _search = [[UISearchController alloc] initWithSearchResultsController:nil];
     _search.obscuresBackgroundDuringPresentation = NO;
     _search.searchResultsUpdater = self;
@@ -90,7 +95,16 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView { SGPlacePageBar(self); }
 
-- (void)libraryChanged:(NSNotification *)notification { [self refresh]; }
+- (void)libraryChanged:(NSNotification *)notification {
+    if (SGLibraryTrackID(notification.object)) [_dirtyTracks addObject:notification.object];
+    else if ([notification.name isEqual:SGLyricsTranslationsDidChangeNotification] || !SGLibraryScanner.shared.running) _invalidateTranslations = YES;
+    if (_queuedRefresh) return;
+    _queuedRefresh = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        self->_queuedRefresh = NO;
+        [self refresh];
+    });
+}
 - (void)scanChanged:(NSNotification *)notification { [self updateStatus]; }
 
 - (void)updateStatus {
@@ -103,21 +117,35 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)refresh {
     NSUInteger revision = ++_refresh;
+    NSSet *dirtyTracks = [_dirtyTracks copy];
+    [_dirtyTracks removeAllObjects];
+    BOOL invalidate = _invalidateTranslations;
+    _invalidateTranslations = NO;
     dispatch_async(SGLibraryQueue(), ^{
         NSMutableArray *results = [NSMutableArray array];
         NSString *language = SGLyricsTranslationTarget();
+        if (invalidate || ![self->_translationStatusLanguage isEqual:language]) {
+            self->_translationStatusLanguage = language;
+            self->_translationStatus = [NSMutableDictionary dictionary];
+        }
+        NSMutableDictionary *status = self->_translationStatus;
+        for (NSString *trackID in dirtyTracks) [status removeObjectForKey:trackID];
         SGLibraryStore *store = SGLibraryLocalStore();
         NSUInteger translatedCount = 0;
         for (NSDictionary *track in [store summaries]) @autoreleasepool {
             if (!SGLibraryHasNamedLyrics(track)) continue;
             NSString *trackID = track[@"trackId"];
-            BOOL translated = [track[@"status"] isEqual:@"translated"];
-            if (SGLyricsHasSavedTranslation(trackID, language)) {
-                NSArray *lines = SGLibraryTranslationLines([store track:trackID error:nil], NULL);
-                SGLyricsSyncSavedTranslation(trackID, language, lines);
-                translated = SGKaraokeHasTranslations(lines);
+            NSNumber *cached = status[trackID];
+            if (!cached) {
+                BOOL translated = [track[@"status"] isEqual:@"translated"];
+                if (SGLyricsHasSavedTranslation(trackID, language)) {
+                    NSArray *lines = SGLibraryTranslationLines([store track:trackID error:nil], NULL);
+                    SGLyricsSyncSavedTranslation(trackID, language, lines);
+                    translated = SGKaraokeHasTranslations(lines);
+                }
+                cached = status[trackID] = @(translated);
             }
-            if (translated) {
+            if (cached.boolValue) {
                 translatedCount++;
                 NSMutableDictionary *withStatus = [track mutableCopy];
                 withStatus[@"status"] = @"translated";

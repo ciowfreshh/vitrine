@@ -79,7 +79,7 @@ static BOOL writePlan(NSDictionary *plan) {
 }
 
 - (NSString *)accountHash {
-    return SGChatGPTHash([SGChatGPTAccount.shared.clientID dataUsingEncoding:NSUTF8StringEncoding]);
+    return SGChatGPTAccount.shared.accountBinding;
 }
 
 - (NSError *)startTracks:(NSArray<NSString *> *)tracks language:(NSString *)language {
@@ -89,8 +89,10 @@ static BOOL writePlan(NSDictionary *plan) {
     NSMutableOrderedSet *checked = [NSMutableOrderedSet orderedSet];
     for (NSString *track in tracks) if (SGLibraryTrackID(track)) [checked addObject:track];
     if (!checked.count || !language.length) return SGChatGPTError(SGChatGPTNoLyrics);
-    _plan = @{@"schema": @1, @"tracks": checked.array, @"language": language, @"account": [self accountHash],
-        @"cursor": @0};
+    NSString *account = [self accountHash];
+    if (!account.length) return SGChatGPTError(SGChatGPTSignIn);
+    _plan = @{@"schema": @1, @"tracks": checked.array, @"language": language, @"account": account,
+        @"cursor": @0, @"execution": NSUUID.UUID.UUIDString};
     [self begin];
     return nil;
 }
@@ -99,7 +101,15 @@ static BOOL writePlan(NSDictionary *plan) {
     NSError *error = [self canRun];
     if (error) return error;
     if (!_plan) return SGChatGPTError(SGChatGPTNoLyrics);
-    if (![_plan[@"account"] isEqual:[self accountHash]]) return SGChatGPTError(SGChatGPTChanged);
+    NSString *account = [self accountHash];
+    if (!account.length) return SGChatGPTError(SGChatGPTSignIn);
+    if (![_plan[@"account"] isEqual:account]) {
+        NSString *oldStyle = SGChatGPTHash([SGChatGPTAccount.shared.clientID dataUsingEncoding:NSUTF8StringEncoding]);
+        if (_plan[@"execution"] || ![_plan[@"account"] isEqual:oldStyle]) return SGChatGPTError(SGChatGPTChanged);
+        NSMutableDictionary *updated = [_plan mutableCopy];
+        updated[@"account"] = account;
+        _plan = updated;
+    }
     [self begin];
     return nil;
 }
@@ -112,6 +122,7 @@ static BOOL writePlan(NSDictionary *plan) {
 
 - (void)begin {
     NSMutableDictionary *plan = [_plan mutableCopy];
+    if (!plan[@"execution"]) plan[@"execution"] = NSUUID.UUID.UUIDString;
     plan[@"resumeOnOpen"] = @YES;
     _plan = plan;
     _running = YES;
@@ -198,6 +209,7 @@ static BOOL writePlan(NSDictionary *plan) {
         return;
     }
     NSString *track = tracks[cursor], *language = _plan[@"language"];
+    NSString *execution = _plan[@"execution"];
     [self report:SGL(@"Translating songs…")];
     NSUInteger generation = _generation;
     dispatch_async(SGLibraryQueue(), ^{
@@ -209,7 +221,9 @@ static BOOL writePlan(NSDictionary *plan) {
                 if (generation != self->_generation || self->_activeTrack) return;
                 if (!lines.count) { [self advanceTo:cursor + 1]; return; }
                 self->_activeTrack = track;
-                SGChatGPTTranslate(track, lines, language, record, SGChatGPTQueued,
+                NSMutableDictionary *song = [record mutableCopy] ?: [NSMutableDictionary dictionary];
+                song[@"translation_queue_execution"] = execution;
+                SGChatGPTTranslate(track, lines, language, song, SGChatGPTQueued,
                     ^(NSArray *translated, SGTranslationSource *source, NSError *error) {
                     if (generation != self->_generation) return;
                     self->_activeTrack = nil;
