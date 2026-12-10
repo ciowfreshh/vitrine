@@ -5,6 +5,10 @@
 #import "LyricsTranslation.h"
 #import "SGChatGPTAccount.h"
 #import "SGChatGPTTranslation.h"
+#import "Shared/LyricsLibrary/SGLibraryModel.h"
+#import "Shared/LyricsLibrary/SGLibraryOriginal.h"
+#import "Shared/LyricsLibrary/SGLibraryStore.h"
+#import "Shared/LyricsSources/LyricsSources.h"
 
 BOOL SGChatGPTChosen(void) {
     return [[NSUserDefaults.standardUserDefaults stringForKey:SGKeyAITranslator] isEqual:SGChatGPTProvider];
@@ -172,7 +176,7 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 
 @interface SGChatGPTJob : NSObject
 @property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual;
-@property (nonatomic) NSDictionary *song, *recipe;
+@property (nonatomic) NSDictionary *song, *recipe, *offlineOriginal;
 @property (nonatomic) NSArray<NSDictionary *> *rows;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
 @property (nonatomic) NSMutableArray<SGChatGPTTranslationDone> *completions;
@@ -270,7 +274,8 @@ static SGTranslationSource *recentSource;
         NSDictionary *saved = SGChatGPTSavedRecord(_track, _language), *metadata = SGChatGPTDictionary(saved[@"metadata"]);
         NSArray *translated = SGChatGPTArray(saved[@"ordered"]);
         BOOL match = metadata && translated.count == _rows.count;
-        for (NSString *key in _recipe) if (![_recipe[key] isEqual:metadata[key]]) { match = NO; break; }
+        NSArray *required = _mode == SGChatGPTQueued ? @[@"track_id", @"language", @"lyrics_hash"] : _recipe.allKeys;
+        for (NSString *key in required) if (![_recipe[key] isEqual:metadata[key]]) { match = NO; break; }
         if (match) {
             SGTranslationSource *source = [SGTranslationSource by:SGChatGPTProvider model:metadata[@"model"]
                 made:[NSDate dateWithTimeIntervalSince1970:[saved[@"made"] doubleValue]] metadata:metadata];
@@ -418,6 +423,7 @@ static SGTranslationSource *recentSource;
     NSMutableDictionary *metadata = [_recipe mutableCopy];
     metadata[@"model"] = _actual;
     metadata[@"artist"] = _song[@"artist"] ?: @"";
+    metadata[@"title"] = _song[@"title"] ?: @"";
     metadata[@"complete"] = @YES;
     NSDate *now = NSDate.date;
     metadata[@"timestamp"] = @(now.timeIntervalSince1970);
@@ -437,6 +443,20 @@ static SGTranslationSource *recentSource;
         NSURL *checkpoint = self->_checkpoint;
         if (checkpoint) dispatch_async(checkpointQueue(), ^{ [NSFileManager.defaultManager removeItemAtURL:checkpoint error:nil]; });
         recentLines = translations; recentRecipe = self->_recipe; recentSource = saved;
+        NSDictionary *original = self->_offlineOriginal;
+        if (original) {
+            dispatch_async(SGLibraryQueue(), ^{
+                SGLibraryStore *store = SGLibraryLocalStore();
+                NSDictionary *existing = [store track:original[@"trackId"] error:nil];
+                NSDictionary *record = [existing[@"status"] isEqual:@"translated"] ?
+                    SGLibraryMerge(existing, original, nil) : original;
+                if (record && ![record isEqual:existing] && [store save:record error:nil]) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:record[@"trackId"]];
+                    });
+                }
+            });
+        }
         [self finish:translations source:saved error:nil];
         [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:self->_track];
     });
@@ -473,6 +493,11 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     job.schema = YES;
     job.force = mode == SGChatGPTRetranslate;
     job.saving = mode != SGChatGPTPreview && SGChatGPTSaveEnabled();
+    if (job.saving && mode != SGChatGPTQueued && SGLibraryTrackID(track) && [job.song[@"title"] length] && [job.song[@"artist"] length]) {
+        NSDictionary *trackInfo = @{@"trackId": track, @"uri": [@"spotify:track:" stringByAppendingString:track],
+            @"title": job.song[@"title"], @"artists": @[job.song[@"artist"]]};
+        job.offlineOriginal = SGLibraryOriginalFromLines(trackInfo, lines, SGLyricsCreditFor(track));
+    }
     job.fullContext = SGFlag(SGChatGPTFullContextKey, YES);
     job.style = @"prompt";
     job.effort = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";

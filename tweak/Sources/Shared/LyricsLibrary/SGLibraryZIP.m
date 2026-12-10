@@ -21,6 +21,7 @@ static void appendLong(NSMutableData *data, uint32_t n) {
 
 static BOOL validName(NSString *name) {
     if ([name isEqual:@"manifest.json"]) return YES;
+    if ([name hasPrefix:@"translations/"]) return SGLibraryTranslationFileName([name substringFromIndex:13]);
     return name.length == 34 && [name hasPrefix:@"tracks/"] && [name hasSuffix:@".json"] &&
            SGLibraryTrackID([name substringWithRange:NSMakeRange(7, 22)]);
 }
@@ -118,6 +119,22 @@ invalid:
 @implementation SGLibraryZIPWriter {
     NSMutableData *_data, *_directory;
     NSMutableSet<NSString *> *_names;
+    NSFileHandle *_output;
+    NSUInteger _written, _unpacked;
+}
+
+- (instancetype)initWithOutput:(NSURL *)url error:(NSError **)error {
+    if (!(self = [self init])) return nil;
+    if (![NSData.data writeToURL:url options:NSDataWritingWithoutOverwriting error:error]) return nil;
+    _output = [NSFileHandle fileHandleForWritingToURL:url error:error];
+    return _output ? self : nil;
+}
+
+- (BOOL)flushOutput:(NSError **)error {
+    if (!_output || ![_output writeData:_data error:error]) return NO;
+    _written += _data.length;
+    _data.length = 0;
+    return YES;
 }
 
 - (instancetype)init {
@@ -152,11 +169,12 @@ static NSData *deflated(NSData *data) {
     }
     NSData *compressed = deflated(data);
     NSData *payload = compressed ?: data;
-    if (_data.length + _directory.length + payload.length + 200 > zipLimit) {
+    if (_written + _data.length + _directory.length + payload.length + 200 > zipLimit ||
+        _unpacked + data.length > zipLimit) {
         SGLibraryError(error, @"Tệp ZIP vượt giới hạn dung lượng. Hãy xuất thành nhiều lượt.");
         return NO;
     }
-    uint32_t offset = (uint32_t)_data.length, size = (uint32_t)data.length;
+    uint32_t offset = (uint32_t)(_written + _data.length), size = (uint32_t)data.length;
     uint32_t crc = (uint32_t)crc32(0, data.bytes, (uInt)data.length);
     uint16_t nameLength = (uint16_t)nameData.length;
     uint16_t method = compressed ? 8 : 0;
@@ -189,11 +207,21 @@ static NSData *deflated(NSData *data) {
     appendLong(_directory, offset);
     [_directory appendData:nameData];
     [_names addObject:name];
-    return YES;
+    _unpacked += data.length;
+    return !_output || [self flushOutput:error];
+}
+
+- (BOOL)closeOutput:(NSError **)error {
+    if (!_output) return NO;
+    [self finish];
+    BOOL written = [self flushOutput:error];
+    BOOL closed = [_output closeAndReturnError:written ? error : nil];
+    _output = nil;
+    return written && closed;
 }
 
 - (NSData *)finish {
-    uint32_t offset = (uint32_t)_data.length;
+    uint32_t offset = (uint32_t)(_written + _data.length);
     [_data appendData:_directory];
     appendLong(_data, 0x06054b50);
     appendWord(_data, 0);

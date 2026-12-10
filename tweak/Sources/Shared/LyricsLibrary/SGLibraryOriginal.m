@@ -67,11 +67,13 @@ NSString *SGLibraryLineText(SGKaraokeLine *line) {
 NSDictionary *SGLibraryOriginalFromLines(NSDictionary *track, NSArray<SGKaraokeLine *> *lyrics, NSString *source) {
     NSMutableArray *lines = [NSMutableArray arrayWithCapacity:lyrics.count];
     BOOL hasLyrics = NO;
+    NSArray *karaoke = SGKaraokeLinesPlist(lyrics);
     for (SGKaraokeLine *line in lyrics) {
         NSString *text = SGLibraryLineText(line);
         BOOL timed = line.timing != SGKaraokeTimingNone;
         NSMutableDictionary *record = [row(lines.count, text, timed ? @(line.start) : nil, timed ? @(line.end) : nil) mutableCopy];
         if (line.voice.length) record[@"voice"] = line.voice;
+        record[@"karaoke"] = karaoke[lines.count];
         [lines addObject:record];
         hasLyrics |= isLyric(text);
     }

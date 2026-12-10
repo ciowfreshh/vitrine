@@ -4,6 +4,7 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "LyricsTranslation.h"
 #import "SGChatGPTTranslation.h"
+#import "Shared/LyricsLibrary/SGLibraryModel.h"
 
 // Retain the existing translation files when upgrading from the cache-based store.
 static NSURL *folder(void) {
@@ -87,6 +88,81 @@ static dispatch_queue_t writes(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("vitrine.translations", DISPATCH_QUEUE_SERIAL); });
     return queue;
+}
+
+NSArray<NSString *> *SGSavedTranslationBackupNames(void) {
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSURL *file in files()) {
+        NSString *name = file.lastPathComponent;
+        if (SGLibraryTranslationFileName(name)) [names addObject:name];
+    }
+    return [names sortedArrayUsingSelector:@selector(compare:)];
+}
+
+NSData *SGSavedTranslationBackupData(NSString *name) {
+    return SGLibraryTranslationFileName(name) ? [NSData dataWithContentsOfURL:[folder() URLByAppendingPathComponent:name]] : nil;
+}
+
+// Restore the saved-translation schema only. These files must never contain login or session data.
+BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **error) {
+    NSDictionary *parsed = SGChatGPTDictionary(SGChatGPTJSON(data));
+    NSDictionary *lines = SGSavedTranslationLines(parsed, NULL);
+    if (!SGLibraryTranslationFileName(name) || !lines.count || lines.count > 4000) {
+        SGLibraryError(error, @"Tệp bản dịch không đúng định dạng.");
+        return NO;
+    }
+    for (NSString *key in lines) {
+        if (key.length > 16000 || !SGChatGPTString(lines[key]) || [lines[key] length] > 16000) {
+            SGLibraryError(error, @"Tệp bản dịch có dòng không hợp lệ.");
+            return NO;
+        }
+    }
+    NSMutableDictionary *restored = [@{@"lines": lines} mutableCopy];
+    for (NSString *key in @[@"by", @"model"]) {
+        NSString *value = SGChatGPTString(parsed[key]);
+        if (value.length && value.length <= 256) restored[key] = value;
+    }
+    if ([parsed[@"made"] isKindOfClass:NSNumber.class]) restored[@"made"] = parsed[@"made"];
+    if ([restored[@"by"] isEqual:SGChatGPTProvider]) {
+        NSDictionary *metadata = SGChatGPTDictionary(parsed[@"metadata"]);
+        NSString *track = SGChatGPTString(metadata[@"track_id"]), *language = SGChatGPTString(metadata[@"language"]);
+        NSArray *ordered = SGChatGPTArray(parsed[@"ordered"]);
+        if (!SGLibraryTrackID(track) || !language.length || ![fileFor(track, language).lastPathComponent isEqual:name] ||
+            ![metadata[@"complete"] isEqual:@YES] || ![metadata[@"schema"] isEqual:@1] ||
+            !ordered.count || ordered.count > 4000 || ![SGChatGPTString(metadata[@"lyrics_hash"]) length]) {
+            SGLibraryError(error, @"Bản dịch ChatGPT không khớp mã bài hoặc ngôn ngữ.");
+            return NO;
+        }
+        for (id line in ordered) {
+            if (!SGChatGPTString(line) || [line length] > 16000) {
+                SGLibraryError(error, @"Bản dịch ChatGPT có dòng không hợp lệ.");
+                return NO;
+            }
+        }
+        NSMutableDictionary *cleanMetadata = [NSMutableDictionary dictionary];
+        for (NSString *key in @[@"track_id", @"language", @"schema", @"complete", @"requested_model", @"model",
+                                @"effort", @"style", @"prompt_contract", @"prompt_hash", @"lyrics_hash", @"full_context",
+                                @"timestamp", @"title", @"artist"]) {
+            id value = metadata[key];
+            if ([value isKindOfClass:NSNumber.class] || ([value isKindOfClass:NSString.class] && [value length] <= 1000))
+                cleanMetadata[key] = value;
+        }
+        restored[@"metadata"] = cleanMetadata;
+        restored[@"ordered"] = ordered;
+    }
+    NSData *bytes = SGLibraryJSON(restored, error);
+    if (!bytes) return NO;
+    __block NSError *problem;
+    __block BOOL ok;
+    dispatch_sync(writes(), ^{
+        NSURL *url = [folder() URLByAppendingPathComponent:name];
+        NSFileManager *manager = NSFileManager.defaultManager;
+        ok = [manager fileExistsAtPath:url.path] ||
+            ([manager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:&problem] &&
+             [bytes writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:&problem]);
+    });
+    if (!ok && error) *error = problem;
+    return ok;
 }
 
 SGTranslationSource *SGLyricsSaveTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, SGTranslationSource *source) {

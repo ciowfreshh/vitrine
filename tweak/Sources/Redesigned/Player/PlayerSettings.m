@@ -342,6 +342,24 @@ SGModRow *SGRLyricsHideRow(void) {
     return row;
 }
 
+NSString *const SGRKeyLandscapeCenteredCover = @"spotifyglass.redesign.landscape.centeredCover";
+NSString *const SGRKeyLandscapeKeepTitle = @"spotifyglass.redesign.landscape.keepTitle";
+NSString *const SGRKeyLandscapeKeepArtist = @"spotifyglass.redesign.landscape.keepArtist";
+NSString *const SGRKeyLandscapeKeepClose = @"spotifyglass.redesign.landscape.keepClose";
+NSString *const SGRKeyLandscapeKeepPlayback = @"spotifyglass.redesign.landscape.keepPlayback";
+NSString *const SGRKeyLandscapeKeepExtras = @"spotifyglass.redesign.landscape.keepExtras";
+
+SGModSection *SGRLandscapeLyricsSection(void) {
+    return SGSection(@"Bố cục ngang", @[
+        SGChoiceRow(@"Vị trí bìa", nil, SGRKeyLandscapeCenteredCover, @[@"Phía trên", @"Giữa cột trái"], 0),
+        SGChoiceRow(@"Tên bài hát", nil, SGRKeyLandscapeKeepTitle, @[@"Tự ẩn", @"Luôn hiện"], 1),
+        SGChoiceRow(@"Tên nghệ sĩ", nil, SGRKeyLandscapeKeepArtist, @[@"Tự ẩn", @"Luôn hiện"], 1),
+        SGChoiceRow(@"Nút thoát toàn màn hình", nil, SGRKeyLandscapeKeepClose, @[@"Tự ẩn", @"Luôn hiện"], 0),
+        SGChoiceRow(@"Nút phát, bài trước và bài sau", nil, SGRKeyLandscapeKeepPlayback, @[@"Tự ẩn", @"Luôn hiện"], 0),
+        SGChoiceRow(@"Nút dịch và mic", nil, SGRKeyLandscapeKeepExtras, @[@"Tự ẩn", @"Luôn hiện"], 0),
+    ]);
+}
+
 UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
     lowData.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };

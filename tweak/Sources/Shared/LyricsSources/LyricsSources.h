@@ -287,5 +287,7 @@ void SGSpicyLyricsForget(NSString *trackID);
 void SGLyricsCacheRead(NSString *trackID, NSString *order, void (^done)(SGLyricsResult *result, BOOL expired));
 void SGLyricsCacheSave(NSString *trackID, NSString *order, SGLyricsResult *result);
 void SGLyricsCacheDelete(NSString *trackID);
+NSArray<NSString *> *SGLyricsCachedTrackIDs(void);
+SGLyricsResult *SGLyricsCachedResultForTrack(NSString *trackID);
 // The Lyrics page's row: how many songs are saved and their size, and a tap that deletes them.
 SGModRow *SGSavedLyricsRow(void);

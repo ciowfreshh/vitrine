@@ -5,6 +5,7 @@
 #import "SGLibraryStore.h"
 #import "Shared/Lyrics/Lyrics.h"
 #include <math.h>
+#import <CommonCrypto/CommonDigest.h>
 
 NSNotificationName const SGLibraryScanDidChange = @"syna.lyricsLibrary.scan";
 NSString *const SGLibrarySourcePreference = @"spotifyglass.synaLibrary.authorizedSource";
@@ -74,20 +75,41 @@ static NSArray<NSString *> *artistsIn(id value) {
 // is unavailable to the native session. Accept only an explicit Spotify owner.
 NSString *SGLibraryCollectionOwner(id json) {
     NSDictionary *root = dict(json);
-    NSDictionary *metadata = dict(root[@"metadata"]);
-    for (id candidate in @[root[@"uri"] ?: NSNull.null, root[@"context_uri"] ?: NSNull.null,
-                           metadata[@"uri"] ?: NSNull.null, metadata[@"owner_uri"] ?: NSNull.null]) {
-        NSArray *parts = [string(candidate) componentsSeparatedByString:@":"];
-        if (parts.count < 3 || ![parts[0] isEqual:@"spotify"] || ![parts[1] isEqual:@"user"]) continue;
-        if (parts.count == 4 && [parts[3] isEqual:@"collection"] && [parts[2] length] && [parts[2] length] <= 256) return parts[2];
-        if (candidate == metadata[@"owner_uri"] && parts.count == 3 && [parts[2] length] && [parts[2] length] <= 256) return parts[2];
+    if (!root) return nil;
+    for (NSDictionary *context in @[root, dict(root[@"context"]) ?: @{}, dict(root[@"collection"]) ?: @{}]) {
+        NSDictionary *metadata = dict(context[@"metadata"]);
+        for (NSString *key in @[@"uri", @"context_uri", @"owner_uri"]) {
+            NSArray *candidates = @[context[key] ?: NSNull.null, metadata[key] ?: NSNull.null];
+            for (id candidate in candidates) {
+                NSArray *parts = [string(candidate) componentsSeparatedByString:@":"];
+                if (parts.count < 3 || ![parts[0] isEqual:@"spotify"] || ![parts[1] isEqual:@"user"]) continue;
+                BOOL collection = parts.count == 4 && [parts[3] isEqual:@"collection"];
+                BOOL explicitOwner = parts.count == 3 && [key isEqual:@"owner_uri"];
+                if ((collection || explicitOwner) && [parts[2] length] && [parts[2] length] <= 256) return parts[2];
+            }
+        }
     }
     return nil;
+}
+
+// A successful authenticated current-user collection can lack an explicit owner. Keep its progress
+// bound to that exact session, without storing the bearer or guessing which account it belongs to.
+static NSString *scanSessionScope(NSDictionary *headers) {
+    NSString *authorization = string(headers[@"authorization"]);
+    NSData *data = [authorization dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data.length || data.length > 8192) return nil;
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *scope = [NSMutableString stringWithString:@":session:"];
+    for (NSUInteger i = 0; i < sizeof digest; i++) [scope appendFormat:@"%02x", digest[i]];
+    return scope;
 }
 
 NSArray *SGLibraryCollectionPage(id json, NSString **next, NSError **error) {
     *next = nil;
     NSDictionary *response = dict(json);
+    if (!response[@"pages"] && !response[@"items"] && !response[@"tracks"])
+        response = dict(response[@"context"]) ?: dict(response[@"collection"]) ?: response;
     NSArray *pages = list(response[@"pages"]);
     NSArray *items = list(response[@"items"]);
     if (items) pages = @[@{@"tracks": items, @"next_page_url": string(response[@"next"]) ?: @""}];
@@ -254,9 +276,13 @@ static NSURLSession *scanSession(void) {
                 NSString *owner = SGLibraryCollectionOwner(collection);
                 NSString *playing = SGKaraokeCollectionContext();
                 if (!owner && playing) owner = SGLibraryCollectionOwner(@{@"uri": playing});
+                if (!owner.length && collectionStatus == 200) {
+                    NSString *next = nil;
+                    if (SGLibraryCollectionPage(collection, &next, nil)) owner = scanSessionScope(headers);
+                }
                 if (owner.length) [self openAccount:owner headers:headers automatically:automatic];
-                else [self stop:[NSString stringWithFormat:@"Spotify chưa xác nhận được chủ thư viện (%ld). Tiến độ đã lưu vẫn còn.",
-                                 (long)(collectionStatus ?: status)]];
+                else [self stop:[NSString stringWithFormat:@"Spotify chưa trả được danh sách Bài hát đã thích hợp lệ (hồ sơ %ld, thư viện %ld). Tiến độ đã lưu vẫn còn.",
+                                 (long)status, (long)collectionStatus]];
             }];
         }];
     });
@@ -293,8 +319,9 @@ static NSURLSession *scanSession(void) {
     _tracks = [NSMutableOrderedSet orderedSetWithArray:list(plan[@"tracks"]) ?: @[]];
     _pages = [NSMutableSet setWithArray:list(plan[@"pages"]) ?: @[]];
     _deferred = [NSMutableOrderedSet orderedSetWithArray:list(progress[@"deferred"]) ?: @[]];
-    _nextPage = string(plan[@"next"]) ?: savedTracksURL;
-    _contextFallback = [plan[@"fallback"] boolValue];
+    BOOL sessionBound = [account hasPrefix:@":session:"];
+    _nextPage = string(plan[@"next"]) ?: (sessionBound ? fallbackCollection : savedTracksURL);
+    _contextFallback = sessionBound || [plan[@"fallback"] boolValue];
     _pagesComplete = [plan[@"pagesComplete"] boolValue];
     _retrying = [progress[@"retrying"] boolValue];
     _paused = _complete = NO;

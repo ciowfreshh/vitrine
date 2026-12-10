@@ -106,7 +106,14 @@ CGRect SGRPlayerArtworkAreaIn(UIView *host) {
     // (01.txt:33-36, CoverArtCellImpl > UIView {0, 110, 402, 466.67} > UIView {24, 8, ...} > the tilt view).
     for (UIView *v = tilt.superview; v; v = v.superview) {
         if (v == host) break;
-        if (v.bounds.size.width >= host.bounds.size.width - 1) return [host convertRect:v.bounds fromView:v];
+        if (v.bounds.size.width >= host.bounds.size.width - 1) {
+            // During a Spotify pager transition this full-width view can still be translated sideways.
+            // Its height belongs to the lyrics band, but its x offset belongs to the scrolling page.
+            CGRect band = [host convertRect:v.bounds fromView:v];
+            band.origin.x = CGRectGetMinX(host.bounds);
+            band.size.width = CGRectGetWidth(host.bounds);
+            return band;
+        }
     }
     return CGRectNull;
 }

@@ -8,6 +8,8 @@
 @end
 
 @interface SGLibraryZIPWriter : NSObject
+- (instancetype)initWithOutput:(NSURL *)url error:(NSError **)error;
+- (BOOL)closeOutput:(NSError **)error;
 - (BOOL)addData:(NSData *)data name:(NSString *)name error:(NSError **)error;
 - (NSData *)finish;
 @end

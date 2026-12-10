@@ -12,6 +12,9 @@
 #import "Shared/LockScreenLyrics/LockScreenLyrics.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsLibrary/SGLibraryModel.h"
+#import "Shared/LyricsLibrary/SGLibraryStore.h"
+#import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/Player/PlayerState.h"
 #import "Headers/SPTPlayer.h"
@@ -340,7 +343,7 @@ static BOOL askLrcLib(NSString *trackID, void (^done)(SGLyricsResult *lyrics)) {
 }
 
 // Main queue only.
-void SGKaraokeRequestLyrics(NSString *trackID) {
+static void requestLyricsFromSources(NSString *trackID) {
     if (!trackID || sg_lyrics[trackID] || [sg_requested containsObject:trackID]) return;
     // spclient has nothing for a local file, which only the sources can name. A file of the user's own,
     // linked to it or matching its names, comes before every source.
@@ -388,6 +391,31 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         [sg_looking removeObject:trackID];
         announce(trackID);
     }
+}
+
+void SGKaraokeRequestLyrics(NSString *trackID) {
+    if (!trackID || sg_lyrics[trackID] || [sg_requested containsObject:trackID]) return;
+    if (!SGRedesignedUI() || !SGLibraryTrackID(trackID) || SGLyricsChosenSource(trackID)) {
+        requestLyricsFromSources(trackID);
+        return;
+    }
+    [sg_requested addObject:trackID];
+    [sg_asking addObject:trackID];
+    [sg_looking addObject:trackID];
+    dispatch_async(SGLibraryQueue(), ^{
+        NSDictionary *record = [SGLibraryLocalStore() track:trackID error:nil];
+        NSArray *lines = SGLibraryHasNamedLyrics(record) ? SGLibraryTranslationLines(record, NULL) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [sg_requested removeObject:trackID];
+            [sg_asking removeObject:trackID];
+            [sg_looking removeObject:trackID];
+            if (sg_lyrics[trackID]) return;
+            if (lines.count && !SGLyricsChosenSource(trackID)) {
+                SGLyricsSetCredit(trackID, record[@"source"]);
+                keep(trackID, lines);
+            } else requestLyricsFromSources(trackID);
+        });
+    });
 }
 
 id SGKaraokePlayer(void) {

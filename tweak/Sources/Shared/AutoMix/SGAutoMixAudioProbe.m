@@ -1,9 +1,11 @@
 #import "SGAutoMixAudioProbe.h"
+#import "AutoMix.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import <stdatomic.h>
 #import <stdbool.h>
 #import <mach/mach_time.h>
+#import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import <string.h>
 
@@ -124,11 +126,12 @@ static NSDictionary *SGAutoMixProbeInspect(AudioUnit mixer) {
     mach_timebase_info_data_t timebase;
     mach_timebase_info(&timebase);
     uint64_t now = mach_absolute_time();
-    NSUInteger connections = 0, sampled = 0, rendered = 0, audible = 0;
+    NSUInteger graphLinks = 0, connections = 0, sampled = 0, rendered = 0, audible = 0;
     Tap *seen[kGraphLinks] = {0};
-    for (NSUInteger i = 0; mixer && i < kGraphLinks; i++) {
+    for (NSUInteger i = 0; i < kGraphLinks; i++) {
         Connection link = links[i];
-        if (link.destination != mixer || !link.source || link.source == mixer) continue;
+        if (link.source && link.destination) graphLinks++;
+        if (!mixer || link.destination != mixer || !link.source || link.source == mixer) continue;
         connections++;
         Tap *tap = tapFor(link);
         if (!tap) continue;
@@ -141,6 +144,7 @@ static NSDictionary *SGAutoMixProbeInspect(AudioUnit mixer) {
         if (last && last <= now && (now - last) * (double)timebase.numer / timebase.denom < 350e6) audible++;
     }
     return @{@"output_mixer": @(mixer != NULL), @"input_buses": @(channels), @"connections": @(connections),
+             @"graph_links": @(graphLinks),
         @"independent_taps": @(sampled), @"rendering_taps": @(rendered), @"taps_with_recent_signal": @(audible), @"graph_limit": @(graphFull),
         @"tap_limit": @(usedTaps == kTaps)};
 }
@@ -152,6 +156,11 @@ static NSString *currentTrack;
 static NSDate *firstParallel, *expires;
 static NSString *lastReport;
 static NSMutableArray<NSDictionary *> *transitions;
+static NSUInteger largestGraphLinks, samplesWithTaps;
+static NSTimeInterval previousPosition, previousDuration;
+static NSDictionary *previousAudio;
+static CFTimeInterval startedAt;
+static NSDictionary *initialPlaybackSettings;
 
 static void sample(NSUInteger token) {
     if (token != generation || !measuring) return;
@@ -165,6 +174,8 @@ static void sample(NSUInteger token) {
         NSDictionary *reading = SGPlayerAutoMixAudioSnapshot();
         NSDate *now = NSDate.date;
         samples++;
+        largestGraphLinks = MAX(largestGraphLinks, [reading[@"graph_links"] unsignedIntegerValue]);
+        samplesWithTaps += [reading[@"rendering_taps"] unsignedIntegerValue] > 0;
         withMixer += [reading[@"output_mixer"] boolValue];
         largestBusCount = MAX(largestBusCount, [reading[@"input_buses"] unsignedIntegerValue]);
         largestConnections = MAX(largestConnections, [reading[@"connections"] unsignedIntegerValue]);
@@ -174,7 +185,10 @@ static void sample(NSUInteger token) {
         if (track.length && ![track isEqual:currentTrack]) {
             if (currentTrack.length && transitions.count < 20)
                 [transitions addObject:@{@"dual_signal_lead_seconds": firstParallel ? @([now timeIntervalSinceDate:firstParallel]) : NSNull.null,
-                                         @"position_seconds": @(state.positionAsOfTimestamp)}];
+                                         @"position_seconds": @(state.positionAsOfTimestamp),
+                                         @"previous_position_seconds": @(previousPosition),
+                                         @"previous_duration_seconds": @(previousDuration),
+                                         @"before": previousAudio ?: @{}, @"after": reading}];
             currentTrack = track;
             firstParallel = nil;
         }
@@ -182,6 +196,11 @@ static void sample(NSUInteger token) {
             parallelSamples++;
             if (!firstParallel && track.length) firstParallel = now;
         } else firstParallel = nil;
+        if (track.length) {
+            previousAudio = reading;
+            previousPosition = state.positionAsOfTimestamp;
+            previousDuration = state.duration;
+        }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         sample(token);
@@ -198,6 +217,13 @@ void SGAutoMixTestStart(void) {
     transitions = [NSMutableArray array];
     samples = largestBusCount = largestConnections = largestTaps = largestRenderingTaps = withMixer = parallelSamples = 0;
     limited = NO;
+    largestGraphLinks = samplesWithTaps = 0;
+    previousAudio = nil;
+    startedAt = CACurrentMediaTime();
+    SGTransitionSettings settings;
+    initialPlaybackSettings = SGTransitionSettingsRead(&settings) ? @{
+        @"automix": @(settings.automix), @"crossfade": @(settings.crossfade),
+        @"crossfade_milliseconds": @(settings.milliseconds)} : @{};
     sample(++generation);
 }
 
@@ -206,7 +232,9 @@ NSString *SGAutoMixTestEnd(void) {
     measuring = NO;
     generation++;
     SGPlayerStopAutoMixAudioSnapshot();
-    NSDictionary *report = @{@"format": @"vitrine-automix-probe-1", @"samples": @(samples),
+    NSDictionary *report = @{@"format": @"vitrine-automix-probe-2", @"samples": @(samples),
+        @"elapsed_seconds": @(CACurrentMediaTime() - startedAt), @"playback_settings_at_start": initialPlaybackSettings ?: @{},
+        @"max_observed_graph_links": @(largestGraphLinks), @"samples_with_rendering_taps": @(samplesWithTaps),
         @"samples_with_mixer": @(withMixer), @"max_input_buses": @(largestBusCount), @"max_connections": @(largestConnections),
         @"max_independent_taps": @(largestTaps), @"max_rendering_taps": @(largestRenderingTaps),
         @"parallel_signal_samples": @(parallelSamples),
@@ -215,6 +243,8 @@ NSString *SGAutoMixTestEnd(void) {
     currentTrack = nil;
     firstParallel = nil;
     transitions = nil;
+    previousAudio = nil;
+    initialPlaybackSettings = nil;
     lastReport = json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : nil;
     return lastReport;
 }

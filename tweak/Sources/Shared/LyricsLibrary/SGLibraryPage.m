@@ -186,6 +186,7 @@ static NSString *statusTitle(NSString *status) {
         [self action:@"Bỏ chọn tất cả" symbol:@"circle" selector:@selector(clearSelection) disabled:!_selected.count],
         [self action:@"Xuất mục đã chọn" symbol:@"square.and.arrow.up" selector:@selector(exportSelected) disabled:!_selected.count || _busy || scan],
         [self action:@"Xuất tất cả" symbol:@"square.and.arrow.up.on.square" selector:@selector(exportAll) disabled:!_all.count || _busy || scan],
+        [self action:@"Xuất lời và toàn bộ bản dịch offline" symbol:@"archivebox" selector:@selector(exportOffline) disabled:_busy || _export != nil],
         [self action:@"Nhập JSON hoặc ZIP" symbol:@"square.and.arrow.down" selector:@selector(pickImport) disabled:_busy],
         [self action:@"Xóa lời lưu của mục đã chọn" symbol:@"trash" selector:@selector(confirmDelete) disabled:!_selected.count || _busy || scan],
     ]];
@@ -329,6 +330,33 @@ static NSString *statusTitle(NSString *status) {
     [self updateStatus];
 }
 
+- (void)exportOffline {
+    if (_busy || _export) return;
+    _busy = YES;
+    [self updateMenu];
+    dispatch_async(SGLibraryQueue(), ^{
+        NSError *error;
+        NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+        NSURL *url = [folder URLByAppendingPathComponent:@"Vitrine_Loi_Offline.zip"];
+        BOOL ok = [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error]
+            && SGLibraryExportOfflineArchive(url, &error);
+        if (!ok) [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_busy = NO;
+            if (!ok) {
+                [self updateMenu];
+                [self alert:@"Xuất không thành công" message:error.localizedDescription ?: @"Không tạo được gói lời offline."];
+                return;
+            }
+            self->_export = folder;
+            [self updateMenu];
+            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES];
+            picker.delegate = self;
+            [self presentViewController:picker animated:YES completion:nil];
+        });
+    });
+}
+
 - (void)exportSelected { [self exportIDs:_selected.allObjects]; }
 - (void)exportAll { [self exportIDs:[_all valueForKey:@"trackId"]]; }
 
@@ -381,6 +409,7 @@ static NSString *statusTitle(NSString *status) {
 - (void)cleanupExport {
     NSURL *folder = _export;
     _export = nil;
+    [self updateMenu];
     if (folder) dispatch_async(SGLibraryQueue(), ^{ [NSFileManager.defaultManager removeItemAtURL:folder error:nil]; });
 }
 
@@ -398,7 +427,9 @@ static NSString *statusTitle(NSString *status) {
     dispatch_async(SGLibraryQueue(), ^{
         BOOL accessed = [url startAccessingSecurityScopedResource];
         NSError *error;
-        NSDictionary *report = [SGLibraryLocalStore() importURL:url error:&error];
+        BOOL offline = NO;
+        NSDictionary *report = SGLibraryImportOfflineArchive(url, &offline, &error);
+        if (!offline) report = [SGLibraryLocalStore() importURL:url error:&error];
         if (accessed) [url stopAccessingSecurityScopedResource];
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
@@ -410,7 +441,9 @@ static NSString *statusTitle(NSString *status) {
             }
             [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
             NSString *details = [report[@"details"] componentsJoinedByString:@"\n"];
-            [self alert:@"Kết quả nhập" message:[NSString stringWithFormat:@"Đã nhập %@ · Đã dịch %@ · Lỗi %@%@%@",
+            NSString *format = offline ? @"Lời %@ bài · %@ tệp bản dịch · Lỗi %@%@%@" :
+                @"Đã nhập %@ · Đã dịch %@ · Lỗi %@%@%@";
+            [self alert:@"Kết quả nhập" message:[NSString stringWithFormat:format,
                 report[@"imported"], report[@"translated"], report[@"errors"], details.length ? @"\n\n" : @"", details]];
         });
     });

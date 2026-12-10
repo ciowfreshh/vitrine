@@ -38,6 +38,21 @@ static void coverWith(UIWindow *window) {
 @interface SGRLandscapeLyricsController : UIViewController <SGPlayerStateObserver>
 @end
 
+// Leave kept controls and their interactive descendants reachable while the background wakes the rest.
+@interface SGRLandscapeWakeView : UIView
+@property (nonatomic, copy) NSArray<UIView *> *reachable;
+@end
+
+@implementation SGRLandscapeWakeView
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    for (UIView *view in self.reachable) {
+        if (view.window && !view.hidden && view.alpha > 0.01 &&
+            [view pointInside:[view convertPoint:point fromView:self] withEvent:event]) return NO;
+    }
+    return [super pointInside:point withEvent:event];
+}
+@end
+
 @implementation SGRLandscapeLyricsController {
     SGRArtworkField *_field;
     UIImageView *_cover;
@@ -48,7 +63,7 @@ static void coverWith(UIWindow *window) {
     SGRKaraokeView *_lyrics;
     NSTimer *_rest;
     UITapGestureRecognizer *_hide;   // only while the controls are up
-    UIView *_shield;                 // only while they are not: the touch that brings them back
+    SGRLandscapeWakeView *_shield;                 // only while they are not: the touch that brings them back
     BOOL _bare;                      // the track playing has no lines: the cover takes the screen
 }
 
@@ -148,7 +163,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
 
     _hide = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(rest)];
     [self.view addGestureRecognizer:_hide];
-    _shield = [[UIView alloc] initWithFrame:self.view.bounds];
+    _shield = [[SGRLandscapeWakeView alloc] initWithFrame:self.view.bounds];
     _shield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _shield.accessibilityElementsHidden = YES;
     [_shield addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(wake)]];
@@ -176,15 +191,22 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     CGFloat titleHeight = ceil(_title.font.lineHeight), artistHeight = ceil(_artist.font.lineHeight);
     CGFloat textHeight = MAX(titleHeight + artistHeight, kControlSide), controlsHeight = kControlSide;
     CGFloat side = MIN(column - kSide, safe.size.height - 2 * kSide - textHeight - controlsHeight - 2 * kCoverGap);
-    CGFloat top = CGRectGetMidY(safe) - (side + kCoverGap + textHeight + kCoverGap + controlsHeight) / 2;
-    _cover.frame = CGRectMake(left, top, side, side);
+    BOOL centered = SGInt(SGRKeyLandscapeCenteredCover, 0) == 1;
+    if (centered) {
+        // Reserve room below the vertically centered cover for any labels or controls.
+        side = MAX(0, MIN(side, safe.size.height - 2 * (kCoverGap * 2 + textHeight + controlsHeight + 4)));
+    }
+    CGFloat top = centered ? CGRectGetMidY(safe) - side / 2 :
+        CGRectGetMidY(safe) - (side + kCoverGap + textHeight + kCoverGap + controlsHeight) / 2;
+    _cover.frame = CGRectMake(left + (centered ? (column - kSide - side) / 2 : 0), top, side, side);
     // The close button at the text's trailing end, its glyph (about 20pt in the 44pt square) at the cover's edge.
     CGFloat textTop = CGRectGetMaxY(_cover.frame) + kCoverGap;
-    _close.frame = CGRectMake(left + side - kControlSide + 12, textTop + (textHeight - kControlSide) / 2, kControlSide, kControlSide);
-    _title.frame = CGRectMake(left, textTop + (textHeight - titleHeight - artistHeight) / 2, side - kControlSide, titleHeight);
-    _artist.frame = CGRectMake(left, CGRectGetMaxY(_title.frame), side - kControlSide, artistHeight);
-    _controls.frame = CGRectMake(left + side * 0.1, textTop + textHeight + kCoverGap, side * 0.8, controlsHeight);
-    CGFloat linesLeft = left + side + kSide;
+    CGFloat infoWidth = centered ? column - kSide : side;
+    _close.frame = CGRectMake(left + infoWidth - kControlSide + 12, textTop + (textHeight - kControlSide) / 2, kControlSide, kControlSide);
+    _title.frame = CGRectMake(left, textTop + (textHeight - titleHeight - artistHeight) / 2, infoWidth - kControlSide, titleHeight);
+    _artist.frame = CGRectMake(left, CGRectGetMaxY(_title.frame), infoWidth - kControlSide, artistHeight);
+    _controls.frame = CGRectMake(left + infoWidth * 0.1, textTop + textHeight + kCoverGap, infoWidth * 0.8, controlsHeight);
+    CGFloat linesLeft = left + infoWidth + kSide;
     _stage.frame = CGRectMake(linesLeft, CGRectGetMinY(safe), CGRectGetMaxX(safe) - linesLeft, safe.size.height);
     _lyrics.frame = _stage.bounds;
     if (!_bare) return;
@@ -333,11 +355,19 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     // Back at a tap with the Kit's response, from where a fade out is; they go with the slow fade, as the
     // portrait player's do (PlayerLyrics.x).
     SGRAnimate(shown ? SGRMotionRespond : SGRMotionFade, ^{
-        // Keeping the title (Player.h), the title and the artist stay over the lines.
-        NSArray<UIView *> *fading = SGRLyricsHideMode() == SGRLyricsHideControls ? @[self->_controls, self->_close]
-                                                                                 : @[self->_controls, self->_close, self->_title, self->_artist];
-        for (UIView *view in fading) view.alpha = shown ? 1 : 0;
-        self->_lyrics.extrasHidden = !shown;
+        BOOL keepPlayback = SGInt(SGRKeyLandscapeKeepPlayback, 0) == 1;
+        BOOL keepClose = SGInt(SGRKeyLandscapeKeepClose, 0) == 1;
+        BOOL keepExtras = SGInt(SGRKeyLandscapeKeepExtras, 0) == 1;
+        self->_title.alpha = shown || SGInt(SGRKeyLandscapeKeepTitle, 1) == 1;
+        self->_artist.alpha = shown || SGInt(SGRKeyLandscapeKeepArtist, 1) == 1;
+        self->_controls.alpha = shown || keepPlayback;
+        self->_close.alpha = shown || keepClose;
+        self->_lyrics.extrasHidden = !shown && !keepExtras;
+        NSMutableArray *reachable = [NSMutableArray array];
+        if (keepPlayback) [reachable addObject:self->_controls];
+        if (keepClose) [reachable addObject:self->_close];
+        if (keepExtras) [reachable addObjectsFromArray:self->_lyrics.extraControlViews];
+        self->_shield.reachable = reachable;
     }, nil);
     if (shown) [self restartRest];
 }

@@ -30,6 +30,35 @@ BOOL SGLibraryTrackID(id value) {
     return [value rangeOfCharacterFromSet:invalid].location == NSNotFound;
 }
 
+BOOL SGLibraryTranslationFileName(NSString *name) {
+    NSArray<NSString *> *parts = [name componentsSeparatedByString:@"."];
+    if (parts.count != 3 || !SGLibraryTrackID(parts[0]) || ![parts[2] isEqualToString:@"json"]) return NO;
+    NSString *tag = parts[1];
+    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:
+        @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"].invertedSet;
+    return tag.length && tag.length <= 64 && [tag rangeOfCharacterFromSet:invalid].location == NSNotFound;
+}
+
+static NSDictionary *checkedKaraoke(id value, NSUInteger depth) {
+    if (depth > 2 || ![value isKindOfClass:NSDictionary.class]) return nil;
+    NSArray *words = value[@"w"];
+    if (![words isKindOfClass:NSArray.class] || words.count > 1024 ||
+        !integer(value[@"s"], INT32_MAX) || !integer(value[@"e"], INT32_MAX) ||
+        !integer(value[@"t"], 2) || !integer(value[@"a"], 1)) return nil;
+    for (id word in words) {
+        if (![word isKindOfClass:NSArray.class] || [word count] != 4 || !text(word[0], 16000) ||
+            !integer(word[1], INT32_MAX) || !integer(word[2], INT32_MAX) ||
+            ![word[3] isKindOfClass:NSNumber.class] || ([word[3] doubleValue] != 0 && [word[3] doubleValue] != 1)) return nil;
+    }
+    NSMutableDictionary *checked = [value dictionaryWithValuesForKeys:@[@"w", @"s", @"e", @"a", @"t"]].mutableCopy;
+    if (text(value[@"v"], 64)) checked[@"v"] = value[@"v"];
+    for (NSString *key in @[@"b", @"p"]) {
+        NSDictionary *part = checkedKaraoke(value[key], depth + 1);
+        if (part) checked[key] = part;
+    }
+    return checked;
+}
+
 static NSString *nullableText(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
@@ -106,6 +135,8 @@ NSDictionary *SGLibraryTrack(id value, NSError **error) {
                                         @"startMs": start, @"endMs": end} mutableCopy];
         NSString *voice = nullableText(item[@"voice"]);
         if (text(voice, 64) && voice.length) line[@"voice"] = voice;
+        NSDictionary *karaoke = checkedKaraoke(item[@"karaoke"], 0);
+        if (karaoke) line[@"karaoke"] = karaoke;
         NSString *translation = nullableText(item[@"translation"]);
         if ([translation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
             line[@"translation"] = translation;
@@ -143,6 +174,7 @@ NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSE
         NSMutableDictionary *line = [oldLine mutableCopy];
         if (newLine[@"translation"]) line[@"translation"] = newLine[@"translation"];
         if (!line[@"voice"] && newLine[@"voice"]) line[@"voice"] = newLine[@"voice"];
+        if (!line[@"karaoke"] && newLine[@"karaoke"]) line[@"karaoke"] = newLine[@"karaoke"];
         [merged addObject:line];
     }
     NSMutableDictionary *result = [original mutableCopy];

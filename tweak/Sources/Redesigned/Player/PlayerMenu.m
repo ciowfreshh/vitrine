@@ -18,6 +18,7 @@
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Redesigned/ContextMenu/SGRDropdownController.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/Player/SleepTimer.h"
 #import "SGRShareLyrics.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -341,6 +342,49 @@ static UIAction *shareLyricsItem(void) {
         }];
 }
 
+static UIMenu *customSleepTimerMenu(void) {
+    UIAction *enter = [UIAction actionWithTitle:@"Tự nhập số phút" image:symbol(@"keyboard") identifier:nil
+        handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Hẹn giờ ngủ"
+                    message:@"Nhập số phút trước khi tạm dừng nhạc." preferredStyle:UIAlertControllerStyleAlert];
+                [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+                    field.keyboardType = UIKeyboardTypeNumberPad;
+                    field.placeholder = @"Số phút";
+                }];
+                UITextField *field = alert.textFields.firstObject;
+                [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *ok) {
+                    NSString *value = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                    NSScanner *scanner = [NSScanner scannerWithString:value ?: @""];
+                    long long minutes = 0;
+                    if (![scanner scanLongLong:&minutes] || !scanner.isAtEnd || minutes < 1 || minutes > INT32_MAX / 60) {
+                        UIAlertController *invalid = [UIAlertController alertControllerWithTitle:@"Số phút không hợp lệ"
+                            message:@"Hãy nhập một số nguyên dương." preferredStyle:UIAlertControllerStyleAlert];
+                        [invalid addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            SGPresentDark(invalid);
+                            [SGTopController() presentViewController:invalid animated:YES completion:nil];
+                        });
+                        return;
+                    }
+                    SGSetSleepTimer(SGSleepTimerAtTime, minutes * 60.0);
+                }]];
+                SGPresentDark(alert);
+                [SGTopController() presentViewController:alert animated:YES completion:nil];
+            });
+        }];
+    NSDate *end = SGSleepTimerEnd();
+    NSMutableArray *actions = [NSMutableArray arrayWithObject:enter];
+    if (end) {
+        [actions addObject:[UIAction actionWithTitle:@"Hủy hẹn giờ tùy chỉnh" image:symbol(@"timer") identifier:nil
+            handler:^(__unused UIAction *action) { SGSetSleepTimer(SGSleepTimerOff, 0); }]];
+    }
+    UIMenu *menu = [UIMenu menuWithTitle:@"Hẹn giờ ngủ tùy chỉnh" image:symbol(@"moon") identifier:nil options:0 children:actions];
+    if (end) menu.subtitle = [NSString stringWithFormat:@"Còn %ld phút", (long)ceil(MAX(0, end.timeIntervalSinceNow) / 60)];
+    return menu;
+}
+
 static NSArray<UIMenuElement *> *playerItems(void) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu()];
     if (SGPlayerMenuOffersAnimatedArtwork()) {
@@ -365,6 +409,7 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (lyrics) [items addObject:lyrics];
     UIMenu *timing = lyricsTimingItem(nil);
     if (timing) [items addObject:timing];
+    [items addObject:customSleepTimerMenu()];
     UIMenuElement *download = downloadItem();
     if (download) [items addObject:download];
     return items;

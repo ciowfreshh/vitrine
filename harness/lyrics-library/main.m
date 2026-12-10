@@ -284,7 +284,30 @@ int main(void) {
         check(restored.summaries.count == exported - 1 && ![restored track:trackID(5) error:nil], @"local delete persisted");
         check([[restored importURL:backup error:nil][@"errors"] integerValue] == 0 && restored.summaries.count == exported,
               @"retry is idempotent after interruption and restores deleted copy");
+        NSMutableDictionary *wordTimed = [translatedTrack(fixture(1)) mutableCopy];
+        NSMutableArray *wordRows = [wordTimed[@"lines"] mutableCopy];
+        NSMutableDictionary *wordRow = [wordRows[0] mutableCopy];
+        wordRow[@"karaoke"] = @{@"s": @1000, @"e": @2000, @"a": @0, @"t": @0,
+            @"w": @[@[@"Synthetic", @1000, @1300, @NO], @[@"repeated", @1300, @1600, @NO], @[@"line", @1600, @2000, @NO]]};
+        wordRows[0] = wordRow;
+        wordTimed[@"lines"] = wordRows;
+        NSArray<SGKaraokeLine *> *wordPlayback = SGLibraryKaraokeLines(SGLibraryTrack(wordTimed, nil));
+        check(wordPlayback.firstObject.words.count == 3 && wordPlayback.firstObject.words[1].start == 1300 &&
+              [wordPlayback.firstObject.translation isEqual:@"Dòng thứ nhất"], @"offline record preserves word times and translation");
+        NSURL *streamed = temporary(root, @"streamed.zip");
+        SGLibraryZIPWriter *writer = [[SGLibraryZIPWriter alloc] initWithOutput:streamed error:nil];
+        NSString *translationName = [NSString stringWithFormat:@"translations/%@.vi.json", first];
+        NSData *payload = SGLibraryJSON(@{@"Synthetic repeated line": @"Dòng dịch"}, nil);
+        check(![writer addData:payload name:@"translations/../secret.json" error:nil] &&
+              [writer addData:payload name:translationName error:nil] &&
+              [writer addData:payload name:@"manifest.json" error:nil] && [writer closeOutput:nil],
+              @"stream to ZIP with safe translation entries only");
+        SGLibraryZIP *streamedZIP = [[SGLibraryZIP alloc] initWithData:[NSData dataWithContentsOfURL:streamed] error:nil];
+        check([[streamedZIP dataForName:translationName error:nil] isEqual:payload] &&
+              [[streamedZIP dataForName:@"manifest.json" error:nil] isEqual:payload], @"streamed ZIP entries round trip");
         NSString *next;
+        check([SGLibraryCollectionOwner(@{@"context": @{@"metadata": @{@"owner_uri": @"spotify:user:fixture"}}}) isEqual:@"fixture"],
+              @"resolve owner in wrapped context");
         check([SGLibraryCollectionOwner(@{@"uri": @"spotify:user:fixture:collection"}) isEqual:@"fixture"] &&
               [SGLibraryCollectionOwner(@{@"metadata": @{@"owner_uri": @"spotify:user:fixture"}}) isEqual:@"fixture"] &&
               !SGLibraryCollectionOwner(@{@"uri": @"spotify:collection:tracks"}) &&

@@ -450,9 +450,10 @@ typedef struct {
     __weak typeof(self) weakSelf = self;
     dispatch_async(SGLibraryQueue(), ^{
         NSDictionary *record = [SGLibraryLocalStore() track:track error:nil];
-        NSArray<SGKaraokeLine *> *lines = [record[@"status"] isEqual:@"translated"] ? SGLibraryKaraokeLines(record) : nil;
+        NSArray<SGKaraokeLine *> *lines = nil;
         NSDictionary *metadata = nil;
         if (record) {
+            if ([record[@"status"] isEqual:@"translated"]) lines = SGLibraryKaraokeLines(record);
             NSArray *candidate = SGLibraryTranslationLines(record, NULL);
             NSDictionary *saved = SGChatGPTSavedRecord(track, language);
             NSArray *ordered = SGChatGPTArray(saved[@"ordered"]);
@@ -548,6 +549,13 @@ typedef struct {
 }
 
 // Genius is asked once the song's lines are in; lines that change under it are matched again.
+- (NSArray<UIView *> *)extraControlViews {
+    NSMutableArray *controls = [NSMutableArray arrayWithCapacity:2];
+    if (_extrasBox) [controls addObject:_extrasBox];
+    if (_sing) [controls addObject:_sing];
+    return controls;
+}
+
 - (void)askMeanings {
     _meanings = nil;
     if (_sample) return;

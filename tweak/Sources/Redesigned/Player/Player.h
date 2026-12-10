@@ -127,9 +127,13 @@ static inline Class SGRDJClass(NSString *name) {
 #define SGRKeyLyricsAutoHide @"spotifyglass.redesign.lyrics.autoHide"
 typedef NS_ENUM(NSInteger, SGRLyricsHide) { SGRLyricsHideOff, SGRLyricsHideAll, SGRLyricsHideControls };
 SGRLyricsHide SGRLyricsHideMode(void);
-@class SGModRow;
+@class SGModRow, SGModSection;
 // The Lyrics page's choice of it (PlayerSettings.m).
 SGModRow *SGRLyricsHideRow(void);
+SGModSection *SGRLandscapeLyricsSection(void);
+extern NSString *const SGRKeyLandscapeCenteredCover, *const SGRKeyLandscapeKeepTitle,
+    *const SGRKeyLandscapeKeepArtist, *const SGRKeyLandscapeKeepClose, *const SGRKeyLandscapeKeepPlayback,
+    *const SGRKeyLandscapeKeepExtras;
 
 // A volume slider under the controls (PlayerVolume.m): this iPhone's, or the Connect device's.
 // On until switched off. Placed by the footer's layout, between the controls (`controls`) and the footer row

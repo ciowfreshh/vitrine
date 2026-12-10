@@ -21,7 +21,15 @@ static NSArray<SGKaraokeLine *> *karaokeLines(NSDictionary *record, BOOL keepSep
         BOOL timed = row[@"startMs"] != NSNull.null;
         NSInteger start = timed ? [row[@"startMs"] integerValue] : 0;
         NSInteger end = row[@"endMs"] != NSNull.null ? [row[@"endMs"] integerValue] : start + 1800;
-        SGKaraokeLine *line = [SGKaraokeLine new];
+        NSDictionary *karaoke = row[@"karaoke"];
+        SGKaraokeLine *line = karaoke ? SGKaraokeLinesFromPlist(@[karaoke]).firstObject : nil;
+        if (line && [SGLibraryLineText(line) isEqual:text] && (!timed || line.start == start)) {
+            line.translation = row[@"translation"];
+            [indices setObject:@(documentIndex) forKey:line];
+            [result addObject:line];
+            continue;
+        }
+        line = [SGKaraokeLine new];
         SGKaraokeWord *word = [SGKaraokeWord new];
         word.text = text;
         word.start = start;
