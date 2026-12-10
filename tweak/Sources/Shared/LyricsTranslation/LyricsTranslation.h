@@ -124,6 +124,10 @@ void SGLyricsDeleteSavedTranslation(NSString *track, NSString *language);
 NSDictionary<NSString *, NSString *> *SGSavedTranslationLines(id json, SGTranslationSource **source);
 // The Lyrics page's row: how many songs are kept, and a tap to delete them.
 SGModRow *SGSavedTranslationsRow(void);
+extern NSString *const SGKeyReuseTranslationsAcrossSources;
 NSArray<NSString *> *SGSavedTranslationBackupNames(void);
+NSArray *SGLyricsResolvedSavedTranslations(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines);
+void SGLyricsEditSavedLine(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, NSUInteger index,
+                          NSString *text, void (^done)(BOOL saved));
 NSData *SGSavedTranslationBackupData(NSString *name);
 BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **error);

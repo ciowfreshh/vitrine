@@ -44,9 +44,27 @@ static const NSUInteger kAskedTracks = 10, kChosenTracks = 200, kAutomaticTracks
 static NSMutableDictionary<NSString *, SGLyricsOfferAsk *> *sg_asks;
 static NSMutableDictionary<NSString *, NSString *> *sg_chosen;
 static NSMutableDictionary<NSString *, SGLyricsAutomatic *> *sg_automatic;   // the last tracks in sg_chosen
+static NSMutableSet<NSString *> *sg_unavailable;
+static NSString *const sourceChoicesKey = @"spotifyglass.lyrics.sourceByTrack";
+
+static NSString *rememberedSource(NSString *trackID) {
+    if (!trackID || !SGFlag(SGKeyRememberLyricsSource, YES)) return nil;
+    NSString *key = [NSUserDefaults.standardUserDefaults dictionaryForKey:sourceChoicesKey][trackID];
+    return [key isKindOfClass:NSString.class] && SGLyricsProviderFor(key) ? key : nil;
+}
+
+static void rememberSource(NSString *trackID, NSString *key) {
+    if (!trackID.length || (key && !SGFlag(SGKeyRememberLyricsSource, YES))) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *choices = [[defaults dictionaryForKey:sourceChoicesKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (key) choices[trackID] = key;
+    else [choices removeObjectForKey:trackID];
+    [defaults setObject:choices forKey:sourceChoicesKey];
+}
 
 NSString *SGLyricsChosenSource(NSString *trackID) {
-    return trackID ? sg_chosen[trackID] : nil;
+    if (!trackID || [sg_unavailable containsObject:trackID]) return nil;
+    return sg_chosen[trackID] ?: rememberedSource(trackID);
 }
 
 static NSDictionary<NSString *, SGLyricsResult *> *offersIn(SGLyricsOfferAsk *ask) {
@@ -159,7 +177,7 @@ void SGLyricsChooseSource(NSString *trackID, NSString *key) {
     }
     if (sg_chosen.count >= kChosenTracks) [sg_chosen removeAllObjects];
     if (sg_automatic.count >= kAutomaticTracks && !sg_automatic[trackID]) [sg_automatic removeAllObjects];
-    if (!sg_chosen[trackID]) {
+    if (!SGLyricsChosenSource(trackID)) {
         SGLyricsAutomatic *automatic = [SGLyricsAutomatic new];
         automatic.kept = SGLyricsKeptAnswer(trackID);
         automatic.credit = SGLyricsCreditFor(trackID);
@@ -167,6 +185,8 @@ void SGLyricsChooseSource(NSString *trackID, NSString *key) {
         sg_automatic[trackID] = automatic;
     }
     sg_chosen[trackID] = key;
+    [sg_unavailable removeObject:trackID];
+    rememberSource(trackID, key);
     SGLog(@"lyrics: %@ picked for %@, %lu lines", key, trackID, (unsigned long)lyrics.karaokeLines.count);
     SGLyricsKeepChosen(trackID, lyrics);
     show(trackID, lyrics.provider, lyrics.karaokeLines);
@@ -181,14 +201,20 @@ void SGLyricsNoteOrderChoice(NSString *trackID, SGLyricsResult *lyrics) {
 }
 
 void SGLyricsDropChoice(NSString *trackID, NSString *key) {
-    if (!trackID || ![sg_chosen[trackID] isEqualToString:key]) return;
+    if (!trackID || ![SGLyricsChosenSource(trackID) isEqualToString:key]) return;
+    if ([rememberedSource(trackID) isEqualToString:key]) {
+        if (!sg_unavailable || sg_unavailable.count >= kChosenTracks) sg_unavailable = [NSMutableSet set];
+        [sg_unavailable addObject:trackID];
+    }
     SGLog(@"lyrics: %@ gave %@ nothing or is off, back to Automatic", key, trackID);
     [sg_chosen removeObjectForKey:trackID];
     [sg_automatic removeObjectForKey:trackID];
 }
 
 void SGLyricsChooseAutomatic(NSString *trackID) {
-    if (!trackID || !sg_chosen[trackID]) return;
+    if (!trackID || (!sg_chosen[trackID] && !rememberedSource(trackID))) return;
+    rememberSource(trackID, nil);
+    [sg_unavailable removeObject:trackID];
     SGLyricsAutomatic *automatic = sg_automatic[trackID];
     [sg_chosen removeObjectForKey:trackID];
     [sg_automatic removeObjectForKey:trackID];
@@ -213,6 +239,7 @@ void SGLyricsFetchAgain(NSString *trackID) {
     [sg_chosen removeObjectForKey:trackID];
     [sg_automatic removeObjectForKey:trackID];
     [sg_asks removeObjectForKey:trackID];
+    [sg_unavailable removeObject:trackID];
     SGLyricsCacheDelete(trackID);
     SGLyricsRestoreKept(trackID, nil);
     SGMusixmatchForget(trackID);

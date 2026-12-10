@@ -5,10 +5,14 @@
 #import "LyricsTranslation.h"
 #import "SGChatGPTAccount.h"
 #import "SGChatGPTTranslation.h"
+#import "SGVietnameseLyrics.h"
+#import "SGTranslationAlignment.h"
 #import "Shared/LyricsLibrary/SGLibraryModel.h"
 #import "Shared/LyricsLibrary/SGLibraryOriginal.h"
 #import "Shared/LyricsLibrary/SGLibraryStore.h"
 #import "Shared/LyricsSources/LyricsSources.h"
+
+NSNotificationName const SGChatGPTPlayerJobDidChange = @"Vitrine.ChatGPTPlayerJobDidChange";
 
 BOOL SGChatGPTChosen(void) {
     return [[NSUserDefaults.standardUserDefaults stringForKey:SGKeyAITranslator] isEqual:SGChatGPTProvider];
@@ -175,15 +179,15 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 }
 
 @interface SGChatGPTJob : NSObject
-@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual;
+@property (nonatomic, copy) NSString *track, *language, *prompt, *model, *effort, *requestEffort, *style, *actual, *playerKey, *executionID;
 @property (nonatomic) NSDictionary *song, *recipe, *offlineOriginal;
-@property (nonatomic) NSArray<NSDictionary *> *rows;
+@property (nonatomic) NSArray<NSDictionary *> *rows, *targets;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
 @property (nonatomic) NSMutableArray<SGChatGPTTranslationDone> *completions;
 @property (nonatomic) NSURLSessionTask *task;
 @property (nonatomic) NSURL *checkpoint;
 @property (nonatomic) NSUInteger revision, chunk, retries;
-@property (nonatomic) BOOL schema, fullContext, saving, force, finished, committing;
+@property (nonatomic) BOOL schema, fullContext, saving, force, finished, committing, selective;
 @property (nonatomic) SGChatGPTTranslationMode mode;
 - (void)begin;
 - (void)finish:(NSArray *)lines source:(SGTranslationSource *)source error:(NSError *)error;
@@ -193,6 +197,8 @@ static SGChatGPTJob *currentJob;
 static NSArray<NSString *> *recentLines;
 static NSDictionary *recentRecipe;
 static SGTranslationSource *recentSource;
+static void playerFinished(SGChatGPTJob *job, NSError *error);
+static void startNextPlayerJob(void);
 
 @implementation SGChatGPTJob
 
@@ -210,9 +216,11 @@ static SGTranslationSource *recentSource;
     [_task cancel];
     _task = nil;
     if (currentJob == self) currentJob = nil;
+    if (_playerKey) playerFinished(self, error);
     NSArray *completions = [_completions copy];
     [_completions removeAllObjects];
     for (SGChatGPTTranslationDone done in completions) done(lines, source, error);
+    startNextPlayerJob();
 }
 
 - (void)begin {
@@ -252,8 +260,11 @@ static SGTranslationSource *recentSource;
     NSMutableDictionary *recipe = [SGChatGPTRecipe(track, _language, _model, _requestEffort,
         _style, _prompt, _rows, _fullContext) mutableCopy];
     if (!recipe) { [self finish:nil source:nil error:SGChatGPTError(SGChatGPTUnsupportedRequest)]; return; }
+    if (_selective) recipe[@"bulk_vi"] = @1;
     _recipe = recipe;
-    if (_saving && track.length) _checkpoint = checkpointURL(track, _language, SGChatGPTAccount.shared.clientID);
+    NSString *binding = SGChatGPTAccount.shared.accountBinding ?: SGChatGPTAccount.shared.clientID;
+    if (_executionID) binding = [binding stringByAppendingFormat:@".%@", _executionID];
+    if (_saving && track.length && binding.length) _checkpoint = checkpointURL(track, _language, binding);
     [self restoreAndStart];
 }
 
@@ -270,12 +281,13 @@ static SGTranslationSource *recentSource;
         [self finish:recentLines source:recentSource error:nil];
         return;
     }
-    if (canReuse && _track.length) {
+    if ((canReuse || _executionID) && _track.length) {
         NSDictionary *saved = SGChatGPTSavedRecord(_track, _language), *metadata = SGChatGPTDictionary(saved[@"metadata"]);
         NSArray *translated = SGChatGPTArray(saved[@"ordered"]);
         BOOL match = metadata && translated.count == _rows.count;
         NSArray *required = _mode == SGChatGPTQueued ? @[@"track_id", @"language", @"lyrics_hash"] : _recipe.allKeys;
         for (NSString *key in required) if (![_recipe[key] isEqual:metadata[key]]) { match = NO; break; }
+        if (match && !canReuse) match = [_executionID isEqual:metadata[@"player_job_id"]];
         if (match) {
             SGTranslationSource *source = [SGTranslationSource by:SGChatGPTProvider model:metadata[@"model"]
                 made:[NSDate dateWithTimeIntervalSince1970:[saved[@"made"] doubleValue]] metadata:metadata];
@@ -285,7 +297,7 @@ static SGTranslationSource *recentSource;
     }
     if (!_checkpoint) { [self restoreProgress:nil]; return; }
     NSURL *file = _checkpoint;
-    BOOL force = _force;
+    BOOL force = _force && !_executionID;
     dispatch_async(checkpointQueue(), ^{
         if (force) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
         NSDictionary *part = force ? nil : SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:file]));
@@ -296,17 +308,17 @@ static SGTranslationSource *recentSource;
 - (void)restoreProgress:(NSDictionary *)part {
     NSArray *done = SGChatGPTArray(part[@"validated_lines"]);
     NSString *actual = SGChatGPTString(part[@"actual_model"]);
-    if (done.count <= _rows.count && done.count > 0 && actual.length && [part[@"recipe"] isEqual:_recipe]) {
+    if (done.count <= _targets.count && done.count > 0 && actual.length && [part[@"recipe"] isEqual:_recipe]) {
         NSMutableArray *output = [NSMutableArray arrayWithCapacity:done.count];
         for (NSUInteger i = 0; i < done.count; i++) {
-            [output addObject:@{@"id": @(i), @"translation": done[i]}];
+            [output addObject:@{@"id": _targets[i][@"id"], @"translation": done[i]}];
         }
         NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"translations": output} options:0 error:nil];
         NSArray *checked = SGChatGPTReadTranslations([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding],
-            [_rows subarrayWithRange:NSMakeRange(0, done.count)]);
+            [_targets subarrayWithRange:NSMakeRange(0, done.count)]);
         if (checked.count) { [_completed addObjectsFromArray:checked]; _actual = actual; }
     }
-    _chunk = _rows.count <= 160 ? _rows.count : 64;
+    _chunk = _targets.count <= 64 ? _targets.count : _playerKey ? 48u : 64u;
     [self nextReplacing:nil];
 }
 
@@ -336,8 +348,8 @@ static SGTranslationSource *recentSource;
         [self finish:nil source:nil error:SGChatGPTError(SGChatGPTChanged)];
         return;
     }
-    if (_completed.count == _rows.count) { [self publish]; return; }
-    NSArray *batch = [_rows subarrayWithRange:NSMakeRange(_completed.count, MIN(_chunk, _rows.count - _completed.count))];
+    if (_completed.count == _targets.count) { [self publish]; return; }
+    NSArray *batch = [_targets subarrayWithRange:NSMakeRange(_completed.count, MIN(_chunk, _targets.count - _completed.count))];
     [SGChatGPTAccount.shared accessTokenReplacing:rejected done:^(NSString *token, NSError *error) {
         if (self->_finished) return;
         if (error || ![self configurationStillMatches]) {
@@ -345,7 +357,19 @@ static SGTranslationSource *recentSource;
             return;
         }
         NSDictionary *input = SGChatGPTSongInput(self->_song, self->_language, self->_style, self->_rows, batch,
-            self->_completed, self->_fullContext);
+            self->_selective ? @[] : self->_completed, self->_fullContext);
+        if (self->_selective) {
+            NSMutableDictionary *selective = [input mutableCopy];
+            selective[@"translate_foreign_only"] = @YES;
+            if (self->_fullContext && self->_completed.count) {
+                NSMutableArray *prior = [NSMutableArray array];
+                NSUInteger start = self->_completed.count > 12 ? self->_completed.count - 12 : 0;
+                for (NSUInteger i = start; i < self->_completed.count; i++)
+                    [prior addObject:@{@"id": self->_targets[i][@"id"], @"translation": self->_completed[i]}];
+                selective[@"previous_translations"] = prior;
+            }
+            input = selective;
+        }
         NSDictionary *body = SGChatGPTResponseBody(self->_model, self->_requestEffort, self->_prompt, input, self->_schema);
         NSData *json = body ? [NSJSONSerialization dataWithJSONObject:body options:0 error:nil] : nil;
         if (!json.length || json.length > 512 * 1024) {
@@ -420,7 +444,27 @@ static SGTranslationSource *recentSource;
 
 - (void)publish {
     NSArray *translations = [_completed copy];
+    if (_selective) {
+        NSMutableArray *all = [NSMutableArray arrayWithCapacity:_rows.count];
+        for (NSUInteger i = 0; i < _rows.count; i++) [all addObject:@""];
+        for (NSUInteger i = 0; i < _targets.count; i++) {
+            NSDictionary *row = _targets[i];
+            NSString *translation = translations[i];
+            if (translation.length && ![SGTranslationLineKey(translation) isEqual:SGTranslationLineKey(row[@"text"])])
+                all[[row[@"id"] unsignedIntegerValue]] = translation;
+        }
+        BOOL hasTranslation = NO;
+        for (NSString *line in all) if (line.length) { hasTranslation = YES; break; }
+        if (!hasTranslation) {
+            NSURL *checkpoint = _checkpoint;
+            if (checkpoint) dispatch_async(checkpointQueue(), ^{ [NSFileManager.defaultManager removeItemAtURL:checkpoint error:nil]; });
+            [self finish:nil source:nil error:SGChatGPTError(SGChatGPTNoLyrics)];
+            return;
+        }
+        translations = all;
+    }
     NSMutableDictionary *metadata = [_recipe mutableCopy];
+    if (_executionID) metadata[@"player_job_id"] = _executionID;
     metadata[@"model"] = _actual;
     metadata[@"artist"] = _song[@"artist"] ?: @"";
     metadata[@"title"] = _song[@"title"] ?: @"";
@@ -448,11 +492,9 @@ static SGTranslationSource *recentSource;
             dispatch_async(SGLibraryQueue(), ^{
                 SGLibraryStore *store = SGLibraryLocalStore();
                 NSDictionary *existing = [store track:original[@"trackId"] error:nil];
-                NSDictionary *record = [existing[@"status"] isEqual:@"translated"] ?
-                    SGLibraryMerge(existing, original, nil) : original;
-                if (record && ![record isEqual:existing] && [store save:record error:nil]) {
+                if (!SGLibraryHasNamedLyrics(existing) && [store save:original error:nil]) {
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:record[@"trackId"]];
+                        [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:original[@"trackId"]];
                     });
                 }
             });
@@ -463,12 +505,255 @@ static SGTranslationSource *recentSource;
 }
 @end
 
+static NSMutableDictionary<NSString *, NSDictionary *> *playerIndex;
+static NSMutableDictionary<NSString *, SGChatGPTTranslationDone> *playerReplies;
+static NSMutableSet<NSString *> *playerDeferred, *playerWriting, *playerRemoved;
+static BOOL playerLoaded, playerLoading, playerSuspended;
+static NSString *playerReading;
+
+static NSURL *playerDirectory(void) {
+    return [checkpointFolder() URLByAppendingPathComponent:@"Player" isDirectory:YES];
+}
+
+static NSURL *playerFile(NSString *key) {
+    return [playerDirectory() URLByAppendingPathComponent:[key stringByAppendingPathExtension:@"json"]];
+}
+
+static NSString *playerKey(NSString *track, NSString *language, NSString *account) {
+    return SGLibraryTrackID(track) && language.length && account.length ? SGChatGPTJSONHash(@[track, language, account]) : nil;
+}
+
+static NSDictionary *playerSummary(NSDictionary *entry) {
+    NSString *track = SGChatGPTString(entry[@"track"]), *language = SGChatGPTString(entry[@"language"]);
+    NSString *account = SGChatGPTString(entry[@"account"]), *execution = SGChatGPTString(entry[@"execution"]);
+    if (!SGLibraryTrackID(track) || !language.length || account.length != 64 || execution.length != 36 ||
+        ![entry[@"created"] isKindOfClass:NSNumber.class] || ![entry[@"schema"] isEqual:@1] ||
+        ![entry[@"mode"] isKindOfClass:NSNumber.class] || [entry[@"mode"] unsignedIntegerValue] > SGChatGPTAutomatic) return nil;
+    return @{@"track": track, @"language": language, @"account": account, @"execution": execution, @"created": entry[@"created"]};
+}
+
+static void announcePlayer(NSString *track) {
+    [NSNotificationCenter.defaultCenter postNotificationName:SGChatGPTPlayerJobDidChange object:track];
+}
+
+static void removePlayer(NSString *key) {
+    if (!key) return;
+    if (!playerLoaded) [playerRemoved addObject:key];
+    [playerIndex removeObjectForKey:key];
+    [playerWriting removeObject:key];
+    [playerReplies removeObjectForKey:key];
+    [playerDeferred removeObject:key];
+    NSURL *url = playerFile(key);
+    dispatch_async(checkpointQueue(), ^{ [NSFileManager.defaultManager removeItemAtURL:url error:nil]; });
+}
+
+static void playerFinished(SGChatGPTJob *job, NSError *error) {
+    SGChatGPTErrorCode code = error.code;
+    BOOL keep = (playerSuspended && code == SGChatGPTCancelled) || code == SGChatGPTConnection || code == SGChatGPTTimeout ||
+        code == SGChatGPTUsageLimit || code == SGChatGPTRateLimit || code == SGChatGPTUnavailable ||
+        code == SGChatGPTSignIn || code == SGChatGPTConsent || code == SGChatGPTChanged || code == SGChatGPTStorage;
+    if (keep && playerIndex[job.playerKey]) [playerDeferred addObject:job.playerKey];
+    else {
+        removePlayer(job.playerKey);
+        NSURL *checkpoint = job.checkpoint;
+        if (checkpoint) dispatch_async(checkpointQueue(), ^{ [NSFileManager.defaultManager removeItemAtURL:checkpoint error:nil]; });
+    }
+    announcePlayer(job.track);
+}
+
+static SGChatGPTJob *newJob(NSString *track, NSString *language, NSDictionary *song, NSArray *rows,
+                           SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+    SGChatGPTJob *job = [SGChatGPTJob new];
+    job.track = track;
+    job.language = language;
+    job.prompt = SGChatGPTCurrentPrompt();
+    job.rows = rows;
+    job.song = song;
+    job.mode = mode;
+    job.selective = mode == SGChatGPTQueued && SGVietnameseTranslationTarget(language);
+    job.targets = job.selective ? SGVietnameseTranslationRows(rows, song[@"source_language"]) : rows;
+    job.revision = SGChatGPTAccount.shared.revision;
+    job.completed = [NSMutableArray arrayWithCapacity:job.targets.count];
+    job.completions = [NSMutableArray array];
+    if (done) [job.completions addObject:[done copy]];
+    job.schema = YES;
+    job.force = mode == SGChatGPTRetranslate;
+    job.saving = mode != SGChatGPTPreview && SGChatGPTSaveEnabled();
+    job.fullContext = SGFlag(SGChatGPTFullContextKey, YES);
+    job.style = @"prompt";
+    job.effort = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";
+    return job;
+}
+
+static void initPlayerIndex(void) {
+    if (playerIndex) return;
+    playerIndex = [NSMutableDictionary dictionary];
+    playerReplies = [NSMutableDictionary dictionary];
+    playerWriting = [NSMutableSet set];
+    playerDeferred = [NSMutableSet set];
+    playerRemoved = [NSMutableSet set];
+}
+
+static void startNextPlayerJob(void) {
+    SGChatGPTAccount *account = SGChatGPTAccount.shared;
+    NSString *binding = account.accountBinding;
+    if (!playerLoaded || playerSuspended || playerReading || currentJob || !binding.length || !account.planGranted ||
+        account.limited || !SGChatGPTChosen() || !SGChatGPTSaveEnabled()) return;
+    NSString *key;
+    for (NSString *candidate in playerIndex) {
+        NSDictionary *entry = playerIndex[candidate];
+        if ([playerDeferred containsObject:candidate] || [playerWriting containsObject:candidate] || ![entry[@"account"] isEqual:binding]) continue;
+        if (!key || [entry[@"created"] compare:playerIndex[key][@"created"]] == NSOrderedAscending) key = candidate;
+    }
+    if (!key) return;
+    playerReading = key;
+    NSDictionary *expected = playerIndex[key];
+    dispatch_async(checkpointQueue(), ^{
+        NSDictionary *entry = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:playerFile(key)]));
+        NSArray *rows = SGChatGPTArray(entry[@"rows"]);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            playerReading = nil;
+            NSDictionary *summary = playerIndex[key];
+            if (summary != expected || ![summary[@"execution"] isEqual:entry[@"execution"]] || !rows.count || rows.count > 4000) {
+                if (summary == expected) {
+                    SGChatGPTTranslationDone done = playerReplies[key];
+                    removePlayer(key);
+                    announcePlayer(summary[@"track"]);
+                    if (done) done(nil, nil, SGChatGPTError(SGChatGPTStorage));
+                }
+                startNextPlayerJob();
+                return;
+            }
+            if (currentJob || playerSuspended || ![binding isEqual:SGChatGPTAccount.shared.accountBinding] ||
+                !SGChatGPTChosen() || !SGChatGPTSaveEnabled()) return;
+            SGChatGPTJob *job = newJob(summary[@"track"], summary[@"language"], SGChatGPTDictionary(entry[@"song"]) ?: @{},
+                rows, [entry[@"mode"] unsignedIntegerValue], playerReplies[key]);
+            [playerReplies removeObjectForKey:key];
+            job.playerKey = key;
+            job.executionID = summary[@"execution"];
+            job.offlineOriginal = SGChatGPTDictionary(entry[@"original"]);
+            currentJob = job;
+            announcePlayer(job.track);
+            [job begin];
+        });
+    });
+}
+
+static void loadPlayerJobs(void) {
+    initPlayerIndex();
+    if (playerLoaded) { startNextPlayerJob(); return; }
+    if (playerLoading) return;
+    playerLoading = YES;
+    dispatch_async(checkpointQueue(), ^{
+        NSMutableDictionary *loaded = [NSMutableDictionary dictionary];
+        for (NSURL *file in [NSFileManager.defaultManager contentsOfDirectoryAtURL:playerDirectory()
+             includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]) @autoreleasepool {
+            NSDictionary *summary = playerSummary(SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:file])));
+            NSString *key = playerKey(summary[@"track"], summary[@"language"], summary[@"account"]);
+            if (key && [file.lastPathComponent isEqual:[key stringByAppendingPathExtension:@"json"]]) loaded[key] = summary;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            for (NSString *key in loaded) if (!playerIndex[key] && ![playerRemoved containsObject:key]) playerIndex[key] = loaded[key];
+            [playerRemoved removeAllObjects];
+            playerLoading = NO;
+            playerLoaded = YES;
+            announcePlayer(nil);
+            startNextPlayerJob();
+        });
+    });
+}
+
+static void enqueuePlayerJob(NSString *key, NSString *account, NSString *track, NSString *language, NSArray *rows,
+                             NSDictionary *song, NSDictionary *original, SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+    initPlayerIndex();
+    if (!playerLoaded) {
+        loadPlayerJobs();
+        dispatch_async(checkpointQueue(), ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                enqueuePlayerJob(key, account, track, language, rows, song, original, mode, done);
+            });
+        });
+        return;
+    }
+    if (playerIndex[key]) {
+        [playerDeferred removeObject:key];
+        loadPlayerJobs();
+        done(nil, nil, nil);
+        return;
+    }
+    NSMutableDictionary *entry = [@{@"schema": @1, @"mode": @(mode), @"track": track, @"language": language,
+        @"account": account, @"execution": NSUUID.UUID.UUIDString, @"created": @(NSDate.date.timeIntervalSince1970),
+        @"rows": rows, @"song": song} mutableCopy];
+    if (original) entry[@"original"] = original;
+    NSDictionary *summary = playerSummary(entry);
+    BOOL immediate = !playerIndex.count && !currentJob && !playerSuspended;
+    playerIndex[key] = summary;
+    [playerWriting addObject:key];
+    if (immediate) playerReplies[key] = [done copy];
+    announcePlayer(track);
+    dispatch_async(checkpointQueue(), ^{
+        NSURL *directory = playerDirectory();
+        NSData *bytes = [NSJSONSerialization dataWithJSONObject:entry options:0 error:nil];
+        BOOL stored = bytes && [NSFileManager.defaultManager createDirectoryAtURL:directory
+            withIntermediateDirectories:YES attributes:nil error:nil] &&
+            [bytes writeToURL:playerFile(key) options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
+        if (stored) [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (playerIndex[key] != summary) {
+                done(nil, nil, SGChatGPTError(SGChatGPTCancelled));
+                return;
+            }
+            [playerWriting removeObject:key];
+            if (!stored) {
+                removePlayer(key);
+                announcePlayer(track);
+                done(nil, nil, SGChatGPTError(SGChatGPTStorage));
+                return;
+            }
+            if (!immediate) done(nil, nil, nil);
+            loadPlayerJobs();
+        });
+    });
+}
+
+void SGChatGPTResumePlayerJobs(void) {
+    playerSuspended = NO;
+    [playerDeferred removeAllObjects];
+    loadPlayerJobs();
+}
+
+void SGChatGPTSuspendPlayerJobs(void) {
+    playerSuspended = YES;
+    if (currentJob.playerKey && !currentJob.committing)
+        [currentJob finish:nil source:nil error:SGChatGPTError(SGChatGPTCancelled)];
+}
+
+SGChatGPTPlayerJobState SGChatGPTPlayerState(NSString *track, NSString *language) {
+    if (currentJob && currentJob.mode <= SGChatGPTAutomatic && [currentJob.track isEqual:track] &&
+        [currentJob.language isEqual:language]) return SGChatGPTPlayerRunning;
+    NSString *key = playerKey(track, language, SGChatGPTAccount.shared.accountBinding);
+    return key && playerIndex[key] ? SGChatGPTPlayerPending : SGChatGPTPlayerIdle;
+}
+
 void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
                       SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
     if (!lines.count || !language.length) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (lines.count > 4000) { done(nil, nil, SGChatGPTError(SGChatGPTContextLimit)); return; }
     NSArray *rows = songRows(lines);
     if (![[rows valueForKey:@"empty"] containsObject:@NO]) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
+    NSDictionary *info = songInfo(track, song);
+    NSString *binding = SGChatGPTAccount.shared.accountBinding;
+    NSString *key = playerKey(track, language, binding);
+    if (mode <= SGChatGPTAutomatic && key && SGChatGPTSaveEnabled() && SGChatGPTChosen() && SGChatGPTAccount.shared.planGranted) {
+        NSDictionary *original = nil;
+        if ([info[@"title"] length] && [info[@"artist"] length]) {
+            NSDictionary *trackInfo = @{@"trackId": track, @"uri": [@"spotify:track:" stringByAppendingString:track],
+                @"title": info[@"title"], @"artists": @[info[@"artist"]]};
+            original = SGLibraryOriginalFromLines(trackInfo, lines, SGLyricsCreditFor(track));
+        }
+        enqueuePlayerJob(key, binding, track, language, rows, info, original, mode, done);
+        return;
+    }
     NSString *prompt = SGChatGPTCurrentPrompt();
     if (currentJob) {
         if (mode == currentJob.mode && ((track == currentJob.track) || [track isEqual:currentJob.track]) &&
@@ -480,27 +765,13 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
         }
         return;
     }
-    SGChatGPTJob *job = [SGChatGPTJob new];
-    job.track = track;
-    job.language = language;
-    job.prompt = prompt;
-    job.rows = rows;
-    job.song = songInfo(track, song);
-    job.mode = mode;
-    job.revision = SGChatGPTAccount.shared.revision;
-    job.completed = [NSMutableArray arrayWithCapacity:rows.count];
-    job.completions = [NSMutableArray arrayWithObject:[done copy]];
-    job.schema = YES;
-    job.force = mode == SGChatGPTRetranslate;
-    job.saving = mode != SGChatGPTPreview && SGChatGPTSaveEnabled();
+    SGChatGPTJob *job = newJob(track, language, info, rows, mode, done);
+    if (!job.targets.count) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (job.saving && mode != SGChatGPTQueued && SGLibraryTrackID(track) && [job.song[@"title"] length] && [job.song[@"artist"] length]) {
         NSDictionary *trackInfo = @{@"trackId": track, @"uri": [@"spotify:track:" stringByAppendingString:track],
             @"title": job.song[@"title"], @"artists": @[job.song[@"artist"]]};
         job.offlineOriginal = SGLibraryOriginalFromLines(trackInfo, lines, SGLyricsCreditFor(track));
     }
-    job.fullContext = SGFlag(SGChatGPTFullContextKey, YES);
-    job.style = @"prompt";
-    job.effort = [NSUserDefaults.standardUserDefaults stringForKey:SGChatGPTEffortKey] ?: @"";
     currentJob = job;
     [job begin];
 }
@@ -510,17 +781,54 @@ void SGChatGPTCancelTranslation(NSString *track) {
         [currentJob finish:nil source:nil error:SGChatGPTError(SGChatGPTCancelled)];
 }
 
+void SGChatGPTCancelQueuedTranslation(NSString *track) {
+    if (currentJob.mode == SGChatGPTQueued) SGChatGPTCancelTranslation(track);
+}
+
+void SGChatGPTCancelPlayerJob(NSString *track, NSString *language) {
+    NSString *key = playerKey(track, language, SGChatGPTAccount.shared.accountBinding);
+    if (currentJob.committing && [currentJob.playerKey isEqual:key]) return;
+    if (key && playerIndex[key]) {
+        SGChatGPTTranslationDone done = [playerWriting containsObject:key] ? nil : playerReplies[key];
+        removePlayer(key);
+        announcePlayer(track);
+        if (done) done(nil, nil, SGChatGPTError(SGChatGPTCancelled));
+    }
+    if (currentJob && currentJob.mode <= SGChatGPTAutomatic && [currentJob.language isEqual:language])
+        SGChatGPTCancelTranslation(track);
+}
+
+void SGChatGPTResumePlayerJob(NSString *track, NSString *language) {
+    NSString *key = playerKey(track, language, SGChatGPTAccount.shared.accountBinding);
+    if (!key) return;
+    [playerDeferred removeObject:key];
+    loadPlayerJobs();
+}
+
 void SGChatGPTForgetJobs(NSString *track, NSString *language) {
-    SGChatGPTCancelTranslation(track);
+    if (track) SGChatGPTCancelPlayerJob(track, language);
+    else SGChatGPTCancelTranslation(nil);
     if (!track || ([recentRecipe[@"track_id"] isEqual:track] && [recentRecipe[@"language"] isEqual:language])) {
         recentRecipe = nil; recentLines = nil; recentSource = nil;
     }
     NSURL *folder = checkpointFolder();
     NSString *prefix = track.length && language.length ? [SGChatGPTJSONHash(@[track, language]) stringByAppendingString:@"."] : nil;
+    for (NSString *key in [playerIndex.allKeys copy]) {
+        NSDictionary *entry = playerIndex[key];
+        if (!track || ([entry[@"track"] isEqual:track] && [entry[@"language"] isEqual:language])) removePlayer(key);
+    }
+    announcePlayer(track);
     dispatch_async(checkpointQueue(), ^{
+        for (NSURL *file in [NSFileManager.defaultManager contentsOfDirectoryAtURL:playerDirectory()
+            includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]) {
+            NSDictionary *entry = playerSummary(SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:file])));
+            if (!track || ([entry[@"track"] isEqual:track] && [entry[@"language"] isEqual:language]))
+                [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        }
         for (NSURL *file in [NSFileManager.defaultManager contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil
                                                                             options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]) {
-            if (!prefix || [file.lastPathComponent hasPrefix:prefix]) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+            if ([file.pathExtension isEqual:@"json"] && (!prefix || [file.lastPathComponent hasPrefix:prefix]))
+                [NSFileManager.defaultManager removeItemAtURL:file error:nil];
         }
     });
 }

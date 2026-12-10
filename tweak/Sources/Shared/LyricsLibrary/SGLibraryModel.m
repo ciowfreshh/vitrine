@@ -145,10 +145,13 @@ NSDictionary *SGLibraryTrack(id value, NSError **error) {
         [checked addObject:[line copy]];
     }
     // Construct the record from the schema. Unknown input members can never reach disk or an export.
-    return @{@"trackId": trackID, @"uri": uri, @"title": title, @"artists": [artists copy],
+    NSMutableDictionary *record = [@{@"trackId": trackID, @"uri": uri, @"title": title, @"artists": [artists copy],
              @"source": source, @"language": language, @"lines": [checked copy],
              @"status": lines.count ? (hasTranslation ? @"translated" : @"original") :
-                           ([status isEqual:@"error"] ? @"error" : @"missing")};
+                           ([status isEqual:@"error"] ? @"error" : @"missing")} mutableCopy];
+    NSString *sourceKey = nullableText(value[@"sourceKey"]);
+    if (sourceKey.length && text(sourceKey, 64)) record[@"sourceKey"] = sourceKey;
+    return record;
 }
 
 NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSError **error) {

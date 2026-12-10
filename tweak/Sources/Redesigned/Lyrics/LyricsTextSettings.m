@@ -1,4 +1,4 @@
-// Drag the three texts of a line into size order, largest first.
+// Drag the three texts into display order. Size is set separately for each text.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -14,7 +14,7 @@
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Text sizes";
+    self.title = @"Thứ tự hiển thị";
     return self;
 }
 
@@ -41,7 +41,7 @@
 }
 
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
-    return SGSectionHeader(table, @"Largest first");
+    return SGSectionHeader(table, @"Từ trên xuống dưới");
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
@@ -55,9 +55,8 @@
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = SGDequeueCell(table, @"text");
     SGRLyricsText text = _order[(NSUInteger)path.row].integerValue;
-    NSArray<NSString *> *sizes = @[@"Largest", @"Smaller", @"Smallest"];
     NSString *symbol = text == SGRLyricsTextLyrics ? @"music.mic" : text == SGRLyricsTextPronunciation ? @"character.phonetic" : @"character.bubble";
-    SGFillCell(cell, SGRLyricsTextName(text), sizes[MIN((NSUInteger)path.row, sizes.count - 1)], nil, symbol);
+    SGFillCell(cell, SGRLyricsTextName(text), nil, nil, symbol);
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     return cell;
 }
@@ -88,6 +87,35 @@
 
 @end
 
-SGModRow *SGRLyricsTextSizesRow(void) {
-    return SGPageRow(@"Text sizes", ^UIViewController *{ return [SGRLyricsTextPage new]; });
+static NSString *sizeKey(SGRLyricsText text) {
+    return text == SGRLyricsTextLyrics ? @"spotifyglass.redesign.lyrics.originalScale" :
+        @"spotifyglass.redesign.lyrics.translationScale";
+}
+
+CGFloat SGRLyricsTextScale(SGRLyricsText text) {
+    NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:sizeKey(text)];
+    return [value isKindOfClass:NSNumber.class] && value.doubleValue >= 0.65 && value.doubleValue <= 1.5 ?
+        value.doubleValue : 1;
+}
+
+static SGModRow *sizeRow(NSString *title, SGRLyricsText text) {
+    return SGSliderRow(title, nil, 0.65, 1.5, 0.05, ^double{ return SGRLyricsTextScale(text); },
+        ^(double value) {
+            [NSUserDefaults.standardUserDefaults setDouble:value forKey:sizeKey(text)];
+            [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil];
+        }, ^NSString *(double value) {
+            return [NSString stringWithFormat:@"%.0f%%", value * 100];
+        });
+}
+
+SGModSection *SGRLyricsTextSection(void) {
+    SGModRow *order = SGPageRow(@"Thứ tự hiển thị", ^UIViewController *{ return [SGRLyricsTextPage new]; });
+    SGModRow *reset = SGActionRow(@"Mặc định", @"Đặt lại cỡ lời gốc và bản dịch", ^{
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        [prefs removeObjectForKey:sizeKey(SGRLyricsTextLyrics)];
+        [prefs removeObjectForKey:sizeKey(SGRLyricsTextTranslation)];
+        [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil];
+    });
+    return SGSection(@"Chữ lời bài hát", @[order, sizeRow(@"Cỡ lời gốc", SGRLyricsTextLyrics),
+        sizeRow(@"Cỡ bản dịch", SGRLyricsTextTranslation), reset]);
 }

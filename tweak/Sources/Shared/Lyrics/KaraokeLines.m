@@ -308,15 +308,30 @@ static const CGFloat kSecondShare = 0.67, kThirdShare = 0.54;
 
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised {
+    return [self initWithSize:size order:order pronunciation:pronunciation translation:translation
+        romanised:romanised lyricsScale:0 translationScale:0];
+}
+
+- (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
+                   romanised:(BOOL)romanised lyricsScale:(CGFloat)lyricsScale translationScale:(CGFloat)translationScale {
     if (!(self = [super init])) return nil;
     CGFloat sizes[3] = {size, round(size * kSecondShare), round(size * kThirdShare)};
     NSUInteger spoken = [order indexOfObject:@(SGKaraokeTextPronunciation)];
-    if (romanised) _romanised = [UIFont systemFontOfSize:spoken > 0 && spoken < 3 ? sizes[spoken] : sizes[1] weight:UIFontWeightSemibold];
+    BOOL independentSizes = lyricsScale > 0 && translationScale > 0;
+    if (romanised) {
+        CGFloat points = !independentSizes && spoken > 0 && spoken < 3 ? sizes[spoken] : sizes[1];
+        _romanised = [UIFont systemFontOfSize:points weight:UIFontWeightSemibold];
+    }
     NSMutableArray<NSNumber *> *shown = [NSMutableArray array];
     for (NSUInteger place = 0; place < order.count && place < 3; place++) {
         SGKaraokeText text = order[place].integerValue;
         if ((text == SGKaraokeTextPronunciation && !pronunciation) || (text == SGKaraokeTextTranslation && !translation)) continue;
         CGFloat points = shown.count ? sizes[place] : size;
+        if (independentSizes) {
+            if (text == SGKaraokeTextLyrics) points = round(size * lyricsScale);
+            else if (text == SGKaraokeTextTranslation) points = round(size * kThirdShare * translationScale);
+            else points = sizes[1];
+        }
         UIFont *font = [UIFont systemFontOfSize:points weight:text == SGKaraokeTextTranslation ? UIFontWeightSemibold : UIFontWeightBold];
         if (text == SGKaraokeTextLyrics) _lyrics = font;
         else if (text == SGKaraokeTextPronunciation) _pronunciation = font;

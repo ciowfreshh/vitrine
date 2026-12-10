@@ -6,6 +6,10 @@ typedef void (^SGChatGPTTranslationDone)(NSArray<NSString *> *lines, SGTranslati
 typedef NS_ENUM(NSUInteger, SGChatGPTTranslationMode) {
     SGChatGPTManual, SGChatGPTRetranslate, SGChatGPTAutomatic, SGChatGPTQueued, SGChatGPTPreview
 };
+typedef NS_ENUM(NSUInteger, SGChatGPTPlayerJobState) {
+    SGChatGPTPlayerIdle, SGChatGPTPlayerPending, SGChatGPTPlayerRunning
+};
+extern NSNotificationName const SGChatGPTPlayerJobDidChange;
 
 // Main queue. A manual request starts fresh unless it is resuming its validated partial checkpoint.
 BOOL SGChatGPTChosen(void);
@@ -16,6 +20,12 @@ NSString *SGChatGPTErrorText(NSError *error);
 void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
                         SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done);
 void SGChatGPTCancelTranslation(NSString *track);
+void SGChatGPTCancelQueuedTranslation(NSString *track);
+void SGChatGPTCancelPlayerJob(NSString *track, NSString *language);
+void SGChatGPTResumePlayerJob(NSString *track, NSString *language);
+void SGChatGPTResumePlayerJobs(void);
+void SGChatGPTSuspendPlayerJobs(void);
+SGChatGPTPlayerJobState SGChatGPTPlayerState(NSString *track, NSString *language);
 void SGChatGPTForgetJobs(NSString *track, NSString *language);
 void SGChatGPTApplyTranslation(NSArray<SGKaraokeLine *> *lines, NSArray<NSString *> *translations);
 NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines);

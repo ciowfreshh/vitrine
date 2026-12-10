@@ -3,7 +3,9 @@
 @class UIViewController, SGKaraokeLine;
 UIViewController *SGLyricsLibraryPage(void);
 UIViewController *SGLibraryPlayingLyricsPage(void);
+void SGLibraryEditPlayingTranslation(NSString *track);
 BOOL SGLibraryExportOfflineArchive(NSURL *url, NSError **error);
+void SGLibraryMigrateLyricsCache(void);
 NSDictionary *SGLibraryImportOfflineArchive(NSURL *url, BOOL *recognized, NSError **error);
 NSArray<SGKaraokeLine *> *SGLibraryKaraokeLines(NSDictionary *record);
 // Retains separators and maps display order back to document indices for JSON/ZIP export.

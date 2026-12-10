@@ -245,6 +245,7 @@ UIViewController *SGLyricsSourcesPage(void);   // the ordered list on the Lyrics
 // LyricsPick.m. The source picked for a track from the redesigned player's ⋯, which may be lower in the order
 // than the one that answered (issue #67). The pick is a track's id against a source's key, kept until Spotify
 // quits; a track's walk asks its picked source first, the rest of the order after it. Main queue.
+#define SGKeyRememberLyricsSource @"spotifyglass.lyrics.rememberSource"
 NSString *SGLyricsChosenSource(NSString *trackID);
 // Every source in the order is asked for the track at once, the answers kept for the last few tracks, and
 // `done` gets the ones with lines, by key, when all have answered or `wait` has passed.

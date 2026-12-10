@@ -8,6 +8,8 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsLibrary/SGLibraryOriginal.h"
+#import "Shared/LyricsTranslation/SGTranslationAlignment.h"
+#import "Shared/LyricsTranslation/SGVietnameseLyrics.h"
 
 void SGSpclientHeaders(void (^completion)(NSDictionary *headers)) { completion(nil); }
 void SGLog(NSString *format, ...) {}
@@ -27,6 +29,34 @@ static void check(BOOL condition, NSString *message) {
 }
 
 static NSString *trackID(NSUInteger index) { return [NSString stringWithFormat:@"%022lu", (unsigned long)index]; }
+
+static void checkR6Lyrics(void) {
+    NSArray *from = @[
+        @{@"text": @"A different phrase", @"start_ms": @1000}, @{@"text": @"Hold on", @"start_ms": @4000},
+        @{@"text": @"Hold on", @"start_ms": @9000},
+    ];
+    NSArray *to = @[
+        @{@"text": @"A different phrase!", @"start_ms": @1400}, @{@"text": @"Hold on.", @"start_ms": @9400},
+        @{@"text": @"Unrelated", @"start_ms": @12400},
+    ];
+    NSArray *aligned = SGAlignLyricTranslations(from, @[@"Khác", @"Chờ nhé", @"Chờ thêm"], to, YES);
+    check([aligned isEqual:@[@"Khác", @"Chờ thêm", NSNull.null]], @"only the right timed occurrence reuses a repeated line");
+    NSArray *known = @[@"a", @"b", @"c", @"d", @"e", @"f", @"g", @"h"];
+    check(SGLibrarySameCollectionPrefix(known, [@[@"new"] arrayByAddingObjectsFromArray:known], NO) &&
+          !SGLibrarySameCollectionPrefix(known, @[@"a", @"b", @"c", @"d", @"e", @"f", @"g", @"x"], NO),
+          @"resume same liked collection after token rotation only when its ordered track anchor matches");
+    NSArray *rows = @[
+        @{@"id": @0, @"text": @"Người ơi, đừng giấu yêu thương", @"empty": @NO},
+        @{@"id": @1, @"text": @"Anh vẫn nhớ em, baby", @"empty": @NO},
+        @{@"id": @2, @"text": @"我爱你，好想你", @"empty": @NO},
+        @{@"id": @3, @"text": @"Em vẫn chờ so please come back", @"empty": @NO},
+        @{@"id": @4, @"text": @"Don't go", @"empty": @NO},
+        @{@"id": @5, @"text": @"♪", @"empty": @YES},
+    ];
+    check(SGVietnameseTranslationTarget(@"vi-VN") &&
+          [[SGVietnameseTranslationRows(rows, @"vi") valueForKey:@"id"] isEqual:@[@2, @3, @4]],
+          @"Vietnamese batches target the foreign and meaningful mixed lines");
+}
 
 @interface SGLibraryScanner (TestHooks)
 - (SGLibraryStore *)store;
@@ -346,9 +376,11 @@ int main(void) {
         check(overlay.count == 2 && overlay[0].words == scanLines[0].words &&
               [overlay[0].translation isEqual:@"Dòng thứ nhất"] && [overlay[1].translation isEqual:@"Dòng điệp khúc"],
               @"inline player displays the imported translations on separate original lines");
-        NSArray *differentOriginal = @[scanLines[0]];
-        check(SGLibraryOverlayTranslations(differentOriginal, importedLines) == differentOriginal,
-              @"a different source keeps its original lyrics in the player");
+        NSArray *alternate = @[scanLines[0]];
+        NSArray<SGKaraokeLine *> *partial = SGLibraryOverlayTranslations(alternate, importedLines);
+        check(partial.firstObject.words == scanLines[0].words && [partial.firstObject.translation isEqual:@"Dòng thứ nhất"],
+              @"an alternate source keeps its original timing while reusing a matching translation");
+        checkR6Lyrics();
         check(!SGLibrarySpotifyOriginal(fixture(13), @{@"lyrics": @{@"lines": @[]}}), @"empty network lyrics stay missing");
         [NSFileManager.defaultManager removeItemAtURL:root error:nil];
         puts("PASS: Spotify original lyrics fixture and inline translations; 2100 tracks, JSON/ZIP round trip, playback line timing, missing, duplicates, invalid data, deletion and resume");

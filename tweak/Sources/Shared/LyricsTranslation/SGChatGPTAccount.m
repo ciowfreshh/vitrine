@@ -148,6 +148,10 @@ static NSDictionary *clearTokens(NSDictionary *record) {
 - (NSString *)clientID { return SGChatGPTString(_vault[@"active"]); }
 - (NSDictionary *)accounts { return SGChatGPTDictionary(_vault[@"accounts"]); }
 - (NSDictionary *)record { return self.clientID ? SGChatGPTDictionary(self.accounts[self.clientID]) : nil; }
+- (NSString *)accountBinding {
+    NSString *client = self.clientID, *subject = SGChatGPTString([self record][@"sub"]);
+    return client.length && subject.length ? SGChatGPTJSONHash(@[client, subject]) : nil;
+}
 - (NSString *)email { return SGChatGPTString([self record][@"email"]); }
 - (BOOL)signedIn { return !_vaultFailed && SGChatGPTValidToken(SGChatGPTString([self record][@"idToken"])); }
 - (BOOL)planGranted { return self.signedIn && SGChatGPTGranted(SGChatGPTString([self record][@"scopes"])); }

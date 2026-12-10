@@ -312,6 +312,12 @@ NSDictionary *SGChatGPTResponseBody(NSString *model, NSString *effort, NSString 
         @"before resolving idioms and recurring phrases. Keep changes in speaker and emotional progression; do not invent pronouns or details that the prompt and context do not support. "
         @"If present, {language} denotes target_language and {count} denotes the number of target_ids. "
         @"Use style_hint only where compatible with the user's prompt.";
+    if ([song[@"translate_foreign_only"] isEqual:@YES]) {
+        core = [core stringByAppendingString:@" For this Vietnamese batch, translate only meaningful non-Vietnamese content. "
+                @"Within a mixed line, return only translations of its foreign phrases, in order, without copying parts "
+                @"already in Vietnamese. If the target line is already Vietnamese or contains only ad-libs or names, "
+                @"return an empty translation for that ID. Render all translated text in Vietnamese."];
+    }
     NSMutableDictionary *body = [@{@"model": model, @"store": @NO, @"stream": @YES,
         @"instructions": [NSString stringWithFormat:@"%@\n\nUser translation prompt:\n%@", core, prompt],
         @"input": @[@{@"role": @"user", @"content": songJSON}]} mutableCopy];
@@ -342,7 +348,8 @@ NSArray<NSString *> *SGChatGPTReadTranslations(NSString *text, NSArray<NSDiction
             translation.length > 12000) return nil;
         BOOL blank = [expected[i][@"empty"] boolValue];
         if (blank ? translation.length != 0 :
-            ![translation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length) return nil;
+            (![expected[i][@"allow_blank"] boolValue] &&
+             ![translation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length)) return nil;
         [out addObject:translation];
     }
     return out;

@@ -18,6 +18,28 @@ static NSDictionary *cachedOriginal(NSString *trackID) {
     return SGLibraryOriginalFromLines(song, cached.karaokeLines, cached.provider);
 }
 
+void SGLibraryMigrateLyricsCache(void) {
+    static BOOL requested;
+    if (requested || [NSUserDefaults.standardUserDefaults boolForKey:@"spotifyglass.synaLibrary.importedLyricsCache"]) return;
+    requested = YES;
+    dispatch_async(SGLibraryQueue(), ^{
+        SGLibraryStore *store = SGLibraryLocalStore();
+        BOOL success = YES, changed = NO;
+        for (NSString *track in SGLyricsCachedTrackIDs()) @autoreleasepool {
+            if (!SGLibraryTrackID(track) || SGLibraryHasNamedLyrics([store track:track error:nil])) continue;
+            NSDictionary *original = cachedOriginal(track);
+            if (!SGLibraryHasNamedLyrics(original)) continue;
+            if ([store save:original error:nil]) changed = YES;
+            else success = NO;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            requested = NO;
+            if (success) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"spotifyglass.synaLibrary.importedLyricsCache"];
+            if (changed) [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
+        });
+    });
+}
+
 BOOL SGLibraryExportOfflineArchive(NSURL *url, NSError **error) {
     SGLibraryStore *store = SGLibraryLocalStore();
     NSMutableOrderedSet<NSString *> *tracks = [NSMutableOrderedSet orderedSet];

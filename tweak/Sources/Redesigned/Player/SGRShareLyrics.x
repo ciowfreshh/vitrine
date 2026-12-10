@@ -1,9 +1,13 @@
 #import <Photos/Photos.h>
 #import <objc/runtime.h>
+#include <math.h>
+#include <stdlib.h>
 
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Navigation/Links.h"
+#import "Shared/Lyrics/Lyrics.h"
+#import "Player.h"
 #import "Shared/Player/PlayerState.h"
 #import "SGRShareLyrics.h"
 
@@ -75,11 +79,98 @@ static UIViewController *visibleController(void) {
 static BOOL selectorView(UIView *view) {
     if (!isVisible(view)) return NO;
     NSString *name = NSStringFromClass(view.class);
-    if ([name containsString:@"ShareSelectorPage"] || [name containsString:@"ShareSelectorView"]) return YES;
+    if ([name containsString:@"ShareSelectorPage"] || [name containsString:@"ShareSelectorView"] ||
+        [name isEqual:@"Lyrics_SelectionImpl.LyricsPickerView"] || [name isEqual:@"_TtC20Lyrics_SelectionImpl16LyricsPickerView"]) return YES;
     NSString *identifier = view.accessibilityIdentifier;
     if ([identifier isEqual:@"sShareSelectorBackButton"] || [identifier isEqual:@"sShareSelectorContinue"]) return YES;
     for (UIView *child in view.subviews) if (selectorView(child)) return YES;
     return NO;
+}
+
+static NSUInteger shareRequest;
+
+@interface SGRShareSelection : NSObject
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic) NSUInteger index, count, step;
+@end
+@implementation SGRShareSelection
+@end
+
+static BOOL lyricCell(UIView *view) {
+    NSString *name = NSStringFromClass(view.class);
+    return [name containsString:@"LyricsCell"] && ([name containsString:@"Lyrics_TextElement"] ||
+        [name containsString:@"Lyrics_TextComponent"]);
+}
+
+static UITableView *pickerTable(UIView *view) {
+    if (!isVisible(view)) return nil;
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *table = (UITableView *)view;
+        for (UITableViewCell *cell in table.visibleCells) if (lyricCell(cell)) return table;
+    }
+    for (UIView *child in view.subviews) {
+        UITableView *found = pickerTable(child);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static BOOL displaysLine(UIView *view, NSString *folded) {
+    if (!isVisible(view)) return NO;
+    NSString *text = [view isKindOfClass:UILabel.class] ? [(UILabel *)view text] : view.accessibilityLabel;
+    if (text.length && [SGLyricsBareText(text) isEqual:folded]) return YES;
+    for (UIView *child in view.subviews) if (displaysLine(child, folded)) return YES;
+    return NO;
+}
+
+static BOOL selectNativeLine(UITableView *table, NSIndexPath *path) {
+    UITableViewCell *cell = [table cellForRowAtIndexPath:path];
+    if (!lyricCell(cell) || !cell.userInteractionEnabled) return NO;
+    if (cell.selected || (cell.accessibilityTraits & UIAccessibilityTraitSelected)) return YES;
+    if (activateControl(cell)) return YES;
+    id<UITableViewDelegate> delegate = table.delegate;
+    if (![delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)]) return NO;
+    if ([delegate respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)] &&
+        ![[delegate tableView:table willSelectRowAtIndexPath:path] isEqual:path]) return NO;
+    [table selectRowAtIndexPath:path animated:NO scrollPosition:UITableViewScrollPositionNone];
+    [delegate tableView:table didSelectRowAtIndexPath:path];
+    return YES;
+}
+
+// The picker belongs to Spotify. Match the actual text its cell presents before dispatching its own selection action.
+static void preselectNativeLine(NSString *trackURI, NSUInteger request, SGRShareSelection *line, NSUInteger attempts) {
+    if (!attempts || request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
+    UIView *root = visibleController().viewIfLoaded;
+    UITableView *table = selectorView(root) ? pickerTable(root) : nil;
+    if (table && (table.dragging || table.decelerating || table.indexPathsForSelectedRows.count)) return;
+    if (table.numberOfSections == 1 && [table numberOfRowsInSection:0] > 0) {
+        NSInteger rows = [table numberOfRowsInSection:0];
+        NSInteger expected = MIN((NSUInteger)rows - 1, line.index);
+        if (line.count > 1 && rows != (NSInteger)line.count)
+            expected = lround((double)line.index * (rows - 1) / (line.count - 1));
+        NSIndexPath *best = nil;
+        NSInteger distance = NSIntegerMax;
+        for (NSIndexPath *path in table.indexPathsForVisibleRows) {
+            UITableViewCell *cell = [table cellForRowAtIndexPath:path];
+            if (!lyricCell(cell) || !displaysLine(cell, line.text)) continue;
+            NSInteger delta = labs(path.row - expected);
+            if (delta < distance) { distance = delta; best = path; }
+        }
+        if (best && (line.step >= 2 || distance == 0) && selectNativeLine(table, best)) return;
+        if (line.step >= 9) {
+            UIControl *next = (UIControl *)viewWithIdentifier(root, [NSSet setWithObject:@"sShareSelectorContinue"]);
+            if ([next isKindOfClass:UIControl.class] && !next.enabled)
+                shareMessage(visibleController(), @"Share lyrics", @"Hãy chọn dòng cần chia sẻ trong Spotify.");
+            return;
+        }
+        static const NSInteger shifts[] = {0, 0, -6, 6, -12, 12, -20, 20, 0};
+        NSInteger row = MAX(0, MIN(rows - 1, expected + shifts[line.step++]));
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]
+            atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 135 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        preselectNativeLine(trackURI, request, line, attempts - 1);
+    });
 }
 
 @interface SGRShareReturn : NSObject
@@ -92,7 +183,6 @@ static BOOL selectorView(UIView *view) {
 @end
 
 static SGRShareReturn *shareReturn;
-static NSUInteger shareRequest;
 
 static void closeIntermediate(SGRShareReturn *flow) {
     UIViewController *controller = visibleController();
@@ -146,7 +236,7 @@ static void watchReturn(SGRShareReturn *flow) {
     });
 }
 
-static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts) {
+static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts, SGRShareSelection *line) {
     if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) {
         if (request == shareRequest) shareReturn = nil;
         return;
@@ -167,6 +257,7 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
         @"Components.UI.LyricsControlsView.ShareButton", @"Components.UI.LyricsControlsView.ShareChip"]]);
     if (activateControl(share)) {
         flow.sharePressed = YES;
+        if (line) preselectNativeLine(trackURI, request, line, 24);
         return;
     }
     if (!attempts) {
@@ -177,11 +268,11 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        activateNativeShare(trackURI, request, attempts - 1);
+        activateNativeShare(trackURI, request, attempts - 1, line);
     });
 }
 
-void SGRShareLyrics(NSString *trackURI) {
+static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
     if (![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
     NSUInteger request = ++shareRequest;
     shareReturn = nil;
@@ -197,7 +288,23 @@ void SGRShareLyrics(NSString *trackURI) {
         shareReturn.deadline = CACurrentMediaTime() + 600;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        activateNativeShare(trackURI, request, 18);
+        activateNativeShare(trackURI, request, 18, line);
+    });
+}
+
+void SGRShareLyrics(NSString *trackURI) {
+    shareLyrics(trackURI, nil);
+}
+
+void SGRShareLyricsLine(NSString *trackURI, NSString *text, NSUInteger index, NSUInteger count) {
+    NSString *folded = SGLyricsBareText(text);
+    if (!folded.length || index >= count) return;
+    SGRShareSelection *line = [SGRShareSelection new];
+    line.text = folded;
+    line.index = index;
+    line.count = count;
+    SGRPlayerAfterLandscape(^{
+        shareLyrics(trackURI, line);
     });
 }
 

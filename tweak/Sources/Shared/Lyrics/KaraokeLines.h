@@ -65,6 +65,8 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 @property (nonatomic) BOOL backingOnCue;
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised;
+- (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
+                   romanised:(BOOL)romanised lyricsScale:(CGFloat)lyricsScale translationScale:(CGFloat)translationScale;
 @end
 
 // Where each line starts in a stack of `lines` as wide as `width`, `gap` apart, and one more: where the stack

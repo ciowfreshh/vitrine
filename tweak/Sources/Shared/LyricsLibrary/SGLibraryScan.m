@@ -105,6 +105,17 @@ static NSString *scanSessionScope(NSDictionary *headers) {
     return scope;
 }
 
+BOOL SGLibrarySameCollectionPrefix(NSArray<NSString *> *known, NSArray<NSString *> *current, BOOL complete) {
+    if (known.count < 8) return complete && known.count && [known isEqualToArray:current];
+    if (current.count < 8) return NO;
+    NSArray *anchor = [known subarrayWithRange:NSMakeRange(0, 8)];
+    // A few tracks may have been liked since the checkpoint. Require the whole ordered anchor.
+    for (NSUInteger i = 0; i <= MIN(8, current.count - 8); i++) {
+        if ([anchor isEqualToArray:[current subarrayWithRange:NSMakeRange(i, 8)]]) return YES;
+    }
+    return NO;
+}
+
 NSArray *SGLibraryCollectionPage(id json, NSString **next, NSError **error) {
     *next = nil;
     NSDictionary *response = dict(json);
@@ -201,7 +212,7 @@ static NSURLSession *scanSession(void) {
     NSMutableOrderedSet<NSString *> *_tracks;
     NSMutableSet<NSString *> *_pages;
     NSUInteger _generation, _processed, _failed, _missing, _original, _translated;
-    BOOL _hasHeaders;
+    BOOL _restart;
     BOOL _contextFallback, _pagesComplete, _retrying, _paused, _complete, _requestedLyrics;
     NSUInteger _total;
     NSMutableOrderedSet<NSString *> *_deferred;
@@ -237,60 +248,96 @@ static NSURLSession *scanSession(void) {
     [self stop:@"Đã tạm dừng. Quét tiếp sẽ xử lý từ bài đang chờ."];
 }
 
+- (void)suspendForBackground {
+    if (_running) [self stop:@"Quét đang chờ. Vitrine sẽ tiếp tục từ tiến độ đã lưu."];
+}
+
 - (void)startWithSource:(NSURL *)source {
-    [self startWithSource:source automatically:NO];
+    [self startWithSource:source automatically:NO restart:NO];
+}
+
+- (void)rescanWithSource:(NSURL *)source {
+    [self startWithSource:source automatically:NO restart:YES];
 }
 
 - (void)resumeIfNeeded {
     NSUserDefaults *preferences = NSUserDefaults.standardUserDefaults;
     if (![preferences boolForKey:resumeKey]) return;
     NSString *address = [preferences stringForKey:SGLibrarySourcePreference];
-    [self startWithSource:address.length ? [NSURL URLWithString:address] : nil automatically:YES];
+    [self startWithSource:address.length ? [NSURL URLWithString:address] : nil automatically:YES restart:NO];
 }
 
-- (void)startWithSource:(NSURL *)source automatically:(BOOL)automatic {
+- (void)startWithSource:(NSURL *)source automatically:(BOOL)automatic restart:(BOOL)restart {
     if (_running) return;
     _planID = nil;
     _source = [source copy];
+    _restart = restart;
     if (!_notBefore) _notBefore = [NSMutableDictionary dictionary];
     _running = YES;
-    _hasHeaders = NO;
+    if (!automatic) [NSUserDefaults.standardUserDefaults setBool:YES forKey:resumeKey];
     NSUInteger generation = ++_generation;
     [self report:@"Đang kết nối với Bài hát đã thích…"];
+    __block BOOL receivedHeaders = NO;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (generation == self->_generation && !self->_hasHeaders) {
-            [self stop:@"Đang chờ phiên Spotify. Mở lại ứng dụng để quét tiếp."];
-        }
+        if (generation == self->_generation && !receivedHeaders)
+            [self report:@"Đang chờ Spotify kết nối để tự quét tiếp…"];
     });
     SGSpclientHeaders(^(NSDictionary *headers) {
         if (generation != self->_generation) return;
-        self->_hasHeaders = YES;
+        receivedHeaders = YES;
         [self request:[NSURL URLWithString:@"https://api.spotify.com/v1/me"] headers:headers done:^(id json, NSInteger status) {
             NSString *account = string(dict(json)[@"id"]);
             if (account.length && [account lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 256) {
-                [self openAccount:account headers:headers automatically:automatic];
+                [self openAccount:account headers:headers automatically:automatic witnessed:NO];
                 return;
             }
             [self request:[NSURL URLWithString:fallbackCollection] headers:headers done:^(id collection, NSInteger collectionStatus) {
                 if (generation != self->_generation) return;
-                NSString *owner = SGLibraryCollectionOwner(collection);
-                NSString *playing = SGKaraokeCollectionContext();
-                if (!owner && playing) owner = SGLibraryCollectionOwner(@{@"uri": playing});
-                if (!owner.length && collectionStatus == 200) {
-                    NSString *next = nil;
-                    if (SGLibraryCollectionPage(collection, &next, nil)) owner = scanSessionScope(headers);
+                NSString *next = nil;
+                NSArray *tracks = collectionStatus == 200 ? SGLibraryCollectionPage(collection, &next, nil) : nil;
+                if (tracks) {
+                    NSString *owner = SGLibraryCollectionOwner(collection) ?: scanSessionScope(headers);
+                    if (owner.length) {
+                        [self openCollection:owner ids:[tracks valueForKey:@"trackId"] next:next checks:0
+                                     headers:headers automatically:automatic];
+                        return;
+                    }
                 }
-                if (owner.length) [self openAccount:owner headers:headers automatically:automatic];
-                else [self stop:[NSString stringWithFormat:@"Spotify chưa trả được danh sách Bài hát đã thích hợp lệ (hồ sơ %ld, thư viện %ld). Tiến độ đã lưu vẫn còn.",
-                                 (long)status, (long)collectionStatus]];
+                [self stop:[NSString stringWithFormat:@"Spotify chưa trả được danh sách Bài hát đã thích hợp lệ (hồ sơ %ld, thư viện %ld). Tiến độ đã lưu vẫn còn.",
+                            (long)status, (long)collectionStatus]];
             }];
         }];
     });
 }
 
-- (void)openAccount:(NSString *)account headers:(NSDictionary *)headers automatically:(BOOL)automatic {
+- (void)openCollection:(NSString *)account ids:(NSArray *)ids next:(NSString *)next checks:(NSUInteger)checks
+               headers:(NSDictionary *)headers automatically:(BOOL)automatic {
     NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:lastAccountKey];
-    if (automatic && previous.length && ![previous isEqual:account]) {
+    BOOL rotated = [previous hasPrefix:@":session:"] && ![previous isEqual:account];
+    if (rotated && !_restart) {
+        NSDictionary *plan = [[self store] scanRecord:@"plan" account:previous error:nil];
+        NSArray *known = list(plan[@"tracks"]);
+        if (SGLibrarySameCollectionPrefix(known, ids, !next.length)) {
+            [self openAccount:previous headers:headers automatically:automatic witnessed:YES];
+            return;
+        }
+        NSURL *page = SGLibrarySpotifyPageURL(next);
+        if (page && ids.count < 8 && checks < 3) {
+            [self request:page headers:headers done:^(id json, NSInteger status) {
+                NSString *following = nil;
+                NSArray *tracks = status == 200 ? SGLibraryCollectionPage(json, &following, nil) : nil;
+                NSArray *combined = tracks ? [ids arrayByAddingObjectsFromArray:[tracks valueForKey:@"trackId"]] : ids;
+                [self openCollection:account ids:combined next:following checks:checks + 1 headers:headers automatically:automatic];
+            }];
+            return;
+        }
+    }
+    [self openAccount:account headers:headers automatically:automatic witnessed:rotated];
+}
+
+- (void)openAccount:(NSString *)account headers:(NSDictionary *)headers automatically:(BOOL)automatic witnessed:(BOOL)witnessed {
+    NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:lastAccountKey];
+    if (automatic && previous.length && ![previous isEqual:account] && !witnessed) {
         [self stop:@"Tài khoản Spotify đã thay đổi. Hãy mở Thư viện để chọn lượt quét."];
         return;
     }
@@ -306,13 +353,19 @@ static NSURLSession *scanSession(void) {
     NSString *planID = string(plan[@"id"]);
     if (![progress[@"id"] isEqual:planID ?: @""]) progress = nil;
     BOOL finished = [progress[@"complete"] boolValue];
-    if (automatic && (!planID.length || finished || [progress[@"paused"] boolValue])) {
+    if (automatic && (finished || [progress[@"paused"] boolValue])) {
+        [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
         _running = NO;
         [self report:finished ? @"Đã quét xong Bài hát đã thích." : nil];
         return;
     }
-    _planID = finished || !planID.length ? NSUUID.UUID.UUIDString : planID;
-    if (finished || !planID.length) {
+    if (finished && !_restart) {
+        [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
+        [self stop:@"Đã quét xong Bài hát đã thích. Chọn Quét lại để cập nhật danh sách."];
+        return;
+    }
+    _planID = _restart || !planID.length ? NSUUID.UUID.UUIDString : planID;
+    if (_restart || !planID.length) {
         plan = nil;
         progress = nil;
     }
@@ -334,7 +387,10 @@ static NSURLSession *scanSession(void) {
     if (!plan && ![self savePlan]) return;
     if (![self saveProgress]) return;
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:resumeKey];
-    if (_pagesComplete) [self processNextWithHeaders:headers];
+    if (_pagesComplete) {
+        [self report:[NSString stringWithFormat:@"Tiếp tục từ %lu/%lu bài.", (unsigned long)_processed, (unsigned long)_total]];
+        [self processNextWithHeaders:headers];
+    }
     else [self fetchPage:SGLibrarySpotifyPageURL(_nextPage) headers:headers];
 }
 

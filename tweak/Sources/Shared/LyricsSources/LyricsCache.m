@@ -211,7 +211,7 @@ static NSString *summary(void) {
 }
 
 SGModRow *SGSavedLyricsRow(void) {
-    return SGStatActionRow(@"Saved lyrics", @"Songs played before show their lyrics without asking a source",
+    return SGStatActionRow(@"Bộ nhớ đệm lời (tối đa 500)", @"Xem lời đã lưu lâu dài trong Thư viện bản dịch",
                            ^NSString *{ return summary(); }, ^{
         if (!files().count) return;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Delete saved lyrics?"

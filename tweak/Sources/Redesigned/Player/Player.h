@@ -190,6 +190,7 @@ UIView *SGRPlayerEncoreGlyphIn(SGRGlyphButton *button, NSString *name);
 // lyrics next open or the player next changes.
 #define SGRKeyLyricsKeepAwake @"spotifyglass.redesign.lyrics.keepAwake"
 void SGRPlayerShowLandscape(BOOL show);
+void SGRPlayerAfterLandscape(dispatch_block_t action);
 // The playing track's lines came in, or turned out to be none: the landscape screen lays out for it.
 void SGRPlayerLandscapeLinesChanged(void);
 

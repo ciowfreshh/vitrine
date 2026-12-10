@@ -25,6 +25,7 @@ static const CGFloat kBareInfoWidth = 300, kBareControlsWidth = 200;
 static const NSTimeInterval kLandscapeRest = 4;
 
 static UIWindow *sg_window;
+static dispatch_block_t sg_afterLandscape;
 // Shut from the screen: turning the phone again does not reopen it until it has stood upright.
 static BOOL sg_shut;
 
@@ -64,6 +65,7 @@ static void coverWith(UIWindow *window) {
     NSTimer *_rest;
     UITapGestureRecognizer *_hide;   // only while the controls are up
     SGRLandscapeWakeView *_shield;                 // only while they are not: the touch that brings them back
+    BOOL _controlsResting;
     BOOL _bare;                      // the track playing has no lines: the cover takes the screen
 }
 
@@ -192,12 +194,19 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     CGFloat textHeight = MAX(titleHeight + artistHeight, kControlSide), controlsHeight = kControlSide;
     CGFloat side = MIN(column - kSide, safe.size.height - 2 * kSide - textHeight - controlsHeight - 2 * kCoverGap);
     BOOL centered = SGInt(SGRKeyLandscapeCenteredCover, 0) == 1;
+    CGFloat top = CGRectGetMidY(safe) - (side + kCoverGap + textHeight + kCoverGap + controlsHeight) / 2;
     if (centered) {
-        // Reserve room below the vertically centered cover for any labels or controls.
-        side = MAX(0, MIN(side, safe.size.height - 2 * (kCoverGap * 2 + textHeight + controlsHeight + 4)));
+        BOOL title = !_controlsResting || SGInt(SGRKeyLandscapeKeepTitle, 1) == 1;
+        BOOL artist = !_controlsResting || SGInt(SGRKeyLandscapeKeepArtist, 1) == 1;
+        BOOL close = !_controlsResting || SGInt(SGRKeyLandscapeKeepClose, 0) == 1;
+        BOOL play = !_controlsResting || SGInt(SGRKeyLandscapeKeepPlayback, 0) == 1;
+        CGFloat visibleText = title || artist || close ? textHeight + kCoverGap : 0;
+        CGFloat visibleControls = play ? controlsHeight + kCoverGap : 0;
+        CGFloat below = visibleText + visibleControls;
+        side = MAX(0, MIN(column - kSide, safe.size.height - 2 * kSide - below));
+        top = MIN(CGRectGetMidY(safe) - side / 2, CGRectGetMaxY(safe) - kSide - side - below);
+        textHeight = visibleText ? textHeight : -kCoverGap;
     }
-    CGFloat top = centered ? CGRectGetMidY(safe) - side / 2 :
-        CGRectGetMidY(safe) - (side + kCoverGap + textHeight + kCoverGap + controlsHeight) / 2;
     _cover.frame = CGRectMake(left + (centered ? (column - kSide - side) / 2 : 0), top, side, side);
     // The close button at the text's trailing end, its glyph (about 20pt in the 44pt square) at the cover's edge.
     CGFloat textTop = CGRectGetMaxY(_cover.frame) + kCoverGap;
@@ -346,6 +355,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
 - (void)setControlsShown:(BOOL)shown {
     [_rest invalidate];
     _rest = nil;
+    _controlsResting = !shown;
     _hide.enabled = shown;
     if (shown) [_shield removeFromSuperview];
     else if (!_shield.superview) {
@@ -368,6 +378,8 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
         if (keepClose) [reachable addObject:self->_close];
         if (keepExtras) [reachable addObjectsFromArray:self->_lyrics.extraControlViews];
         self->_shield.reachable = reachable;
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
     }, nil);
     if (shown) [self restartRest];
 }
@@ -469,9 +481,19 @@ void SGRPlayerShowLandscape(BOOL show) {
                     break;
                 }
             }
+            dispatch_block_t after = sg_afterLandscape;
+            sg_afterLandscape = nil;
+            if (after) dispatch_async(dispatch_get_main_queue(), after);
         });
         SGLog(@"redesign player: the lyrics turn back");
     }
+}
+
+void SGRPlayerAfterLandscape(dispatch_block_t action) {
+    if (!sg_window) { action(); return; }
+    sg_shut = YES;
+    sg_afterLandscape = [action copy];
+    SGRPlayerShowLandscape(NO);
 }
 
 static void orientationChanged(void) {

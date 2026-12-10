@@ -22,6 +22,7 @@
 #import "SGRShareLyrics.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
@@ -405,6 +406,13 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     }
     UIAction *shareLyrics = shareLyricsItem();
     if (shareLyrics) [items addObject:shareLyrics];
+    NSString *track = SGKaraokePlayingTrack();
+    if (SGKaraokeLinesForTrack(track).count) {
+        [items addObject:[UIAction actionWithTitle:@"Chỉnh sửa bản dịch" image:symbol(@"pencil") identifier:nil
+            handler:^(__unused UIAction *action) {
+                dispatch_async(dispatch_get_main_queue(), ^{ SGLibraryEditPlayingTranslation(track); });
+            }]];
+    }
     UIAction *lyrics = lyricsSourceItem(sg_moreButton);
     if (lyrics) [items addObject:lyrics];
     UIMenu *timing = lyricsTimingItem(nil);

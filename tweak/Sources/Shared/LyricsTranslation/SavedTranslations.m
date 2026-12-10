@@ -4,7 +4,9 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "LyricsTranslation.h"
 #import "SGChatGPTTranslation.h"
+#import "SGTranslationAlignment.h"
 #import "Shared/LyricsLibrary/SGLibraryModel.h"
+#include <stdint.h>
 
 // Retain the existing translation files when upgrading from the cache-based store.
 static NSURL *folder(void) {
@@ -51,34 +53,146 @@ NSDictionary<NSString *, NSString *> *SGSavedTranslationLines(id json, SGTransla
     return lines;
 }
 
+static NSArray<NSDictionary *> *alignmentRows(NSArray<SGKaraokeLine *> *lines) {
+    NSMutableArray *rows = [NSMutableArray arrayWithCapacity:lines.count];
+    for (SGKaraokeLine *line in lines) {
+        [rows addObject:@{@"text": SGKaraokeLineText(line) ?: @"", @"start_ms": @(line.start), @"timing": @(line.timing)}];
+    }
+    return rows;
+}
+
+static NSArray *checkedAnchors(id input) {
+    NSArray *rows = SGChatGPTArray(input);
+    if (!rows.count || rows.count > 4000) return nil;
+    NSMutableArray *verified = [NSMutableArray arrayWithCapacity:rows.count];
+    for (id value in rows) {
+        NSDictionary *row = SGChatGPTDictionary(value);
+        NSString *text = SGChatGPTString(row[@"text"]);
+        id time = row[@"start_ms"], timing = row[@"timing"];
+        if (!text || text.length > 16000 || ![time isKindOfClass:NSNumber.class] || [time doubleValue] < 0 ||
+            [time doubleValue] > INT32_MAX || ![timing isKindOfClass:NSNumber.class] || [timing integerValue] < 0 ||
+            [timing integerValue] > 2) return nil;
+        [verified addObject:@{@"text": text, @"start_ms": @([time integerValue]), @"timing": @([timing integerValue])}];
+    }
+    return verified;
+}
+
+static NSArray *checkedEdits(id input) {
+    NSArray *values = SGChatGPTArray(input);
+    if (!values.count || values.count > 4000) return nil;
+    NSMutableArray *edits = [NSMutableArray array];
+    for (id value in values) {
+        NSDictionary *edit = SGChatGPTDictionary(value);
+        NSString *hash = SGChatGPTString(edit[@"hash"]), *text = SGChatGPTString(edit[@"translation"]);
+        NSDictionary *row = SGChatGPTDictionary(edit[@"row"]);
+        NSArray *checked = row ? checkedAnchors(@[row]) : nil;
+        id index = edit[@"index"];
+        if (hash.length != 64 || !text || text.length > 12000 || !checked.count ||
+            ![index isKindOfClass:NSNumber.class] || [index integerValue] < 0 || [index integerValue] >= 4000) continue;
+        [edits addObject:@{@"hash": hash, @"index": @([index integerValue]), @"translation": text, @"row": checked[0]}];
+    }
+    return edits.count ? edits : nil;
+}
+
+static NSArray *resolve(NSDictionary *json, NSArray<SGKaraokeLine *> *lines, SGTranslationSource **source) {
+    if (!json || !lines.count) return nil;
+    NSDictionary *saved = SGSavedTranslationLines(json, source);
+    NSArray *ordered = SGChatGPTArray(json[@"ordered"]);
+    NSArray *edits = SGChatGPTArray(json[@"edits"]);
+    NSArray *anchors = SGChatGPTArray(json[@"anchors"]);
+    NSString *hash = SGChatGPTLyricsHash(lines);
+    NSDictionary *metadata = SGChatGPTDictionary(json[@"metadata"]);
+    BOOL share = SGFlag(SGKeyReuseTranslationsAcrossSources, YES);
+    BOOL exact = ordered.count == lines.count && [metadata[@"lyrics_hash"] isEqual:hash] && hash;
+    NSArray *current = alignmentRows(lines);
+    NSMutableArray *result = nil;
+    if (exact) result = [ordered mutableCopy];
+    else if (share && anchors.count && anchors.count == ordered.count)
+        result = [SGAlignLyricTranslations(anchors, ordered, current, YES) mutableCopy];
+
+    if (!result) {
+        result = [NSMutableArray arrayWithCapacity:lines.count];
+        // R5 lacked ordered source rows for cross-source reuse. Only use an unambiguous text key.
+        NSMutableDictionary *byKey = [NSMutableDictionary dictionary];
+        NSMutableDictionary *occurrences = [NSMutableDictionary dictionary];
+        if (share) {
+            for (NSString *text in saved) {
+                NSString *value = SGChatGPTString(saved[text]), *key = SGTranslationLineKey(text);
+                if (value && key.length) byKey[key] = byKey[key] && ![byKey[key] isEqual:value] ? NSNull.null : value;
+            }
+            for (NSDictionary *row in current) {
+                NSString *key = SGTranslationLineKey(row[@"text"]);
+                if (key.length) occurrences[key] = @([occurrences[key] unsignedIntegerValue] + 1);
+            }
+        }
+        for (NSDictionary *row in current) {
+            NSString *key = SGTranslationLineKey(row[@"text"]);
+            NSString *value = !ordered.count ? SGChatGPTString(saved[row[@"text"]]) : nil;
+            if (!value && [occurrences[key] unsignedIntegerValue] == 1) value = SGChatGPTString(byKey[key]);
+            [result addObject:value ?: NSNull.null];
+        }
+    }
+
+    if (edits.count) {
+        // A manual correction wins over provider/model data. Only a same-source edit may be applied by index.
+        if (share) {
+            NSMutableDictionary *bySource = [NSMutableDictionary dictionary];
+            NSMutableArray *sources = [NSMutableArray array];
+            for (NSDictionary *edit in edits.reverseObjectEnumerator) {
+                NSString *key = edit[@"hash"];
+                if ([key isEqual:hash]) continue;
+                if (!bySource[key]) {
+                    bySource[key] = [NSMutableArray array];
+                    [sources addObject:key];
+                }
+                [bySource[key] addObject:edit];
+            }
+            NSMutableIndexSet *applied = [NSMutableIndexSet indexSet];
+            for (NSString *key in sources) {
+                NSArray *group = bySource[key];
+                NSArray *aligned = SGAlignLyricTranslations([group valueForKey:@"row"], [group valueForKey:@"translation"], current, NO);
+                for (NSUInteger i = 0; i < aligned.count; i++) {
+                    if (aligned[i] == NSNull.null || [applied containsIndex:i]) continue;
+                    result[i] = aligned[i];
+                    [applied addIndex:i];
+                }
+            }
+        }
+        for (NSDictionary *edit in edits) {
+            if (![edit[@"hash"] isEqual:hash]) continue;
+            NSUInteger i = [edit[@"index"] unsignedIntegerValue];
+            NSString *text = SGChatGPTString(edit[@"translation"]);
+            if (i < result.count && text) result[i] = text;
+        }
+    }
+    for (id line in result) if ([line isKindOfClass:NSString.class]) return result;
+    return nil;
+}
+
+NSArray *SGLyricsResolvedSavedTranslations(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines) {
+    if (!track.length || !language.length) return nil;
+    NSDictionary *file = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:fileFor(track, language)]));
+    return resolve(file, lines, NULL);
+}
+
 SGTranslationSource *SGLyricsSyncSavedTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines) {
     if (!track.length || !language.length || !lines.count) return nil;
-    id json = SGChatGPTJSON([NSData dataWithContentsOfURL:fileFor(track, language)]);
+    NSDictionary *json = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:fileFor(track, language)]));
     SGTranslationSource *source = nil;
-    NSDictionary *saved = SGSavedTranslationLines(json, &source);
-    if ([source.by isEqual:SGChatGPTProvider] && source.metadata) {
-        NSArray *ordered = [source.metadata[@"lyrics_hash"] isEqual:SGChatGPTLyricsHash(lines)] ?
-            SGChatGPTArray(json[@"ordered"]) : nil;
-        if (ordered.count == lines.count) {
-            SGChatGPTApplyTranslation(lines, ordered);
-            return source;
-        }
-        saved = nil;
-    }
+    NSArray *resolved = resolve(json, lines, &source);
     BOOL shown = NO;
-    for (SGKaraokeLine *line in lines) {
-        id translation = saved[SGKaraokeLineText(line) ?: @""];
-        BOOL has = [translation isKindOfClass:NSString.class] && [translation length];
-        if (line.translationMade && !has) {
+    for (NSUInteger i = 0; i < lines.count; i++) {
+        SGKaraokeLine *line = lines[i];
+        NSString *text = resolved ? SGChatGPTString(resolved[i]) : nil;
+        if (text) {
+            line.translation = text.length ? text : nil;
+            line.translationMade = YES;
+            shown |= text.length > 0;
+        } else if (line.translationMade) {
             line.translation = nil;
             line.translationMade = NO;
-        } else if (!line.translation.length && has) {
-            line.translation = translation;
-            line.translationMade = YES;
         }
-        shown |= line.translationMade;
     }
-    // A file none of these lines matched (lyrics from another source) made nothing that shows.
     return shown ? source : nil;
 }
 
@@ -88,6 +202,45 @@ static dispatch_queue_t writes(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("vitrine.translations", DISPATCH_QUEUE_SERIAL); });
     return queue;
+}
+
+static BOOL safeTrack(NSString *track);
+
+static BOOL writeTranslation(NSDictionary *entry, NSURL *url, NSError **error) {
+    NSData *data = SGLibraryJSON(entry, error);
+    return data && [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:error] &&
+        [data writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:error];
+}
+
+void SGLyricsEditSavedLine(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, NSUInteger index,
+                          NSString *text, void (^done)(BOOL saved)) {
+    NSString *hash = SGChatGPTLyricsHash(lines);
+    if (!safeTrack(track) || !language.length || !hash || index >= lines.count || lines.count > 4000 || text.length > 12000) {
+        done(NO);
+        return;
+    }
+    NSDictionary *row = alignmentRows(@[lines[index]]).firstObject;
+    NSString *value = text ? [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "] : nil;
+    dispatch_async(writes(), ^{
+        NSURL *url = fileFor(track, language);
+        NSDictionary *existing = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:url]));
+        NSMutableDictionary *file = [existing mutableCopy] ?: [NSMutableDictionary dictionary];
+        NSDictionary *legacy = SGSavedTranslationLines(existing, NULL) ?: @{};
+        if (![file[@"lines"] isKindOfClass:NSDictionary.class]) file = [@{@"lines": legacy} mutableCopy];
+        NSMutableArray *edits = [SGChatGPTArray(file[@"edits"]) mutableCopy] ?: [NSMutableArray array];
+        NSIndexSet *older = [edits indexesOfObjectsPassingTest:^BOOL(NSDictionary *edit, NSUInteger ignored, BOOL *stop) {
+            return [edit[@"hash"] isEqual:hash] && [edit[@"index"] unsignedIntegerValue] == index;
+        }];
+        [edits removeObjectsAtIndexes:older];
+        if (value) [edits addObject:@{@"hash": hash, @"index": @(index), @"row": row, @"translation": value}];
+        if (!file[@"by"]) file[@"by"] = @"manual";
+        file[@"edits"] = edits;
+        BOOL ok = edits.count <= 4000 && writeTranslation(file, url, nil);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (ok) [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:track];
+            done(ok);
+        });
+    });
 }
 
 NSArray<NSString *> *SGSavedTranslationBackupNames(void) {
@@ -107,7 +260,8 @@ NSData *SGSavedTranslationBackupData(NSString *name) {
 BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **error) {
     NSDictionary *parsed = SGChatGPTDictionary(SGChatGPTJSON(data));
     NSDictionary *lines = SGSavedTranslationLines(parsed, NULL);
-    if (!SGLibraryTranslationFileName(name) || !lines.count || lines.count > 4000) {
+    NSArray *edits = checkedEdits(parsed[@"edits"]);
+    if (!SGLibraryTranslationFileName(name) || (!lines.count && !edits.count) || lines.count > 4000) {
         SGLibraryError(error, @"Tệp bản dịch không đúng định dạng.");
         return NO;
     }
@@ -117,7 +271,8 @@ BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **err
             return NO;
         }
     }
-    NSMutableDictionary *restored = [@{@"lines": lines} mutableCopy];
+    NSMutableDictionary *restored = [@{@"lines": lines ?: @{}} mutableCopy];
+    if (edits) restored[@"edits"] = edits;
     for (NSString *key in @[@"by", @"model"]) {
         NSString *value = SGChatGPTString(parsed[key]);
         if (value.length && value.length <= 256) restored[key] = value;
@@ -142,24 +297,41 @@ BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **err
         NSMutableDictionary *cleanMetadata = [NSMutableDictionary dictionary];
         for (NSString *key in @[@"track_id", @"language", @"schema", @"complete", @"requested_model", @"model",
                                 @"effort", @"style", @"prompt_contract", @"prompt_hash", @"lyrics_hash", @"full_context",
-                                @"timestamp", @"title", @"artist"]) {
+                                @"timestamp", @"title", @"artist", @"bulk_vi"]) {
             id value = metadata[key];
             if ([value isKindOfClass:NSNumber.class] || ([value isKindOfClass:NSString.class] && [value length] <= 1000))
                 cleanMetadata[key] = value;
         }
         restored[@"metadata"] = cleanMetadata;
         restored[@"ordered"] = ordered;
+        NSArray *anchors = checkedAnchors(parsed[@"anchors"]);
+        if (anchors.count == ordered.count) restored[@"anchors"] = anchors;
     }
-    NSData *bytes = SGLibraryJSON(restored, error);
-    if (!bytes) return NO;
     __block NSError *problem;
     __block BOOL ok;
     dispatch_sync(writes(), ^{
         NSURL *url = [folder() URLByAppendingPathComponent:name];
-        NSFileManager *manager = NSFileManager.defaultManager;
-        ok = [manager fileExistsAtPath:url.path] ||
-            ([manager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:&problem] &&
-             [bytes writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:&problem]);
+        NSDictionary *current = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:url]));
+        if (!current) {
+            ok = writeTranslation(restored, url, &problem);
+            return;
+        }
+        NSMutableArray *merged = [checkedEdits(current[@"edits"]) mutableCopy] ?: [NSMutableArray array];
+        NSMutableSet *known = [NSMutableSet set];
+        for (NSDictionary *edit in merged) [known addObject:@[edit[@"hash"], edit[@"index"]]];
+        NSUInteger before = merged.count;
+        for (NSDictionary *edit in edits) {
+            NSArray *key = @[edit[@"hash"], edit[@"index"]];
+            if (![known containsObject:key] && merged.count < 4000) {
+                [merged addObject:edit];
+                [known addObject:key];
+            }
+        }
+        if (merged.count == before) { ok = YES; return; }
+        NSMutableDictionary *withEdits = [current[@"lines"] isKindOfClass:NSDictionary.class] ?
+            [current mutableCopy] : [@{@"lines": current} mutableCopy];
+        withEdits[@"edits"] = merged;
+        ok = writeTranslation(withEdits, url, &problem);
     });
     if (!ok && error) *error = problem;
     return ok;
@@ -178,11 +350,12 @@ SGTranslationSource *SGLyricsSaveTranslation(NSString *track, NSString *language
     NSMutableDictionary *file = [@{@"lines": saved, @"made": @(floor(now.timeIntervalSince1970))} mutableCopy];
     if (source.by) file[@"by"] = source.by;
     if (source.model) file[@"model"] = source.model;
-    NSData *data = [NSJSONSerialization dataWithJSONObject:file options:0 error:nil];
     dispatch_async(writes(), ^{
-        [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil];
-        [data writeToURL:fileFor(track, language) atomically:YES];
-
+        NSURL *url = fileFor(track, language);
+        id previous = SGChatGPTJSON([NSData dataWithContentsOfURL:url]);
+        NSArray *edits = SGChatGPTArray(SGChatGPTDictionary(previous)[@"edits"]);
+        if (edits.count) file[@"edits"] = edits;
+        writeTranslation(file, url, nil);
     });
     return [SGTranslationSource by:source.by model:source.model made:now];
 }
@@ -226,12 +399,16 @@ void SGChatGPTSaveOrdered(NSDictionary *metadata, NSArray<NSDictionary *> *rows,
         if (text.length && translations[i].length && !legacy[text]) legacy[text] = translations[i];
     }
     NSDate *now = NSDate.date;
-    NSDictionary *file = @{@"lines": legacy, @"ordered": translations, @"by": SGChatGPTProvider, @"model": metadata[@"model"],
-        @"metadata": metadata, @"made": @(now.timeIntervalSince1970)};
+    NSMutableDictionary *file = [@{@"lines": legacy, @"ordered": translations, @"by": SGChatGPTProvider, @"model": metadata[@"model"],
+        @"metadata": metadata, @"made": @(now.timeIntervalSince1970)} mutableCopy];
+    NSArray *anchors = checkedAnchors(rows);
+    if (anchors.count == rows.count) file[@"anchors"] = anchors;
     dispatch_async(writes(), ^{
-        NSData *data = [NSJSONSerialization dataWithJSONObject:file options:0 error:nil];
-        BOOL success = data && [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil] &&
-            [data writeToURL:fileFor(track, language) options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
+        NSURL *url = fileFor(track, language);
+        id previous = SGChatGPTJSON([NSData dataWithContentsOfURL:url]);
+        NSArray *edits = SGChatGPTArray(SGChatGPTDictionary(previous)[@"edits"]);
+        if (edits.count) file[@"edits"] = edits;
+        BOOL success = writeTranslation(file, url, nil);
         dispatch_async(dispatch_get_main_queue(), ^{
             SGTranslationSource *source = success ? [SGTranslationSource by:SGChatGPTProvider model:metadata[@"model"] made:now metadata:metadata] : nil;
             done(source);

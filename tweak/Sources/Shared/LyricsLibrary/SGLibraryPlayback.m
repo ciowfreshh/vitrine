@@ -1,6 +1,7 @@
 #import "SGLyricsLibrary.h"
 #import "SGLibraryOriginal.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsTranslation/SGTranslationAlignment.h"
 
 NSString *const SGLibraryShowTranslationKey = @"spotifyglass.synaLibrary.showTranslation";
 
@@ -63,15 +64,41 @@ NSArray<SGKaraokeLine *> *SGLibraryTranslationLines(NSDictionary *record, NSArra
 
 NSArray<SGKaraokeLine *> *SGLibraryOverlayTranslations(NSArray<SGKaraokeLine *> *original, NSArray<SGKaraokeLine *> *imported) {
     if (!original.count) return imported;
-    if (original.count != imported.count) return original;
+    if (!imported.count) return original;
+    BOOL exact = original.count == imported.count;
+    if (exact) {
+        for (NSUInteger i = 0; i < original.count; i++) {
+            if ([SGLibraryLineText(original[i]) isEqual:SGKaraokeLineText(imported[i])]) continue;
+            exact = NO;
+            break;
+        }
+    }
+    NSArray *translations;
+    if (exact) translations = [imported valueForKey:@"translation"];
+    else {
+        NSNumber *setting = [NSUserDefaults.standardUserDefaults objectForKey:SGKeyReuseTranslationsAcrossSources];
+        if (setting && !setting.boolValue) return original;
+        NSMutableArray *rows = [NSMutableArray arrayWithCapacity:imported.count];
+        NSMutableArray *target = [NSMutableArray arrayWithCapacity:original.count];
+        for (SGKaraokeLine *line in imported)
+            [rows addObject:@{@"text": SGLibraryLineText(line) ?: @"", @"start_ms": @(line.start), @"timing": @(line.timing)}];
+        for (SGKaraokeLine *line in original)
+            [target addObject:@{@"text": SGKaraokeLineText(line) ?: @"", @"start_ms": @(line.start), @"timing": @(line.timing)}];
+        translations = SGAlignLyricTranslations(rows, [imported valueForKey:@"translation"], target, YES);
+    }
+    if (translations.count != original.count) return original;
+    BOOL hasOverlay = NO;
     NSMutableArray<SGKaraokeLine *> *merged = [NSMutableArray arrayWithCapacity:original.count];
     for (NSUInteger i = 0; i < original.count; i++) {
-        SGKaraokeLine *base = original[i], *library = imported[i];
-        if (![SGLibraryLineText(base) isEqual:SGKaraokeLineText(library)]) return original;
+        SGKaraokeLine *base = original[i];
         SGKaraokeLine *line = [base copy];
-        line.translation = library.translation;
-        line.translationMade = NO;
+        id translated = translations[i];
+        if ([translated isKindOfClass:NSString.class]) {
+            line.translation = translated;
+            line.translationMade = NO;
+            hasOverlay = YES;
+        }
         [merged addObject:line];
     }
-    return merged;
+    return hasOverlay ? merged : original;
 }

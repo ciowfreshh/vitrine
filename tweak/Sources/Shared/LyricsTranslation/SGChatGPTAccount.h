@@ -6,6 +6,7 @@ extern NSNotificationName const SGChatGPTAccountDidChange;
 @interface SGChatGPTAccount : NSObject
 @property (class, nonatomic, readonly) SGChatGPTAccount *shared;
 @property (nonatomic, readonly) NSString *clientID;
+@property (nonatomic, readonly) NSString *accountBinding;
 @property (nonatomic, readonly) NSString *email;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *registrations;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *models;

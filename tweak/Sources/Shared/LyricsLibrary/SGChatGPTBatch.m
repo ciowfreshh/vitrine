@@ -124,12 +124,16 @@ static BOOL writePlan(NSDictionary *plan) {
     if (_running && _accountRevision != SGChatGPTAccount.shared.revision) [self pause];
 }
 
+- (void)suspendForBackground {
+    if (_running) [self stop:@"Dịch hàng loạt đang chờ. Vitrine sẽ tiếp tục từ bài đang làm."];
+}
+
 - (void)stop:(NSString *)reason {
     _running = NO;
     _generation++;
     NSString *track = _activeTrack;
     _activeTrack = nil;
-    if (track.length) SGChatGPTCancelTranslation(track);
+    if (track.length) SGChatGPTCancelQueuedTranslation(track);
     [self report:reason];
 }
 
@@ -209,7 +213,11 @@ static BOOL writePlan(NSDictionary *plan) {
                     ^(NSArray *translated, SGTranslationSource *source, NSError *error) {
                     if (generation != self->_generation) return;
                     self->_activeTrack = nil;
-                    if (error.code == SGChatGPTNoLyrics) [self advanceTo:cursor + 1];
+                    if (error.code == SGChatGPTBusy) {
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                            if (generation == self->_generation) [self next];
+                        });
+                    } else if (error.code == SGChatGPTNoLyrics) [self advanceTo:cursor + 1];
                     else if (error) [self stop:SGChatGPTErrorText(error)];
                     else [self advanceTo:cursor + 1];
                 });

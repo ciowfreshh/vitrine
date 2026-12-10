@@ -143,8 +143,14 @@ static UIViewController *lyricsPage(void) {
     SGModSection *timing = SGNotedSection(@"Timing", @[SGLyricsDelayRow()],
         @"Every line shows this much later than the song, for Bluetooth headphones that play a little behind the lyrics. Applies at once.");
     if (redesigned) {
+        SGModRow *reuse = SGSwitchRow(@"Dùng chung bản dịch khi đổi nguồn",
+            @"Hiện bản dịch trên những câu ghép được với nguồn lời mới", SGKeyReuseTranslationsAcrossSources);
+        reuse.changed = ^(__unused BOOL on) {
+            [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:nil];
+        };
         [sections addObjectsFromArray:@[
-            SGSection(@"Display", @[SGRLyricsTextSizesRow(), SGLyricsWordTimingRow(), SGLyricsRomanisedRow(), SGLyricsRomanisedReplaceRow(),
+            SGRLyricsTextSection(),
+            SGSection(@"Display", @[SGLyricsWordTimingRow(), SGLyricsRomanisedRow(), SGLyricsRomanisedReplaceRow(),
                 SGRLyricsHideRow(),
                 SGSwitchRow(@"Show backing vocals on cue", @"Backing vocals come in as they are sung, then go", SGRKeyLyricsBackingOnCue),
                 SGSwitchRow(@"Landscape lyrics", @"Turn the phone with the lyrics open", SGRKeyLyricsLandscape),
@@ -153,7 +159,9 @@ static UIViewController *lyricsPage(void) {
             timing,
             SGSection(@"Translation", [[[@[SGLyricsTranslationLanguageRow(), SGTranslateEverySongRow()] arrayByAddingObjectsFromArray:SGOnDeviceTranslatorRows()]
                                           arrayByAddingObjectsFromArray:SGAITranslatorRows()] arrayByAddingObject:SGSavedTranslationsRow()]),
-            SGSection(nil, @[SGLyricsMeaningsRow()]),
+            SGSection(nil, @[SGLyricsMeaningsRow(),
+                SGSwitchRow(@"Giữ câu để chia sẻ", @"Chạm để tua • Giữ để chọn câu trong Spotify", SGRKeyLyricsHoldToShare),
+                SGSwitchRow(@"Nhớ nguồn lời theo từng bài", nil, SGKeyRememberLyricsSource), reuse]),
         ]];
     } else {
         [sections addObject:timing];

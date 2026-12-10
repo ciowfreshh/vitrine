@@ -44,6 +44,9 @@ static void prompts(void) {
     bodyContains(@"Dịch sát nghĩa.", lyrics, lyrics, nil, YES);                 // A
     bodyContains(@"Dịch tự nhiên, diễn tả nỗi nhớ.", lyrics, lyrics, nil, YES); // B
     bodyContains(fixturePrompt(), lyrics, lyrics, nil, YES);                   // C
+    NSArray *mixed = @[@{@"id": @12, @"empty": @NO, @"allow_blank": @YES}];
+    CHECK([SGChatGPTReadTranslations(@"{\"translations\":[{\"id\":12,\"translation\":\"\"}]}", mixed)
+        isEqual:@[@""]]);
 
     NSMutableArray *longSong = [NSMutableArray array];
     NSMutableArray *previous = [NSMutableArray array];

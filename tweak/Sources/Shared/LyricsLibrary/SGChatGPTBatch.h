@@ -10,6 +10,7 @@ extern NSNotificationName const SGChatGPTBatchDidChange;
 - (NSError *)startTracks:(NSArray<NSString *> *)tracks language:(NSString *)language;
 - (NSError *)resume;
 - (void)resumeIfNeeded;
+- (void)suspendForBackground;
 - (void)pause;
 - (void)cancel;
 @end
