@@ -551,6 +551,65 @@ static NSString *statusTitle(NSString *status) {
 
 UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] initWithStyle:UITableViewStyleInsetGrouped]; }
 
+@interface SGLibraryLineEditPage : UIViewController
+@property (nonatomic, copy) NSString *originalText, *translationText;
+@property (nonatomic, copy) void (^saveText)(NSString *value);
+@end
+@implementation SGLibraryLineEditPage {
+    UITextView *_input;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Sửa câu dịch";
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Hủy" style:UIBarButtonItemStylePlain target:self action:@selector(cancel)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Lưu" style:UIBarButtonItemStylePlain target:self action:@selector(save)];
+    UILabel *source = [UILabel new];
+    source.text = _originalText;
+    source.numberOfLines = 0;
+    source.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    source.textColor = UIColor.secondaryLabelColor;
+    [source setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
+    _input = [UITextView new];
+    _input.text = _translationText ?: @"";
+    _input.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
+    _input.adjustsFontForContentSizeCategory = YES;
+    _input.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    _input.layer.cornerRadius = 14;
+    _input.textContainerInset = UIEdgeInsetsMake(14, 14, 14, 14);
+    _input.accessibilityLabel = @"Bản dịch";
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[source, _input]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 18;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:18],
+        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-16],
+    ]];
+    NSLayoutConstraint *minimum = [_input.heightAnchor constraintGreaterThanOrEqualToConstant:100];
+    minimum.priority = UILayoutPriorityDefaultHigh;
+    minimum.active = YES;
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_input becomeFirstResponder];
+}
+- (void)cancel { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)save {
+    if (!_saveText) return;
+    if (_input.text.length > 12000) {
+        SGChatGPTPresentResult(self, @"Sửa câu dịch", @"Bản dịch dài quá 12.000 ký tự.");
+        return;
+    }
+    _saveText(_input.text ?: @"");
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
 @interface SGLibraryTranslationEditor : SGPage
 @property (nonatomic, copy) NSString *track, *songTitle, *language;
 @property (nonatomic, copy) NSArray<SGKaraokeLine *> *original;
@@ -558,14 +617,72 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 
 @implementation SGLibraryTranslationEditor {
     NSArray<SGKaraokeLine *> *_lines;
+    NSTimer *_timer;
+    NSInteger _active, _position, _word;
+    BOOL _follow;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Chỉnh sửa bản dịch";
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Xong" style:UIBarButtonItemStyleDone
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Xong" style:UIBarButtonItemStylePlain
         target:self action:@selector(close)];
+    self.navigationItem.leftBarButtonItem.tintColor = UIColor.labelColor;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"location.fill"] style:UIBarButtonItemStylePlain target:self action:@selector(follow)];
+    self.navigationItem.rightBarButtonItem.accessibilityLabel = @"Về câu đang phát";
+    _active = _word = _position = -1;
+    _follow = YES;
     [self reloadTranslations];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_timer invalidate];
+    [self tick];
+    __weak typeof(self) weakSelf = self;
+    _timer = [NSTimer scheduledTimerWithTimeInterval:.12 repeats:YES block:^(__unused NSTimer *timer) { [weakSelf tick]; }];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_timer invalidate];
+    _timer = nil;
+}
+- (void)dealloc { [_timer invalidate]; }
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView { _follow = NO; }
+- (void)follow {
+    _follow = YES;
+    [self tick];
+    if (_active >= 0 && _active < (NSInteger)_lines.count)
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:_active inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+}
+- (void)tick {
+    if (self.presentedViewController) return;
+    NSInteger position = [_track isEqual:SGKaraokePlayingTrack()] ? SGKaraokePositionMs() : -1;
+    NSInteger active = position >= 0 && SGKaraokeLinesTiming(_lines) != SGKaraokeTimingNone ?
+        SGKaraokeLeadLine(_lines, position - SGKaraokeDelayMs()) : -1;
+    _position = position < 0 ? -1 : position - SGKaraokeDelayMs();
+    NSInteger word = -1;
+    if (active >= 0 && _lines[active].timing == SGKaraokeTimingWords) {
+        NSArray *words = _lines[active].words;
+        for (NSUInteger i = 0; i < words.count; i++) {
+            SGKaraokeWord *entry = words[i];
+            if (entry.start <= _position) word = i;
+        }
+    }
+    NSInteger old = _active;
+    if (old == active && _word == word) return;
+    _active = active;
+    _word = word;
+    NSMutableArray *changed = [NSMutableArray array];
+    if (old >= 0 && old < (NSInteger)_lines.count) [changed addObject:[NSIndexPath indexPathForRow:old inSection:0]];
+    if (active >= 0 && active != old) [changed addObject:[NSIndexPath indexPathForRow:active inSection:0]];
+    // Update only visible cells, without reloading the list or interrupting scrolling.
+    for (NSIndexPath *path in changed) {
+        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:path];
+        if (cell) [self configureCell:cell path:path];
+    }
+    if (_follow && active >= 0 && active != old && !self.tableView.dragging && !self.tableView.decelerating)
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:active inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
 }
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
@@ -585,19 +702,34 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     return text.length && [text rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location != NSNotFound;
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"editTranslation"];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"editTranslation"];
+- (void)configureCell:(UITableViewCell *)cell path:(NSIndexPath *)path {
     SGKaraokeLine *line = _lines[path.row];
-    BOOL editable = [self canEdit:line];
+    BOOL editable = [self canEdit:line], active = path.row == _active;
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
-    content.text = SGKaraokeLineText(line);
+    NSMutableAttributedString *display = [NSMutableAttributedString new];
+    if (line.timing != SGKaraokeTimingNone) {
+        NSInteger second = MAX(0, line.start / 1000);
+        NSString *stamp = [NSString stringWithFormat:@"%02ld:%02ld  ", (long)(second / 60), (long)(second % 60)];
+        [display appendAttributedString:[[NSAttributedString alloc] initWithString:stamp attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor}]];
+    }
+    for (NSUInteger i = 0; i < line.words.count; i++) {
+        SGKaraokeWord *word = line.words[i];
+        UIColor *color = !active ? UIColor.labelColor : line.timing == SGKaraokeTimingWords && (NSInteger)i > _word ? UIColor.secondaryLabelColor : UIColor.systemGreenColor;
+        NSString *part = [NSString stringWithFormat:@"%@%@", i && !word.joined ? @" " : @"", word.text ?: @""];
+        [display appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:@{NSForegroundColorAttributeName:color}]];
+    }
+    content.attributedText = display;
     content.secondaryText = line.translation ?: (editable ? @"Chạm để nhập bản dịch" : nil);
     content.textProperties.numberOfLines = 0;
     content.secondaryTextProperties.numberOfLines = 0;
     cell.contentConfiguration = content;
     cell.selectionStyle = editable ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
     cell.accessoryType = editable ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"editTranslation"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"editTranslation"];
+    [self configureCell:cell path:path];
     return cell;
 }
 
@@ -605,22 +737,23 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     [tableView deselectRowAtIndexPath:path animated:YES];
     SGKaraokeLine *line = _lines[path.row];
     if (![self canEdit:line]) return;
-    UIAlertController *editor = [UIAlertController alertControllerWithTitle:@"Sửa câu dịch" message:SGKaraokeLineText(line)
-        preferredStyle:UIAlertControllerStyleAlert];
-    [editor addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.text = line.translation;
-        field.placeholder = @"Nhập bản dịch";
-        field.clearButtonMode = UITextFieldViewModeWhileEditing;
-    }];
-    [editor addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-    __weak UIAlertController *fields = editor;
-    [editor addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        SGLyricsEditSavedLine(self.track, self.language, self.original, path.row, fields.textFields.firstObject.text ?: @"", ^(BOOL saved) {
+    _follow = NO;
+    SGLibraryLineEditPage *editor = [SGLibraryLineEditPage new];
+    editor.originalText = SGKaraokeLineText(line);
+    editor.translationText = line.translation;
+    __weak typeof(self) weakSelf = self;
+    NSUInteger index = path.row;
+    editor.saveText = ^(NSString *text) {
+        SGLibraryTranslationEditor *self = weakSelf;
+        if (!self) return;
+        SGLyricsEditSavedLine(self.track, self.language, self.original, index, text, ^(BOOL saved) {
             if (saved) [self reloadTranslations];
             else SGChatGPTPresentResult(self, @"Chỉnh sửa bản dịch", @"Không lưu được câu dịch trên iPhone.");
         });
-    }]];
-    [self presentViewController:editor animated:YES completion:nil];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
+    SGPresentDark(nav);
+    [self presentViewController:nav animated:YES completion:nil];
 }
 @end
 
@@ -745,6 +878,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
         if ([self->_translatingTrack isEqual:track]) self->_translatingTrack = nil;
         if (translated && self->_lines == asked && [self->_track isEqual:track] && [language isEqual:SGLyricsTranslationTarget()]) {
             SGChatGPTApplyTranslation(asked, translated);
+            if (SGChatGPTSaveEnabled()) SGLyricsSyncSavedTranslation(track, language, asked);
             [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGLibraryShowTranslationKey];
             [self.tableView reloadData];
         } else if (error && mode != SGChatGPTAutomatic && error.code != SGChatGPTCancelled) {
@@ -780,10 +914,10 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
             [self.tableView reloadData];
             [self tick];
             if (track.length && self.viewIfLoaded.window && self->_lines.count && ![self->_autoTrack isEqual:track] &&
-                SGChatGPTAutoEnabled() && !SGKaraokeHasTranslations(self->_lines) &&
+                SGChatGPTAutoEnabled() &&
                 SGChatGPTPlayerState(track, language) == SGChatGPTPlayerIdle &&
-                SGLyricsHasSavedTranslation(track, SGLyricsTranslationTarget()) == NO &&
-                SGKaraokeInAnotherLanguage(self->_lines, SGLyricsTranslationTarget())) {
+                (SGKaraokeInAnotherLanguage(self->_lines, language) || SGHidden(SGKeyLyricsTranslateEverySong)) &&
+                SGChatGPTAutoNeedsTranslation(track, self->_lines, language)) {
                 self->_autoTrack = track;
                 [self translate:SGChatGPTAutomatic];
             }

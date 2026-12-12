@@ -97,7 +97,6 @@ static void setFrame(UIView *view, CGRect frame) {
     if (view && !CGRectIsEmpty(frame) && !CGRectEqualToRect(view.frame, frame)) view.frame = frame;
 }
 
-// The stack Spotify arranges the header's buttons in: the first one above `button`.
 static UIView *rowOf(UIView *button, UIView *header) {
     for (UIView *v = button.superview; v && v != header; v = v.superview) {
         if ([v isKindOfClass:UIStackView.class]) return v;
@@ -105,7 +104,6 @@ static UIView *rowOf(UIView *button, UIView *header) {
     return nil;
 }
 
-// Installs `laidOut` on the view's own pass once, under `key`.
 static void watch(UIView *view, const void *key, void (^laidOut)(UIView *view)) {
     if (!view || objc_getAssociatedObject(view, key)) return;
     objc_setAssociatedObject(view, key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -181,7 +179,6 @@ static void *kReadyContext = &kReadyContext;
         [self.content addSubview:_picture];
     }
 
-    // At the bottom, under the content's layer.
     _shadow = [CALayer layer];
     _shadow.hidden = YES;
     [self.layer insertSublayer:_shadow atIndex:0];
@@ -536,8 +533,9 @@ static void *kReadyContext = &kReadyContext;
 - (void)takeShadowFrom:(UIView *)cover {
     if (_shadow.shadowOpacity > 0) return;
     __block CALayer *found = nil;
-    SGForEachView(cover, ^(UIView *v) {
-        if (!found && v.layer.shadowOpacity > 0) found = v.layer;
+    SGFirstView(cover, ^BOOL(UIView *v) {
+        if (v.layer.shadowOpacity > 0) found = v.layer;
+        return found != nil;
     });
     if (!found) return;
     [CATransaction begin];
@@ -568,7 +566,6 @@ static void *kReadyContext = &kReadyContext;
     UIImage *image = _own ?: source.image;
     if (!image || source.bounds.size.width < kMinCover || _picture.image == image) return;
     _picture.image = image;
-    // The page's field takes its color from the same picture.
     SGRAlbumSetArtwork(self, image);
     static BOOL logged;
     if (late && !logged) {
@@ -583,12 +580,13 @@ static void *kReadyContext = &kReadyContext;
 // fetched, the empty one it will land in, so it can be watched from the first pass.
 static UIImageView *coverImageIn(UIView *cover) {
     __block UIImageView *found = nil, *empty = nil;
-    SGForEachView(cover, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UIImageView.class]) return;
+    SGFirstView(cover, ^BOOL(UIView *v) {
+        if (![v isKindOfClass:UIImageView.class]) return NO;
         UIImageView *image = (UIImageView *)v;
-        if (image.bounds.size.width < kMinCover) return;
+        if (image.bounds.size.width < kMinCover) return NO;
         if (image.image) found = image;
         else if (!empty) empty = image;
+        return found != nil;
     });
     return found ?: empty;
 }
@@ -644,10 +642,11 @@ static NSString *trimmed(NSString *text) {
 // The first label under `root` with more than a letter in it: the facepile's initials are labels of their own.
 static NSString *firstText(UIView *root) {
     __block NSString *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UILabel.class]) return;
+    SGFirstView(root, ^BOOL(UIView *v) {
+        if (![v isKindOfClass:UILabel.class]) return NO;
         NSString *text = trimmed(((UILabel *)v).text);
         if (text.length > 1) found = text;
+        return found != nil;
     });
     return found;
 }
@@ -725,7 +724,6 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page, NSString **artist,
     // whole line however many artists are on the album, so several of them open Spotify's own picker
     // (issue #56).
     [info showCreatorLink:parent];
-    // And the artist's picture before the name, the one Spotify draws at the start of the row.
     [info showCreatorPicture:SGRCreatorPicture(parent)];
 
     // More, pinned over the page rather than left in the header, which is blanked and scrolls away.
@@ -943,13 +941,13 @@ static void applyPage(UIView *page) {
     UIView *bar = (UIView *)self;
     if (!SGRAlbumPageOf(bar)) return;
     for (UIView *sub in bar.subviews) {
-        if ([NSStringFromClass(sub.class) containsString:@"GradientView"]) maskOut(sub);
+        if (SGClassNamed(sub.class, @"GradientView")) maskOut(sub);
     }
 }
 
 - (void)didAddSubview:(UIView *)subview {
     %orig;
-    if (SGRAlbumPageOf((UIView *)self) && [NSStringFromClass(subview.class) containsString:@"GradientView"]) maskOut(subview);
+    if (SGRAlbumPageOf((UIView *)self) && SGClassNamed(subview.class, @"GradientView")) maskOut(subview);
 }
 %end
 
@@ -961,13 +959,13 @@ static void applyPage(UIView *page) {
     UIView *header = (UIView *)self;
     if (!SGRAlbumPageOf(header)) return;
     for (UIView *sub in header.subviews) {
-        if ([NSStringFromClass(sub.class) containsString:@"GradientView"]) maskOut(sub);
+        if (SGClassNamed(sub.class, @"GradientView")) maskOut(sub);
     }
 }
 
 - (void)didAddSubview:(UIView *)subview {
     %orig;
-    if (SGRAlbumPageOf((UIView *)self) && [NSStringFromClass(subview.class) containsString:@"GradientView"]) maskOut(subview);
+    if (SGRAlbumPageOf((UIView *)self) && SGClassNamed(subview.class, @"GradientView")) maskOut(subview);
 }
 %end
 

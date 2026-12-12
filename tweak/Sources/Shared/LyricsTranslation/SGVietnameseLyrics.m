@@ -68,3 +68,35 @@ NSArray<NSDictionary *> *SGVietnameseTranslationRows(NSArray<NSDictionary *> *ro
     }
     return selected;
 }
+
+NSString *const SGChatGPTExclusionEnabledKey = @"spotifyglass.lyrics.chatgpt-account.autoExclusionEnabled";
+NSString *const SGChatGPTExcludedLanguagesKey = @"spotifyglass.lyrics.chatgpt-account.autoExcludedLanguages";
+NSString *const SGChatGPTExcludedLanguageThresholdKey = @"spotifyglass.lyrics.chatgpt-account.autoExcludedThreshold";
+
+BOOL SGChatGPTAutoExcluded(NSArray<NSDictionary *> *rows, NSArray<NSString *> *languages, double threshold) {
+    if (!languages.count || !rows.count) return NO;
+    NLLanguageRecognizer *recognizer = [NLLanguageRecognizer new];
+    NSMutableDictionary<NSString *, NSNumber *> *counts = [NSMutableDictionary dictionary];
+    double total = 0;
+    NSCharacterSet *letters = NSCharacterSet.letterCharacterSet;
+    NSMutableSet *seen = [NSMutableSet set];
+    for (NSDictionary *row in rows) {
+        NSString *text = row[@"text"];
+        if ([row[@"empty"] boolValue] || ![text isKindOfClass:NSString.class]) continue;
+        text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString;
+        if (text.length < 3 || [seen containsObject:text] || [text rangeOfCharacterFromSet:letters].location == NSNotFound) continue;
+        [seen addObject:text];
+        [recognizer reset];
+        [recognizer processString:text];
+        NSDictionary *hypotheses = [recognizer languageHypothesesWithMaximum:2];
+        NSString *language = recognizer.dominantLanguage;
+        total += 1;
+        if (!language || [hypotheses[language] doubleValue] < .60) continue;
+        counts[language] = @([counts[language] doubleValue] + 1);
+    }
+    // Uncertain or very short songs are never excluded on a guess.
+    if (total < 3) return NO;
+    for (NSString *language in languages)
+        if ([counts[language] doubleValue] / total >= MAX(.50, MIN(1.0, threshold))) return YES;
+    return NO;
+}

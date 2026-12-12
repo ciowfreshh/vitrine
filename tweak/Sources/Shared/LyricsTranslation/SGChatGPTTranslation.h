@@ -14,6 +14,7 @@ extern NSNotificationName const SGChatGPTPlayerJobDidChange;
 // Main queue. A manual request starts fresh unless it is resuming its validated partial checkpoint.
 BOOL SGChatGPTChosen(void);
 BOOL SGChatGPTAutoEnabled(void);
+BOOL SGChatGPTAutoNeedsTranslation(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language);
 BOOL SGChatGPTSaveEnabled(void);
 NSString *SGChatGPTCurrentPrompt(void);
 NSString *SGChatGPTErrorText(NSError *error);

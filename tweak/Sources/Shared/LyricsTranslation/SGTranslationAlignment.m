@@ -18,6 +18,13 @@ NSString *SGTranslationLineKey(NSString *text) {
     return [words componentsJoinedByString:@" "];
 }
 
+BOOL SGTranslationContainsMergedOriginal(NSString *translation, NSString *current, NSString *neighbor) {
+    NSString *a = SGTranslationLineKey(current), *b = SGTranslationLineKey(neighbor), *t = SGTranslationLineKey(translation);
+    if (!a.length || !b.length || t.length < 8) return NO;
+    return [t isEqual:[NSString stringWithFormat:@"%@ %@", a, b]] ||
+           [t isEqual:[NSString stringWithFormat:@"%@ %@", b, a]];
+}
+
 static NSArray<NSString *> *keysFor(NSArray<NSDictionary *> *rows) {
     NSMutableArray *keys = [NSMutableArray arrayWithCapacity:rows.count];
     for (NSDictionary *row in rows) [keys addObject:SGTranslationLineKey(row[@"text"])];
@@ -102,7 +109,6 @@ NSArray *SGAlignLyricTranslations(NSArray<NSDictionary *> *source, NSArray<NSStr
 
     if (!matchAdjacent) return result;
     NSDictionary *fromPairs = uniquePairs(fromKeys, usedFrom);
-    NSDictionary *toPairs = uniquePairs(toKeys, usedTo);
     for (NSUInteger j = 0; j < destination.count; j++) {
         if ([usedTo containsIndex:j]) continue;
         NSString *key = toKeys[j];
@@ -115,16 +121,7 @@ NSArray *SGAlignLyricTranslations(NSArray<NSDictionary *> *source, NSArray<NSStr
         result[j] = a.length && b.length ? [NSString stringWithFormat:@"%@ %@", a, b] : a.length ? a : b;
         [usedFrom addIndex:i]; [usedFrom addIndex:next]; [usedTo addIndex:j];
     }
-    for (NSUInteger i = 0; i < source.count; i++) {
-        if ([usedFrom containsIndex:i]) continue;
-        NSString *key = fromKeys[i];
-        NSArray<NSNumber *> *pair = toPairs[key];
-        if ([from[key] count] != 1 || pair.count != 2) continue;
-        NSUInteger j = pair[0].unsignedIntegerValue, next = pair[1].unsignedIntegerValue;
-        if ([usedTo containsIndex:j] || [usedTo containsIndex:next] || ![translations[i] isKindOfClass:NSString.class]) continue;
-        result[j] = translations[i];
-        result[next] = @"";
-        [usedTo addIndex:j]; [usedTo addIndex:next];
-    }
+    // A split destination cannot safely inherit a whole combined translation in its
+    // first row. Leave both unmatched; the missing-line repair can translate each ID.
     return result;
 }

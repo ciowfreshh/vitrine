@@ -15,6 +15,7 @@
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SleepTimer.h"
+#import "Shared/Player/SpeedPitch.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/HeadGestures/HeadGestures.h"
@@ -25,16 +26,17 @@
 API_AVAILABLE(ios(17.0))
 @interface SGLiveActivityBridge : NSObject
 @property (class, nonatomic, readonly) BOOL isShowing;
-@property (class, nonatomic, readonly) NSDate *startedAt;
+@property (class, nonatomic, readonly) NSString *showingID;
++ (NSDate *)startedAtFor:(NSString *)id;
 @property (class, nonatomic, readonly) BOOL canStart;
-+ (void)showWithView:(NSInteger)view paused:(BOOL)paused line:(NSString *)line nextLine:(NSString *)nextLine
++ (BOOL)showWithView:(NSInteger)view paused:(BOOL)paused line:(NSString *)line nextLine:(NSString *)nextLine
               titles:(NSArray<NSString *> *)titles artists:(NSArray<NSString *> *)artists uris:(NSArray<NSString *> *)uris
                  tab:(NSInteger)tab title:(NSString *)title artist:(NSString *)artist shuffle:(BOOL)shuffle repeatMode:(NSInteger)repeatMode
             timerEnd:(NSDate *)timerEnd timerEndOfTrack:(BOOL)timerEndOfTrack timerEndOfAlbum:(BOOL)timerEndOfAlbum
                 tint:(NSString *)tint trackStart:(NSDate *)trackStart trackEnd:(NSDate *)trackEnd pausedAt:(NSNumber *)pausedAt
          translation:(NSString *)translation cover:(NSData *)cover textSize:(NSInteger)textSize
            alignment:(NSInteger)alignment noLyrics:(BOOL)noLyrics withoutLyrics:(NSInteger)withoutLyrics
-             colors:(NSInteger)colors accent:(NSString *)accent progressBar:(BOOL)progressBar;
+             colors:(NSInteger)colors accent:(NSString *)accent progressBar:(BOOL)progressBar showing:(NSString *)showing;
 + (void)end;
 + (void)endBeforeExit;
 @end
@@ -99,6 +101,8 @@ static NSString *sg_missingLyrics;
 // ponytail: grows by one short ID a track for the session; clear it on a track change if that ever matters.
 static NSMutableSet<NSString *> *sg_lookEnded;
 static NSDate *sg_lastStart;
+// When a start was refused (activities off, or the request failed), leaving none showing.
+static NSDate *sg_refusedAt;
 static NSDate *sg_lastSent;
 static SGLiveActivityTab sg_tab;
 
@@ -106,30 +110,33 @@ static void tick(void) API_AVAILABLE(ios(17.0));
 // When ActivityKit last said none is showing, with the app in the background; until kRefresh on, nothing is sent.
 static NSDate *sg_noneAt;
 
-// In the background with none showing, as ActivityKit said within kRefresh: send() sends nothing.
+// In the background with none showing, as ActivityKit said within kRefresh, or a start refused within kStartRetry
+// (only send() starts one, so none can be showing): send() sends nothing.
 static BOOL heldBack(void) {
+    if (sg_refusedAt && -sg_refusedAt.timeIntervalSinceNow < kStartRetry) return YES;
     return sg_noneAt && -sg_noneAt.timeIntervalSinceNow < kRefresh
         && UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
 }
 
 // Sends `shown`, what the activity is to show as one string, unless it is showing that already and was
 // sent within kRefresh; starts the activity when there is none and the app is in front.
-static void send(NSString *shown, NSArray *fields, void (^show)(void)) API_AVAILABLE(ios(17.0)) {
+static void send(NSString *shown, NSArray *fields, BOOL (^show)(NSString *showing)) API_AVAILABLE(ios(17.0)) {
     // ActivityKit is asked only when there is something to send: each question is a round trip to the system,
     // and this runs at every tick. An activity ended from outside is started again within kRefresh.
     if ([shown isEqualToString:sg_shown] && -sg_lastSent.timeIntervalSinceNow < kRefresh) return;
     if (heldBack()) return;
     sg_noneAt = nil;
     BOOL background = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
-    BOOL showing = SGLiveActivityBridge.isShowing;
-    NSDate *started = showing ? SGLiveActivityBridge.startedAt : nil;
+    // Asked once a send, and handed on to show(), which would otherwise ask again.
+    NSString *showing = SGLiveActivityBridge.showingID;
+    NSDate *started = showing ? [SGLiveActivityBridge startedAtFor:showing] : nil;
     NSTimeInterval age = started ? -started.timeIntervalSinceNow : 0;
     // In front, only when a fresh one can start: activities turned off since would leave none.
     if (showing && (background ? age > kEndAfter : (!started || age > kRenewAfter) && SGLiveActivityBridge.canStart)) {
         SGLog(@"live activity: %.0f min old, %@", age / 60, background ? @"ended before iOS freezes it" : @"started again");
         [SGLiveActivityBridge end];
         sg_lastStart = nil;
-        showing = NO;
+        showing = nil;
     }
     if (!showing) {
         if (background) {
@@ -145,7 +152,7 @@ static void send(NSString *shown, NSArray *fields, void (^show)(void)) API_AVAIL
     sg_shown = shown;
     sg_shownFields = fields;
     sg_lastSent = [NSDate date];
-    show();
+    sg_refusedAt = show(showing) ? nil : [NSDate date];
 }
 
 // A track's URI as a string; the player hands out NSURL or NSString.
@@ -155,14 +162,16 @@ static NSString *uriOf(SPTPlayerTrack *track) {
     return [uri isKindOfClass:NSString.class] ? uri : nil;
 }
 
-// The state's tracks up next, skipping what is not a track or has no title or URI.
-static NSArray<SPTPlayerTrack *> *upNext(SPTPlayerState *state) {
+// The state's first `limit` tracks up next, skipping what is not a track or has no title or URI. The queue can
+// hold hundreds, and the cards show three.
+static NSArray<SPTPlayerTrack *> *upNext(SPTPlayerState *state, NSUInteger limit) {
     NSMutableArray<SPTPlayerTrack *> *tracks = [NSMutableArray array];
     id future = [state respondsToSelector:@selector(future)] ? state.future : nil;
     for (id track in [future isKindOfClass:NSArray.class] ? future : @[]) {
         if (![track isKindOfClass:objc_getClass("SPTPlayerTrack")]) continue;
         if (![(SPTPlayerTrack *)track trackTitle].length || !uriOf(track)) continue;
         [tracks addObject:track];
+        if (tracks.count == limit) break;
     }
     return tracks;
 }
@@ -299,9 +308,7 @@ static void readArtwork(SPTPlayerState *state, NSString *trackID) {
 static NSString *queueMark(SPTPlayerState *state) {
     if (SGInt(SGKeyLiveActivityView, SGLiveActivityLyrics) == SGLiveActivityLyrics) return @"";
     NSMutableString *mark = [NSMutableString stringWithFormat:@"%ld", (long)repeatModeOf(state.options)];
-    NSArray<SPTPlayerTrack *> *tracks = upNext(state);
-    for (NSUInteger i = 0; i < MIN(tracks.count, (NSUInteger)MAX(kUpNextQueue, kUpNextPanel)); i++)
-        [mark appendFormat:@"\n%@", uriOf(tracks[i])];
+    for (SPTPlayerTrack *track in upNext(state, MAX(kUpNextQueue, kUpNextPanel))) [mark appendFormat:@"\n%@", uriOf(track)];
     return mark;
 }
 
@@ -380,22 +387,23 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     NSNumber *pausedAt = nil;
     static NSDate *sentStart;
     if (duration > 0 && position >= 0) {
-        double played = position / 1000.0;
-        trackStart = [NSDate dateWithTimeIntervalSinceNow:-played];
+        // The bar runs by the clock, so at another speed the track's times are scaled to it: the start then stays
+        // where it is as the track plays, and is not sent again every few seconds.
+        double played = position / 1000.0, speed = SGPlayerSpeed() > 0 ? SGPlayerSpeed() : 1;
+        trackStart = [NSDate dateWithTimeIntervalSinceNow:-played / speed];
         trackStart = [NSDate dateWithTimeIntervalSince1970:round(trackStart.timeIntervalSince1970)];
         // Playing, the start only moves on a seek or a new track; paused, it creeps on with the clock and
         // the bar is drawn from pausedAt, so it is left out of what tells a new state.
         if (paused) pausedAt = @(MIN(1, played / duration));
         else if (sentStart && fabs([trackStart timeIntervalSinceDate:sentStart]) < kStartSlack) trackStart = sentStart;
         else sentStart = trackStart;
-        trackEnd = [trackStart dateByAddingTimeInterval:duration];
+        trackEnd = [trackStart dateByAddingTimeInterval:duration / speed];
     }
 
     NSMutableArray<NSString *> *titles = [NSMutableArray array], *artists = [NSMutableArray array], *uris = [NSMutableArray array];
     if (view != SGLiveActivityLyrics) {
         NSUInteger limit = view == SGLiveActivityQueue ? kUpNextQueue : kUpNextPanel;
-        for (SPTPlayerTrack *upcoming in upNext(state)) {
-            if (titles.count == limit) break;
+        for (SPTPlayerTrack *upcoming in upNext(state, limit)) {
             [titles addObject:upcoming.trackTitle];
             [artists addObject:upcoming.artistName ?: @""];
             [uris addObject:uriOf(upcoming)];
@@ -417,7 +425,8 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     // one. The small numbers are tagged pointers, so this is one array a tick.
     NSArray *fields = @[@(view), @(paused), line, next, @(tab), title, artist, @(shuffle), @(repeatMode),
         @((long long)sleepEnd.timeIntervalSince1970), @(sleepMode), tint ?: @"", translation ?: @"",
-        paused ? @0 : @((long long)trackStart.timeIntervalSince1970), paused ? @(round(pausedAt.doubleValue * 100)) : @0,
+        paused ? @0 : @((long long)trackStart.timeIntervalSince1970), paused ? @0 : @((long long)trackEnd.timeIntervalSince1970),
+        paused ? @(round(pausedAt.doubleValue * 100)) : @0,
         cover ? sg_artTrack : @"", @(textSize), @(alignment), @(noLyrics), @(withoutLyrics), @(colors), accent ?: @"", @(progressBar),
         titles, artists, uris];
     if ([fields isEqualToArray:sg_shownFields] && -sg_lastSent.timeIntervalSinceNow < kRefresh) return changeMs;
@@ -425,23 +434,23 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObjects:@(view).stringValue, paused ? @"1" : @"0", line, next,
         @(tab).stringValue, title, artist, shuffle ? @"1" : @"0", @(repeatMode).stringValue,
         @((long long)sleepEnd.timeIntervalSince1970).stringValue, @(sleepMode).stringValue, tint ?: @"", translation ?: @"",
-        paused ? @"" : @((long long)trackStart.timeIntervalSince1970).stringValue, paused ? @(round(pausedAt.doubleValue * 100)).stringValue : @"",
+        paused ? @"" : @((long long)trackStart.timeIntervalSince1970).stringValue,
+        paused ? @"" : @((long long)trackEnd.timeIntervalSince1970).stringValue, paused ? @(round(pausedAt.doubleValue * 100)).stringValue : @"",
         cover ? sg_artTrack : @"", @(textSize).stringValue, @(alignment).stringValue, noLyrics ? @"1" : @"0",
         @(withoutLyrics).stringValue, @(colors).stringValue, accent ?: @"", progressBar ? @"1" : @"0", nil];
     for (NSUInteger i = 0; i < titles.count; i++) [parts addObject:[NSString stringWithFormat:@"%@\t%@\t%@", titles[i], artists[i], uris[i]]];
-    send([parts componentsJoinedByString:@"\n"], fields, ^{
-        [SGLiveActivityBridge showWithView:view paused:paused line:line nextLine:next titles:titles artists:artists uris:uris
+    send([parts componentsJoinedByString:@"\n"], fields, ^BOOL(NSString *showing) {
+        return [SGLiveActivityBridge showWithView:view paused:paused line:line nextLine:next titles:titles artists:artists uris:uris
                                         tab:tab title:title artist:artist shuffle:shuffle repeatMode:repeatMode
                                    timerEnd:sleepEnd timerEndOfTrack:sleepMode == SGSleepTimerEndOfTrack
                             timerEndOfAlbum:sleepMode == SGSleepTimerEndOfAlbum
                                        tint:tint trackStart:trackStart trackEnd:trackEnd pausedAt:pausedAt translation:translation
                                       cover:cover textSize:textSize alignment:alignment noLyrics:noLyrics
-                              withoutLyrics:withoutLyrics colors:colors accent:accent progressBar:progressBar];
+                              withoutLyrics:withoutLyrics colors:colors accent:accent progressBar:progressBar showing:showing];
     });
     return changeMs;
 }
 
-// Off (no timer), nothing is worked out or armed.
 static void tick(void) API_AVAILABLE(ios(17.0)) {
     if (sg_timer) arm(update());
 }
@@ -463,7 +472,7 @@ static void tickSoon(void) API_AVAILABLE(ios(17.0)) {
 static void playQueued(NSString *uri) {
     id<SPTPlayer> player = SGKaraokePlayer();
     SPTPlayerTrack *target = nil;
-    for (SPTPlayerTrack *track in upNext(player.state)) {
+    for (SPTPlayerTrack *track in upNext(player.state, NSUIntegerMax)) {
         if ([uriOf(track) isEqualToString:uri]) { target = track; break; }
     }
     if (!target || ![player respondsToSelector:@selector(skipToNextTrackWithOptions:track:)]) {
@@ -601,6 +610,7 @@ void SGSetLiveActivityEnabled(BOOL on) {
         sg_shown = nil;
         sg_shownFields = nil;
         sg_lastStart = nil;
+        sg_refusedAt = nil;
         // A sleep timer runs on its own clock (SleepTimer.m) and stays set: the shortcut and the control set it
         // with the card off, and a card switched back on shows it from its first tick.
         if (!on) {

@@ -176,6 +176,7 @@ static void preselectNativeLine(NSString *trackURI, NSUInteger request, SGRShare
 @interface SGRShareReturn : NSObject
 @property (nonatomic, weak) UIViewController *origin, *intermediate;
 @property (nonatomic, weak) UIView *lyrics;
+@property (nonatomic, strong) UIView *cover;
 @property (nonatomic) BOOL observedSelector, sharePressed;
 @property (nonatomic) CFTimeInterval observedCoverAt, deadline;
 @end
@@ -184,30 +185,43 @@ static void preselectNativeLine(NSString *trackURI, NSUInteger request, SGRShare
 
 static SGRShareReturn *shareReturn;
 
+static void clearCover(SGRShareReturn *flow) {
+    [flow.cover removeFromSuperview];
+    flow.cover = nil;
+}
+
+static void clearShareReturn(void) {
+    clearCover(shareReturn);
+    shareReturn = nil;
+}
+
 static void closeIntermediate(SGRShareReturn *flow) {
     UIViewController *controller = visibleController();
     UIView *lyrics = flow.lyrics;
     if (!flow.origin || !isVisible(lyrics) ||
         (controller != flow.intermediate && nativeLyrics(controller.viewIfLoaded) != lyrics)) return;
     controller = flow.intermediate;
-    UIView *close = viewWithIdentifier(lyrics, [NSSet setWithArray:@[
-        @"Components.UI.LyricsHeader.CloseButton", @"Components.UI.LyricsHeader.BackButton"]]);
-    if (activateControl(close)) return;
     UINavigationController *nav = controller.navigationController;
     NSArray *stack = nav.viewControllers;
+    // When we can prove the intermediate page belongs to this flow, return quietly.
     if (nav.topViewController == controller && stack.count >= 2 && stack[stack.count - 2] == flow.origin) {
-        [nav popViewControllerAnimated:YES];
+        [nav popViewControllerAnimated:NO];
     } else if (controller.presentingViewController == flow.origin) {
-        [controller dismissViewControllerAnimated:YES completion:nil];
+        [controller dismissViewControllerAnimated:NO completion:nil];
     } else if (nav.presentingViewController == flow.origin && nav.topViewController == controller) {
-        [nav dismissViewControllerAnimated:YES completion:nil];
+        [nav dismissViewControllerAnimated:NO completion:nil];
+    } else {
+        UIView *close = viewWithIdentifier(lyrics, [NSSet setWithArray:@[
+            @"Components.UI.LyricsHeader.CloseButton", @"Components.UI.LyricsHeader.BackButton"]]);
+        [UIView performWithoutAnimation:^{ activateControl(close); }];
     }
+
 }
 
 static void watchReturn(SGRShareReturn *flow) {
     if (shareReturn != flow) return;
     if (!flow.origin || !flow.intermediate || CACurrentMediaTime() >= flow.deadline) {
-        shareReturn = nil;
+        clearShareReturn();
         return;
     }
     if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
@@ -215,9 +229,12 @@ static void watchReturn(SGRShareReturn *flow) {
         BOOL selectorVisible = selectorView(front.viewIfLoaded);
         BOOL nativeVisible = isVisible(flow.lyrics) && (front == flow.intermediate || nativeLyrics(front.viewIfLoaded) == flow.lyrics);
         if (front == flow.origin && !nativeVisible && !selectorVisible) {
-            shareReturn = nil;
+            clearShareReturn();
             return;
         }
+        // A separate selector is above the intermediate page; if Spotify embeds it
+        // inside that page instead, remove our cosmetic cover so it can never obscure the picker.
+        if (selectorVisible && (front == flow.intermediate || [front.viewIfLoaded isDescendantOfView:flow.intermediate.viewIfLoaded])) clearCover(flow);
         BOOL covered = !nativeVisible || selectorVisible;
         if (covered) {
             if (selectorVisible ||
@@ -225,20 +242,20 @@ static void watchReturn(SGRShareReturn *flow) {
                 flow.observedSelector = YES;
             flow.observedCoverAt = CACurrentMediaTime();
         } else if (flow.observedSelector && !front.transitionCoordinator &&
-                   CACurrentMediaTime() - flow.observedCoverAt >= 0.30) {
-            shareReturn = nil;
+                   CACurrentMediaTime() - flow.observedCoverAt >= 0.08) {
             closeIntermediate(flow);
+            clearShareReturn();
             return;
         }
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         watchReturn(flow);
     });
 }
 
 static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts, SGRShareSelection *line) {
     if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) {
-        if (request == shareRequest) shareReturn = nil;
+        if (request == shareRequest) clearShareReturn();
         return;
     }
     UIViewController *presenter = visibleController();
@@ -249,7 +266,16 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
         while (owner && ![owner isKindOfClass:UIViewController.class]) owner = owner.nextResponder;
         flow.lyrics = lyrics;
         flow.intermediate = (UIViewController *)owner ?: presenter;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (flow.cover) {
+            // Keep the previous player's appearance as the backing of the native
+            // transition, without interacting with or changing Spotify's picker.
+            UIView *container = flow.intermediate.viewIfLoaded;
+            [flow.cover removeFromSuperview];
+            flow.cover.frame = container.bounds;
+            flow.cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [container addSubview:flow.cover];
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             watchReturn(flow);
         });
     }
@@ -261,10 +287,9 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
         return;
     }
     if (!attempts) {
-        if (!lyrics) {
-            shareReturn = nil;
-            shareMessage(presenter, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
-        }
+        if (flow) closeIntermediate(flow);
+        clearShareReturn();
+        shareMessage(visibleController(), @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -275,17 +300,38 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
 static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
     if (![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
     NSUInteger request = ++shareRequest;
-    shareReturn = nil;
+    clearShareReturn();
     UIViewController *origin = visibleController();
     if (!nativeLyrics(origin.viewIfLoaded)) {
         NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
-        if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone || !SGOpenSpotifyURI(fullscreen)) {
+        if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone) {
             shareMessage(origin, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
             return;
         }
         shareReturn = [SGRShareReturn new];
         shareReturn.origin = origin;
         shareReturn.deadline = CACurrentMediaTime() + 600;
+        UIWindow *window = origin.viewIfLoaded.window;
+        UIView *cover = [window snapshotViewAfterScreenUpdates:NO];
+        if (cover) {
+            cover.frame = window.bounds;
+            cover.userInteractionEnabled = NO;
+            cover.accessibilityElementsHidden = YES;
+            [window addSubview:cover];
+            shareReturn.cover = cover;
+            // Even a failed route cannot leave a window-level snapshot blocking the view.
+            SGRShareReturn *flow = shareReturn;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                if (flow.cover.superview == window || !flow.observedSelector) clearCover(flow);
+            });
+        }
+        __block BOOL opened;
+        [UIView performWithoutAnimation:^{ opened = SGOpenSpotifyURI(fullscreen); }];
+        if (!opened) {
+            clearShareReturn();
+            shareMessage(origin, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+            return;
+        }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         activateNativeShare(trackURI, request, 18, line);

@@ -133,6 +133,17 @@ static NSArray *resolve(NSDictionary *json, NSArray<SGKaraokeLine *> *lines, SGT
         }
     }
 
+    // Legacy records may have a source line plus its neighbor stored as one translation.
+    // Do not render that invalid result; retain the on-disk original and apply manual edits below.
+    for (NSUInteger i = 0; i < result.count; i++) {
+        NSString *translation = SGChatGPTString(result[i]);
+        NSString *text = current[i][@"text"];
+        if (translation.length &&
+            ((i + 1 < current.count && SGTranslationContainsMergedOriginal(translation, text, current[i + 1][@"text"])) ||
+             (i > 0 && SGTranslationContainsMergedOriginal(translation, text, current[i - 1][@"text"]))))
+            result[i] = NSNull.null;
+    }
+
     if (edits.count) {
         // A manual correction wins over provider/model data. Only a same-source edit may be applied by index.
         if (share) {
@@ -173,6 +184,13 @@ NSArray *SGLyricsResolvedSavedTranslations(NSString *track, NSString *language, 
     if (!track.length || !language.length) return nil;
     NSDictionary *file = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:fileFor(track, language)]));
     return resolve(file, lines, NULL);
+}
+
+NSArray *SGLyricsResolvedManualTranslations(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines) {
+    if (!track.length || !language.length) return nil;
+    NSDictionary *file = SGChatGPTDictionary(SGChatGPTJSON([NSData dataWithContentsOfURL:fileFor(track, language)]));
+    NSArray *edits = SGChatGPTArray(file[@"edits"]);
+    return edits.count ? resolve(@{@"lines": @{}, @"edits": edits}, lines, NULL) : nil;
 }
 
 SGTranslationSource *SGLyricsSyncSavedTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines) {
@@ -297,7 +315,7 @@ BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **err
         NSMutableDictionary *cleanMetadata = [NSMutableDictionary dictionary];
         for (NSString *key in @[@"track_id", @"language", @"schema", @"complete", @"requested_model", @"model",
                                 @"effort", @"style", @"prompt_contract", @"prompt_hash", @"lyrics_hash", @"full_context",
-                                @"timestamp", @"title", @"artist", @"bulk_vi"]) {
+                                @"timestamp", @"title", @"artist", @"bulk_vi", @"auto_repair", @"retained_hash"]) {
             id value = metadata[key];
             if ([value isKindOfClass:NSNumber.class] || ([value isKindOfClass:NSString.class] && [value length] <= 1000))
                 cleanMetadata[key] = value;

@@ -58,9 +58,8 @@ static char kHeroKey, kHeroHeightKey, kRestPlaneKey, kRowKey, kRowWatchedKey, kM
 UIView *SGRPlaylistPageOf(UIView *view) {
     for (UIResponder *r = view; r; r = r.nextResponder) {
         if (![r isKindOfClass:UIViewController.class]) continue;
-        NSString *name = NSStringFromClass(r.class);
-        // The page of the songs liked by one artist is the cover-less case of the same header kit.
-        if ([name containsString:@"FTPViewController"] || [name hasSuffix:@"CollectionArtistViewController"]) return ((UIViewController *)r).viewIfLoaded;
+        if (SGClassNamed(r.class, @"FTPViewController") || SGClassEndsWith(r.class, @"CollectionArtistViewController"))
+            return ((UIViewController *)r).viewIfLoaded;
     }
     return nil;
 }
@@ -68,8 +67,8 @@ UIView *SGRPlaylistPageOf(UIView *view) {
 UIViewController *SGRPlaylistHeaderOf(UIView *view) {
     for (UIResponder *r = view; r; r = r.nextResponder) {
         if (![r isKindOfClass:UIViewController.class]) continue;
-        NSString *name = NSStringFromClass(r.class);
-        return [name containsString:@"FreeTierPlaylist"] || [name hasSuffix:@"CollectionArtistHeaderViewController"] ? (UIViewController *)r : nil;
+        return SGClassNamed(r.class, @"FreeTierPlaylist") || SGClassEndsWith(r.class, @"CollectionArtistHeaderViewController")
+                   ? (UIViewController *)r : nil;
     }
     return nil;
 }
@@ -94,11 +93,9 @@ static void conceal(UIView *view) {
 }
 
 static UIView *firstOfClass(UIView *root, Class wanted) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v isKindOfClass:wanted]) found = v;
+    return SGFirstView(root, ^BOOL(UIView *v) {
+        return [v isKindOfClass:wanted];
     });
-    return found;
 }
 
 #pragma mark - the cover, full bleed
@@ -294,10 +291,11 @@ static NSString *plainText(NSString *html) {
 
 static NSString *firstText(UIView *root, UIView *skip) {
     __block NSString *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UILabel.class] || (skip && [v isDescendantOfView:skip])) return;
+    SGFirstView(root, ^BOOL(UIView *v) {
+        if (![v isKindOfClass:UILabel.class] || (skip && [v isDescendantOfView:skip])) return NO;
         NSString *text = [((UILabel *)v).text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (text.length > 1) found = text;
+        return found != nil;
     });
     return found;
 }
@@ -307,9 +305,8 @@ static NSString *firstText(UIView *root, UIView *skip) {
 // shared playlist's reads "Darkk" as well, with the others in the facepile. Looked for no further up than the
 // facepile's own row, where the title would be the next label found.
 static NSString *creatorIn(UIView *block) {
-    __block UIView *facepile = nil;
-    SGForEachView(block, ^(UIView *v) {
-        if (!facepile && SGClassNamed(v.class, @"FacepileView")) facepile = v;
+    UIView *facepile = SGFirstView(block, ^BOOL(UIView *v) {
+        return SGClassNamed(v.class, @"FacepileView");
     });
     UIView *row = facepile.superview;
     for (NSUInteger level = 0; row && row != block && level < 3; level++, row = row.superview) {
@@ -326,7 +323,7 @@ static NSString *lengthIn(UIView *block) {
 
 // The header of the songs the user liked by one artist: the playlist page's kit with no playlist behind it.
 static BOOL isCollectionArtist(UIView *root) {
-    return [NSStringFromClass(SGRPlaylistHeaderOf(root).class) hasSuffix:@"CollectionArtistHeaderViewController"];
+    return SGClassEndsWith(SGRPlaylistHeaderOf(root).class, @"CollectionArtistHeaderViewController");
 }
 
 // The name on the songs liked by one artist: the page's big label. Not the first text of the block, which is the
@@ -444,6 +441,27 @@ static void glassUp(UIView *box, const void *key) {
     if (box.backgroundColor != UIColor.clearColor) box.backgroundColor = UIColor.clearColor;
     if (box.layer.cornerRadius != size.height / 2) box.layer.cornerRadius = size.height / 2;
     SGRGlassCapsuleInside(box, key, size, NO);
+}
+
+// The _contentViewContainer height collapses with every scroll. Its local
+// origin (the reserved chrome), unlike its height, is invariant. The outer
+// PL.Header retains the full header height. Recover the native resting
+// position without ever using the current collapsed/stretched content height.
+CGFloat SGRPlaylistRestingOffset(UIScrollView *list) {
+    static char kPullHeaderKey, kPullContentKey;
+    if (!list) return NAN;
+    UIView *page = SGRPlaylistPageOf(list);
+    if (!page) return NAN;
+    UIView *header = SGRFindByIdentifier(page, @"PL.Header", &kPullHeaderKey);
+    UIView *content = SGRFindByIdentifier(header, @"_contentViewContainer", &kPullContentKey);
+    if (!header || !content || ![content.superview.accessibilityIdentifier isEqualToString:@"_headerContentContainer"])
+        return NAN;
+    CGFloat full = CGRectGetHeight(header.bounds);
+    CGFloat reserved = CGRectGetMinY(content.frame);
+    CGFloat inset = list.adjustedContentInset.top;
+    if (!isfinite(full) || !isfinite(reserved) || full <= reserved || reserved < 0 ||
+        fabs(full - inset) > 2 || reserved > 200) return NAN;
+    return reserved - full;
 }
 
 static void applyToolbar(UIView *headerRoot) {
@@ -641,8 +659,6 @@ static UIView *layoutIn(UIView *root) {
 }
 %end
 
-// The header's own pass catches the parts that fade in rather than being laid out: the find bar, and the
-// action buttons as they arrive. The scroll's is where what Spotify fades back in is taken again.
 // The play button arrives in the header's foreground plane after the row that replaces it has been laid
 // out, so a page opening showed Spotify's green disc in the corner until something else laid the header out
 // (device, 2026-09-17). Its own pass is where it goes, and the class is Spotify's own so nothing else pays

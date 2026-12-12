@@ -7,3 +7,6 @@ extern NSString *const SGKeyReuseTranslationsAcrossSources;
 NSArray *SGAlignLyricTranslations(NSArray<NSDictionary *> *source, NSArray<NSString *> *translations,
                                    NSArray<NSDictionary *> *destination, BOOL matchAdjacent);
 NSString *SGTranslationLineKey(NSString *text);
+
+// Detect the exact original text of two neighboring lines accidentally placed under one row.
+BOOL SGTranslationContainsMergedOriginal(NSString *translation, NSString *current, NSString *neighbor);

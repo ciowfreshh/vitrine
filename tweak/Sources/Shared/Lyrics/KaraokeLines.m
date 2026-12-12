@@ -77,7 +77,6 @@ BOOL SGKaraokeReadsRightToLeft(NSString *text) {
     return first != NSNotFound && first < [text rangeOfCharacterFromSet:leftToRight].location;
 }
 
-// Laid against the right edge: a line written right to left, or a second voice's written left to right.
 BOOL SGKaraokeAlignsRight(SGKaraokeLine *line) {
     return (line.align == SGKaraokeAlignTrailing) != SGKaraokeReadsRightToLeft(SGKaraokeLineText(line));
 }
@@ -221,7 +220,9 @@ static UIView *lettersOf(NSArray<NSString *> *letters, NSArray<NSNumber *> *xs, 
 // x = 5 at the end of the word is 96 % of the way up.
 - (void)floatAt:(double)ms {
     double x = MAX(0, ms - _riseStart + kFloatLeadMs) / MAX(_riseEnd - _riseStart, kFloatMinMs) * 5;
-    CGFloat lift = kLift * (1 - (1 + x) * exp(-x));
+    // In steps of 1/8 pt, under half a pixel: a rising word is moved every other frame or so, and one that has
+    // landed not at all (the curve itself only comes to rest seconds after the word).
+    CGFloat lift = round(kLift * (1 - (1 + x) * exp(-x)) * 8) / 8;
     [self glowAt:ms];
     [self waveAt:ms];
     if (lift == _lift) return;
@@ -374,6 +375,7 @@ static const CGFloat kPairTighten = 2, kPairGap = 4, kPartGap = 6;
 @property (nonatomic) BOOL right;
 @property (nonatomic) CGFloat height;
 @property (nonatomic, copy) NSArray<NSValue *> *lyricFrames, *spokenFrames;
+@property (nonatomic, copy) NSArray<SGKaraokeWord *> *lyricWords, *spokenWords;
 @property (nonatomic, copy) NSArray<NSNumber *> *lyricOffsets, *spokenOffsets;
 @property (nonatomic) CGRect translation;   // CGRectNull without one
 @property (nonatomic) CGRect romanised;     // likewise
@@ -445,6 +447,40 @@ static NSArray<NSNumber *> *offsetsOf(SGKaraokePlace *places, NSUInteger count) 
     NSMutableArray<NSNumber *> *offsets = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger i = 0; i < count; i++) [offsets addObject:@(places[i].offset)];
     return offsets;
+}
+
+// Split only a word that cannot fit even on its own row, at grapheme boundaries.
+ // This is a layout-only copy: the saved lyric and the provider's timing stay untouched.
+static NSArray<SGKaraokeWord *> *wrapWideWords(NSArray<SGKaraokeWord *> *words, UIFont *font, CGFloat width) {
+    if (width <= 1 || !font || !words.count) return words;
+    NSDictionary *attributes = @{NSFontAttributeName: font};
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:words.count];
+    for (SGKaraokeWord *word in words) {
+        if (ceil([word.text sizeWithAttributes:attributes].width) <= width) { [result addObject:word]; continue; }
+        NSMutableArray<NSString *> *pieces = [NSMutableArray array];
+        NSMutableString *part = [NSMutableString string];
+        [word.text enumerateSubstringsInRange:NSMakeRange(0, word.text.length) options:NSStringEnumerationByComposedCharacterSequences
+            usingBlock:^(NSString *piece, NSRange range, NSRange enclosing, BOOL *stop) {
+                NSString *candidate = [part stringByAppendingString:piece];
+                if (part.length && ceil([candidate sizeWithAttributes:attributes].width) > width) {
+                    [pieces addObject:[part copy]];
+                    [part setString:@""];
+                }
+                [part appendString:piece];
+            }];
+        if (part.length) [pieces addObject:[part copy]];
+        NSUInteger consumed = 0;
+        for (NSString *piece in pieces) {
+            SGKaraokeWord *fragment = [SGKaraokeWord new];
+            fragment.text = piece;
+            fragment.joined = consumed ? YES : word.joined;
+            fragment.start = word.start + (word.end - word.start) * consumed / MAX(word.text.length, 1u);
+            consumed += piece.length;
+            fragment.end = word.start + (word.end - word.start) * consumed / MAX(word.text.length, 1u);
+            [result addObject:fragment];
+        }
+    }
+    return result;
 }
 
 // A text of words on its own, from `top`; returns where it ends.
@@ -567,9 +603,11 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
         SGKaraokeLine *romanised = SGLyricsRomanisedLine(line, style.japanese);
         if (romanised) activeLine = romanised;
     }
+    layout.lyricWords = activeLine.words;
     layout.right = right >= 0 ? right : SGKaraokeAlignsRight(activeLine);
     layout.translation = layout.romanised = CGRectNull;
     NSArray<SGKaraokeWord *> *spoken = (style.pronunciation && !style.romanisedReplace) ? line.pronunciation.words : nil;
+    layout.spokenWords = spoken;
     NSString *translation = style.translation ? activeLine.translation : nil;
     // A translator hands back a line already in the language as it was; the line says it once. It stays
     // translated, so it is not asked again.
@@ -612,7 +650,10 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
             p++;
             lyrics = YES;
         } else {
-            y = layRun(lyrics ? activeLine.words : spoken, lyrics ? style.lyrics : style.pronunciation, width, layout.right, y, &frames, &offsets);
+            UIFont *font = lyrics ? style.lyrics : style.pronunciation;
+            NSArray *words = wrapWideWords(lyrics ? activeLine.words : spoken, font, width);
+            if (lyrics) layout.lyricWords = words; else layout.spokenWords = words;
+            y = layRun(words, font, width, layout.right, y, &frames, &offsets);
             if (lyrics) {
                 layout.lyricFrames = frames;
                 layout.lyricOffsets = offsets;
@@ -647,7 +688,6 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
 // Where each line starts in the stack, from the heights alone. Measuring text is safe off the main
 // thread, and a song's worth of it is kept off it: the first card of a track lays out while the
 // player is opening, and a frame that measured every line then was a frame the animation lost.
-// Where each line starts in the stack, and one more: where the stack ends, which the credit follows.
 NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
                                        NSArray<NSNumber *> **rooms) {
     NSMutableArray<NSNumber *> *tops = [NSMutableArray arrayWithCapacity:lines.count + 1];
@@ -818,9 +858,9 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     SGKaraokeLayout *layout = layOut(line, width, style, backing ? under.right : -1);
     _right = layout.right;
     NSMutableArray<SGKaraokeSweep *> *sweeps = [NSMutableArray array];
-    SGKaraokeSweep *sung = [self sweepOf:activeLine.words font:style.lyrics frames:layout.lyricFrames offsets:layout.lyricOffsets
+    SGKaraokeSweep *sung = [self sweepOf:layout.lyricWords font:style.lyrics frames:layout.lyricFrames offsets:layout.lyricOffsets
                                 wholeFrom:wholeFrom(activeLine, sweepsEstimates)];
-    SGKaraokeSweep *spoken = style.romanisedReplace ? nil : [self sweepOf:line.pronunciation.words font:style.pronunciation frames:layout.spokenFrames
+    SGKaraokeSweep *spoken = style.romanisedReplace ? nil : [self sweepOf:layout.spokenWords font:style.pronunciation frames:layout.spokenFrames
                                     offsets:layout.spokenOffsets wholeFrom:wholeFrom(line.pronunciation, sweepsEstimates)];
     if (sung) [sweeps addObject:sung];
     if (spoken) [sweeps addObject:spoken];

@@ -1,0 +1,155 @@
+name: Build Vitrine Beta 22 R7
+
+on:
+  push:
+    branches: [build/syna-vitrine-beta22-r7]
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Check modified Objective-C files against the iPhone SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          changed='tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+          tweak/Sources/Shared/Lyrics/KaraokeLines.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryPage.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryPlayback.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTSettings.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTTranslation.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTWire.m
+          tweak/Sources/Shared/LyricsTranslation/SGTranslationAlignment.m
+          tweak/Sources/Shared/LyricsTranslation/SGVietnameseLyrics.m
+          tweak/Sources/Shared/LyricsTranslation/SavedTranslations.m'
+          failure=0
+          while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            echo "::group::$path"
+            xcrun --sdk iphoneos clang -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 \
+              -isysroot "$sdk" -Itweak/Sources '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "$path" || failure=1
+            echo "::endgroup::"
+          done <<< "$changed"
+          exit "$failure"
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install tools
+        run: |
+          brew install make dpkg ldid openssl@3
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+
+      - name: Verify the Spotify 9.2.4 input (upstream-supported)
+        run: |
+          mkdir -p ipa
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://decrypt.stream/api/v1/download/com.spotify.client?region=us&external_version_id=896052280' \
+            --output ipa/spotify.ipa
+          echo '461efd0192a7aea2cb058ffcfc267823b84431cda5b21c2249b7ea69ebcf592c  ipa/spotify.ipa' | shasum -a 256 -c -
+
+      - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
+        run: bash harness/chatgpt-translation/check.sh
+
+      - name: Test translation files and scan resume
+        run: bash harness/lyrics-library/check.sh
+
+      - name: Test lyrics translation providers
+        run: sh harness/lyrics-translation/build.sh
+
+      - name: Compile the audio handoff harness
+        run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
+
+      - name: Package and check Vitrine Beta 22 with SYNA R7
+        run: |
+          test "$(cat version.txt)" = '1.0.0-beta.22'
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta22_SYNA_R7.ipa
+          unzip -tq out/Vitrine_Beta22_SYNA_R7.ipa
+          python3 - out/Vitrine_Beta22_SYNA_R7.ipa <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info = [path for path in ipa.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', path)]
+              if len(info) != 1:
+                  raise SystemExit('Expected one app in the packaged IPA')
+              app = plistlib.loads(ipa.read(info[0]))
+              expected = {
+                  'CFBundleIdentifier': 'com.spotify.client',
+                  'CFBundleShortVersionString': '9.2.4',
+                  'CFBundleDisplayName': 'Spotify',
+              }
+              for key, value in expected.items():
+                  if app.get(key) != value:
+                      raise SystemExit(f'Unexpected {key}: {app.get(key)!r}')
+              if not app.get('NSPhotoLibraryAddUsageDescription'):
+                  raise SystemExit('Missing Photos add-only usage description')
+              tweaks = [path for path in ipa.namelist() if path.endswith('/spotifyglass.dylib')]
+              if len(tweaks) != 1:
+                  raise SystemExit('Expected one Vitrine tweak')
+              compiled = ipa.read(tweaks[0])
+              for label in ('1.0.0-beta.22', 'Thư viện bản dịch', 'Chọn tất cả', 'Xuất mục đã chọn', 'Nhập JSON hoặc ZIP', 'Chia sẻ lời bài hát', 'Tự ẩn mic cùng điều khiển phát', 'Bắt đầu đo AutoMix', 'Bản dịch từ cấu hình cũ', 'Dịch lại bằng prompt hiện tại?', 'Lưu ảnh', 'Bố cục ngang', 'Tự nhập số phút', 'Xuất lời và toàn bộ bản dịch offline', 'Cỡ lời gốc', 'Cỡ bản dịch', 'Giữ câu để chia sẻ', 'Chỉnh sửa bản dịch', 'Có bản dịch offline', 'Loại trừ ngôn ngữ', 'Ngưỡng ngôn ngữ chủ đạo', 'Về câu đang phát'):
+                  if label.encode('utf-8') not in compiled and label.encode('utf-16le') not in compiled:
+                      raise SystemExit(f'Vietnamese settings are missing from the dylib: {label}')
+              for marker in (b'SGChatGPTAccount', b'SGChatGPTBatch', b'vitrine-automix-probe-2', b'Components.UI.LyricsSharingCard', b'dynamic_agent_client', b'chatgpt.tokens.use.direct', b'Vitrine.ChatGPTPlayerJobDidChange', b'translate_foreign_only', b'auto_repair', b'retained_hash'):
+                  if marker not in compiled:
+                      raise SystemExit(f'ChatGPT integration is missing from the dylib: {marker!r}')
+          PY
+          shasum -a 256 out/Vitrine_Beta22_SYNA_R7.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the IPA for private delivery
+        run: |
+          cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIDQTCCAimgAwIBAgIUGo7oa8wX1UdnGjYzCqRRXIrR3pYwDQYJKoZIhvcNAQEL
+          BQAwMDEuMCwGA1UEAwwlVml0cmluZSBSNyBwcml2YXRlIGFydGlmYWN0IHJlY2lw
+          aWVudDAeFw0yNjEyMTIwMzM4MzRaFw0yNjEyMTkwMzM4MzRaMDAxLjAsBgNVBAMM
+          JVZpdHJpbmUgUjcgcHJpdmF0ZSBhcnRpZmFjdCByZWNpcGllbnQwggEiMA0GCSqG
+          SIb3DQEBAQUAA4IBDwAwggEKAoIBAQCH1WZnjqj+BVfU1tWvAnodpZEJAtBvkqen
+          ZQtQ3PJKMgB+g0D3M8CnOAQX/SP8gQU3Kt2+Ps+RYWDNlA2+/HnPySTAaoSOxtoK
+          3StVIcIRnBo7bOtIh5nznuccehwl/TsQZAhG16UsedQHbMJndSgw7FWOxxTiBYGj
+          NwdwgKmYENQpKgnRkIQrn0b5RtJQ9ZfCcNeUkO5bgk0icejDUQVIoVRF26Qj4HdH
+          VgHQmamE0F7ZEUeHobx9NL18PAJzOy1R18qo9xai/N6iTYRjodZPnKzDZnDI5VG6
+          4MRkGDEa7+A7Kxe0ih5mqYsxdwS4i+Wb+4/odGzD6/Axq0o6o/+zAgMBAAGjUzBR
+          MB0GA1UdDgQWBBQLZM+7yHpYvBCydVl477hZ656GOTAfBgNVHSMEGDAWgBQLZM+7
+          yHpYvBCydVl477hZ656GOTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+          A4IBAQB35kkvt4Dpx/FkLq7DgMl1SybSRXcSgedi1lJDurguqL3BSWJfr6xVukup
+          Mfe/6+Ey81JwUNI1wHvBwzq4bQDzIM3+NkRxnwLo+a59hBOlWtPCxHDotZHL7UMW
+          n8qZS4PeeC4QUrJpaVryxybtDamWeVaB+hKxw4hnUt5nExOj7CevdRlUXzumn7KW
+          MSONxbPWX2mmi1O8yLpUpgSmhu5H9+NWE2maOa7JrLlKSdIfZI7kfVq0nbBI++Wj
+          ZSD4yWLyTzGd0Lx8hP9sYM+DKtBvNUXtUad45ic33+uoZSygK8EnWMMBXd+K8yx9
+          vXS6DItUYCGXi1t/QuaRuFzuMCY3
+          -----END CERTIFICATE-----
+          PEM
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/Vitrine_Beta22_SYNA_R7.ipa -out out/Vitrine_Beta22_SYNA_R7.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Vitrine_Beta22_SYNA_R7_encrypted
+          path: out/Vitrine_Beta22_SYNA_R7.ipa.cms
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

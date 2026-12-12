@@ -41,6 +41,24 @@ static void checkR6Lyrics(void) {
     ];
     NSArray *aligned = SGAlignLyricTranslations(from, @[@"Khác", @"Chờ nhé", @"Chờ thêm"], to, YES);
     check([aligned isEqual:@[@"Khác", @"Chờ thêm", NSNull.null]], @"only the right timed occurrence reuses a repeated line");
+    NSArray *combined = @[@{@"text": @"Two lines together", @"start_ms": @1000}];
+    NSArray *split = @[@{@"text": @"Two lines", @"start_ms": @1000}, @{@"text": @"together", @"start_ms": @2000}];
+    check([SGAlignLyricTranslations(combined, @[@"Hai dòng gộp lại"], split, YES) isEqual:@[NSNull.null, NSNull.null]],
+          @"R7 never places a combined translation under half of its source");
+    check(SGTranslationContainsMergedOriginal(@"Nhớ em rồi lại chờ em", @"Nhớ em", @"rồi lại chờ em") &&
+          !SGTranslationContainsMergedOriginal(@"Nhớ em nhiều lắm", @"Nhớ em", @"rồi lại chờ em"),
+          @"R7 detects a literal accidental adjacent-row merge without treating a paraphrase as one");
+    NSArray *cached = SGLibraryKaraokeLines(@{@"lines": @[@{@"text": @"This is a long offline lyric that must wrap correctly", @"startMs": @1000, @"endMs": @4000, @"translation": @"Bản dịch cũ"}]});
+    SGKaraokeLine *cachedLine = cached.firstObject;
+    check(cached.count == 1 && cachedLine.words.count > 5 && cachedLine.start == 1000 && cachedLine.end == 4000 &&
+          [SGKaraokeLineText(cachedLine) isEqual:@"This is a long offline lyric that must wrap correctly"] &&
+          [cachedLine.translation isEqual:@"Bản dịch cũ"], @"R7 cached line wraps and keeps the saved boundaries and translation");
+    NSArray *english = @[@{@"text": @"We were walking through the city in the rain"},
+                         @{@"text": @"The lights are shining through the open window"},
+                         @{@"text": @"I will always remember the days we spent together"},
+                         @{@"text": @"Everything will be fine when morning comes"}];
+    check(SGChatGPTAutoExcluded(english, @[@"en"], .75) && !SGChatGPTAutoExcluded(english, @[@"vi"], .75),
+          @"R7 respects selected dominant language, not any Latin script");
     NSArray *known = @[@"a", @"b", @"c", @"d", @"e", @"f", @"g", @"h"];
     check(SGLibrarySameCollectionPrefix(known, [@[@"new"] arrayByAddingObjectsFromArray:known], NO) &&
           !SGLibrarySameCollectionPrefix(known, @[@"a", @"b", @"c", @"d", @"e", @"f", @"g", @"x"], NO),

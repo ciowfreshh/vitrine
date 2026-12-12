@@ -6,6 +6,32 @@
 #import "SGChatGPTAccount.h"
 #import "SGChatGPTSettings.h"
 #import "SGChatGPTTranslation.h"
+#import "SGVietnameseLyrics.h"
+
+static UIViewController *excludedLanguagesPage(void) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSArray *codes = @[@"vi", @"en", @"zh-Hans", @"zh-Hant", @"ko", @"ja", @"fr", @"es", @"de", @"ru", @"th", @"id", @"pt"];
+    NSArray *names = @[@"Tiếng Việt", @"English", @"简体中文", @"繁體中文", @"한국어", @"日本語", @"Français", @"Español", @"Deutsch", @"Русский", @"ไทย", @"Bahasa Indonesia", @"Português"];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSUInteger i = 0; i < codes.count; i++) {
+        NSString *code = codes[i];
+        SGModRow *row = SGActionRow(names[i], nil, ^{
+            NSMutableArray *selected = [[prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey] mutableCopy] ?: [NSMutableArray array];
+            if ([selected containsObject:code]) [selected removeObject:code]; else [selected addObject:code];
+            [prefs setObject:selected forKey:SGChatGPTExcludedLanguagesKey];
+        });
+        row.checked = ^BOOL{ return [[prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey] containsObject:code]; };
+        [rows addObject:row];
+    }
+    SGModRow *threshold = SGSliderRow(@"Ngưỡng ngôn ngữ chủ đạo", nil, .50, 1, .05, ^double{
+        return [prefs doubleForKey:SGChatGPTExcludedLanguageThresholdKey] ?: .75;
+    }, ^(double value) {
+        [prefs setDouble:value forKey:SGChatGPTExcludedLanguageThresholdKey];
+    }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    return [[SGModPage alloc] initWithTitle:@"Loại trừ ngôn ngữ" intro:@"Không tự dịch bài chủ yếu dùng ngôn ngữ đã chọn. Dịch thủ công vẫn hoạt động."
+        sections:@[SGSection(nil, @[SGSwitchRow(@"Bỏ qua tự động dịch", @"Giữ nguyên lựa chọn khi tắt", SGChatGPTExclusionEnabledKey)]),
+                   SGSection(nil, rows), SGSection(nil, @[threshold])] footer:nil];
+}
 
 void SGChatGPTPresentResult(UIViewController *presenter, NSString *title, NSString *message) {
     if (!presenter.viewIfLoaded.window || presenter.presentedViewController) return;
@@ -200,6 +226,12 @@ static NSString *reasoningName(NSString *effort) {
     if (_previewing) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
     [configuration addObject:SGSwitchRow(@"Full song context", @"Include the entire original song in each request", SGChatGPTFullContextKey)];
     [configuration addObject:SGOptionRow(@"Translate automatically", @"Send eligible lyrics when opened", SGChatGPTAutoKey)];
+    SGModRow *excluded = SGPageRow(@"Loại trừ ngôn ngữ", ^UIViewController *{ return excludedLanguagesPage(); });
+    excluded.value = ^NSString *{
+        NSUInteger count = [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey].count;
+        return SGFlag(SGChatGPTExclusionEnabledKey, YES) && count ? [NSString stringWithFormat:@"%lu", (unsigned long)count] : @"Tắt";
+    };
+    [configuration addObject:excluded];
     [configuration addObject:SGSwitchRow(@"Save translations", @"Keep validated results on this iPhone", SGChatGPTSaveKey)];
     [self replaceSettingsSections:@[
         SGNotedSection(@"ChatGPT Account", profile, @"Lyrics, song details, and your translation prompt are sent to OpenAI. Eligible requests use your ChatGPT plan."),

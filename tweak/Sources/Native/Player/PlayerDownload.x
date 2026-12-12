@@ -62,7 +62,6 @@ static UIFont *rowFont(void) {
     return self;
 }
 
-// A song already downloaded or on its way says so and does nothing when tapped; Unknown keeps Download.
 - (void)showState:(SGPixieTrackState)state {
     BOOL done = state == SGPixieTrackDownloaded, busy = state == SGPixieTrackDownloading;
     if (!done && !busy) return;
@@ -141,7 +140,7 @@ static void install(UIViewController *menu) {
         // Speed and pitch decides first on the same pass or an earlier one; until it stands in the header, wait.
         UIView *header = table.tableHeaderView;
         if (freeSlot(header)) return;
-        if (![NSStringFromClass(header.class) hasPrefix:@"SG"] || !freeSlot(table.tableFooterView)) {
+        if (!SGClassStartsWith(header.class, @"SG") || !freeSlot(table.tableFooterView)) {
             SGLog(@"pixie: the menu's table has %@ and %@, Download left out", NSStringFromClass(header.class),
                   table.tableFooterView ? NSStringFromClass(table.tableFooterView.class) : @"no footer");
             decide(menu, NO);

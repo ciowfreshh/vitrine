@@ -24,20 +24,32 @@ static NSArray<SGKaraokeLine *> *karaokeLines(NSDictionary *record, BOOL keepSep
         NSInteger end = row[@"endMs"] != NSNull.null ? [row[@"endMs"] integerValue] : start + 1800;
         NSDictionary *karaoke = row[@"karaoke"];
         SGKaraokeLine *line = karaoke ? SGKaraokeLinesFromPlist(@[karaoke]).firstObject : nil;
-        if (line && [SGLibraryLineText(line) isEqual:text] && (!timed || line.start == start)) {
+        if (line && [SGLibraryLineText(line) isEqual:text] && (!timed || line.start == start) &&
+            !(line.timing != SGKaraokeTimingWords && !line.backing && !line.pronunciation && line.words.count == 1 &&
+              SGKaraokeStaticLines(@[text ?: @""]).firstObject.words.count > 1)) {
             line.translation = row[@"translation"];
             [indices setObject:@(documentIndex) forKey:line];
             [result addObject:line];
             continue;
         }
-        line = [SGKaraokeLine new];
-        SGKaraokeWord *word = [SGKaraokeWord new];
-        word.text = text;
-        word.start = start;
-        word.end = timed ? end : 0;
-        line.words = @[word];
-        line.start = word.start;
-        line.end = word.end;
+        // Reconstruct layout words rather than treating an entire cached lyric as one word.
+        line = SGKaraokeStaticLines(@[text ?: @""]).firstObject ?: [SGKaraokeLine new];
+        if (!line.words.count) {
+            SGKaraokeWord *separator = [SGKaraokeWord new];
+            separator.text = text ?: @"";
+            line.words = @[separator];
+        }
+        // Retain the archive's exact line boundaries; word positions here are only estimates.
+        line.start = start;
+        line.end = timed ? MAX(start, end) : 0;
+        NSUInteger weight = 0;
+        for (SGKaraokeWord *word in line.words) weight += MAX(word.text.length, 1u);
+        NSUInteger consumed = 0;
+        for (SGKaraokeWord *word in line.words) {
+            word.start = timed ? start + (line.end - start) * consumed / MAX(weight, 1u) : 0;
+            consumed += MAX(word.text.length, 1u);
+            word.end = timed ? start + (line.end - start) * consumed / MAX(weight, 1u) : 0;
+        }
         line.timing = timed ? SGKaraokeTimingLine : SGKaraokeTimingNone;
         line.translation = row[@"translation"];
         line.voice = row[@"voice"];
@@ -45,6 +57,14 @@ static NSArray<SGKaraokeLine *> *karaokeLines(NSDictionary *record, BOOL keepSep
         [result addObject:line];
     }
     NSArray *sorted = result.count ? SGKaraokeInTimeOrder(result) : nil;
+    // Repair the display of legacy imported snapshots without modifying their disk data.
+    for (NSUInteger i = 0; i < sorted.count; i++) {
+        SGKaraokeLine *line = sorted[i];
+        NSString *text = SGKaraokeLineText(line);
+        if ((i + 1 < sorted.count && SGTranslationContainsMergedOriginal(line.translation, text, SGKaraokeLineText(sorted[i + 1]))) ||
+            (i > 0 && SGTranslationContainsMergedOriginal(line.translation, text, SGKaraokeLineText(sorted[i - 1]))))
+            line.translation = nil;
+    }
     if (documentIndices) {
         NSMutableArray *order = [NSMutableArray arrayWithCapacity:sorted.count];
         for (SGKaraokeLine *line in sorted) [order addObject:[indices objectForKey:line]];
@@ -93,6 +113,13 @@ NSArray<SGKaraokeLine *> *SGLibraryOverlayTranslations(NSArray<SGKaraokeLine *> 
         SGKaraokeLine *base = original[i];
         SGKaraokeLine *line = [base copy];
         id translated = translations[i];
+        if ([translated isKindOfClass:NSString.class] &&
+            ((i + 1 < original.count && SGTranslationContainsMergedOriginal(translated, SGKaraokeLineText(base), SGKaraokeLineText(original[i + 1]))) ||
+             (i > 0 && SGTranslationContainsMergedOriginal(translated, SGKaraokeLineText(base), SGKaraokeLineText(original[i - 1])))))
+            {
+                if ([base.translation isEqual:translated]) { line.translation = nil; hasOverlay = YES; }
+                translated = NSNull.null;
+            }
         if ([translated isKindOfClass:NSString.class]) {
             line.translation = translated;
             line.translationMade = NO;

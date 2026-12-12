@@ -146,6 +146,9 @@ static NSHashTable<UIView *> *s_trackedSliders = nil;
         return;
     }
     [s_trackedSliders addObject:slider];
+    // Off, there is nothing to look for: the switch's own change ran refreshAll, which took every container
+    // off, and turning it on again finds this slider in the table.
+    if (!SGFlag(SGKeySponsorBlockEnabled, NO)) return;
     [self updateSlider:slider animateHeightChange:NO];
 }
 
@@ -179,7 +182,7 @@ static BOOL isVisualElementView(UIView *view) {
 }
 
 static BOOL isFluidSlider(UIView *visualElement) {
-    if (visualElement && [NSStringFromClass(visualElement.class) isEqualToString:@"_UISliderFluidVisualElement"]) {
+    if (visualElement && SGClassIs(visualElement.class, @"_UISliderFluidVisualElement")) {
         return YES;
     }
     // iOS 26+ UISlider keeps _UISlideriOSVisualElement for Liquid Glass fluid tracks.

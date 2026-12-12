@@ -165,7 +165,7 @@ CGFloat SGDJQueueActionLeadingEdge(UIView *page, UIView *edit) {
     __block CGFloat leading = CGRectGetMinX(editFrame);
     SGForEachView(page, ^(UIView *view) {
         if (view == edit || [view isDescendantOfView:edit] || [edit isDescendantOfView:view] ||
-            ![NSStringFromClass(view.class) isEqualToString:@"_TtCOOO17NowPlaying_ECMKit11QueueHeader2UI7Private10PillButton"]) return;
+            !SGClassIs(view.class, @"_TtCOOO17NowPlaying_ECMKit11QueueHeader2UI7Private10PillButton")) return;
         for (UIView *ancestor = view; ancestor && ancestor != page; ancestor = ancestor.superview) {
             if (ancestor.hidden || ancestor.alpha <= 0.01) return;
         }
@@ -237,7 +237,7 @@ void SGDJQueueFinishPick(BOOL changed) {
 static void placeReorderHandle(UITableViewCell *cell) {
     UIView *control = nil;
     for (UIView *view in cell.subviews) {
-        if ([NSStringFromClass(view.class) isEqualToString:@"UITableViewCellReorderControl"]) { control = view; break; }
+        if (SGClassIs(view.class, @"UITableViewCellReorderControl")) { control = view; break; }
     }
     if (!control || control.hidden || cell.bounds.size.width < 100 || control.frame.size.width <= 0) return;
     CGFloat width = cell.bounds.size.width, height = cell.bounds.size.height;
@@ -304,10 +304,13 @@ static void alignHeaderPlay(UIView *page) {
         content.layer.mask = mask;
     }
     CGFloat end = MAX(0, cut) / width, start = MAX(0, cut - fade) / width;
+    NSArray<NSNumber *> *locations = @[@0, @(start), @(end), @1];
+    // Every queue layout and the header's 0.5 s timer come here: a fade already in place is not written again.
+    if (CGRectEqualToRect(mask.frame, content.bounds) && [mask.locations isEqualToArray:locations]) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     mask.frame = content.bounds;
-    mask.locations = @[@0, @(start), @(end), @1];
+    mask.locations = locations;
     [CATransaction commit];
 }
 
@@ -367,11 +370,6 @@ static void drawHeaderSoon(void) {
 // (it builds it from the core's own), so which of them were removed is told only by what was ticked. Spotify keeps the
 // ticks itself (the table has one row selected at a time), so they are followed here, tap by tap.
 static NSMutableOrderedSet<NSString *> *sPicked;
-
-// Edit Remove hides the selected DJ rows in our model. Spotify 9.1.90
-// does not display a native Undo snackbar for those synthetic rows, so do not
-// attach a global UIControl interception to unrelated Spotify snackbars.
-// Native queue items retain Spotify's normal Undo behavior unchanged.
 
 // Whether the queue page is in its Edit: the table is always editing (that is how it shows the reorder handles), so
 // it is told by Edit's close button, which shows only then.

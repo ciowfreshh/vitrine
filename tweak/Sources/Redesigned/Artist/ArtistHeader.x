@@ -178,9 +178,10 @@ static void showLogo(SGRHeaderInfo *info, NSString *name, UIView *header) {
 
 static NSString *firstText(UIView *root) {
     __block NSString *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UILabel.class]) return;
+    SGFirstView(root, ^BOOL(UIView *v) {
+        if (![v isKindOfClass:UILabel.class]) return NO;
         found = trimmed(((UILabel *)v).text);
+        return found != nil;
     });
     return found;
 }
@@ -188,12 +189,11 @@ static NSString *firstText(UIView *root) {
 // The TemplateKit container the header sits in, which scrolls with the page.
 static UIView *containerOf(UIView *header) {
     for (UIView *v = header.superview; v; v = v.superview) {
-        if ([NSStringFromClass(v.class) containsString:@"HeaderContainer"]) return v;
+        if (SGClassNamed(v.class, @"HeaderContainer")) return v;
     }
     return nil;
 }
 
-// The page's artist id, from its URI or its ⋯ button.
 static NSString *artistIDOf(UIView *header) {
     UIView *more = SGRFindByIdentifier(header, @"Components.UI.ContextMenuButton*", &kMoreKey);
     return SGRArtistID(SGRArtistPageOf(containerOf(header)), more.accessibilityIdentifier);
@@ -304,7 +304,6 @@ static CGFloat topBrightness(UIImage *image, CGSize shown) {
     if (!image || _picture.image == image) return;
     _picture.image = image;
     [self darkenScrimFor:image];
-    // The page's field takes its color from the same picture.
     SGRArtistSetArtwork(self, image);
     static BOOL logged;
     if (late && !logged) {
@@ -360,7 +359,7 @@ static void applyContent(UIView *header, UIView *container, SGRHeaderInfo *info,
 
 // Drawn by nothing, whatever Spotify does to it: an empty mask, which -setHidden: and alpha never touch.
 static void maskGradient(UIView *view) {
-    if ([NSStringFromClass(view.class) containsString:@"GradientView"] && !view.layer.mask) view.layer.mask = [CALayer layer];
+    if (SGClassNamed(view.class, @"GradientView") && !view.layer.mask) view.layer.mask = [CALayer layer];
 }
 
 // Spotify's navigation bar, the one part of the header kept: collapsed, it is where the name is. Its gradient
@@ -369,7 +368,7 @@ static void maskGradient(UIView *view) {
 static UIView *keepBar(UIView *header) {
     UIView *foreground = nil;
     for (UIView *sub in header.subviews) {
-        if ([NSStringFromClass(sub.class) containsString:@"HeaderForegroundView"]) foreground = sub;
+        if (SGClassNamed(sub.class, @"HeaderForegroundView")) foreground = sub;
     }
     // On every pass: Spotify adds the bar's gradient as the page scrolls, after the first pass has looked
     // (scrolled, the bar's GradientView had no mask).

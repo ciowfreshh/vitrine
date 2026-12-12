@@ -127,6 +127,7 @@ SGModRow *SGSavedTranslationsRow(void);
 extern NSString *const SGKeyReuseTranslationsAcrossSources;
 NSArray<NSString *> *SGSavedTranslationBackupNames(void);
 NSArray *SGLyricsResolvedSavedTranslations(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines);
+NSArray *SGLyricsResolvedManualTranslations(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines);
 void SGLyricsEditSavedLine(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, NSUInteger index,
                           NSString *text, void (^done)(BOOL saved));
 NSData *SGSavedTranslationBackupData(NSString *name);

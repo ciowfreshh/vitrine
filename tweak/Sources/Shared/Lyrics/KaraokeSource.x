@@ -46,7 +46,7 @@ static __weak id sg_player;
 // and its id behind it, since the player hands out a fresh object with every state it reports.
 static NSMutableDictionary<NSString *, SPTPlayerTrack *> *sg_seenTracks;
 static __weak SPTPlayerTrack *sg_lastSeen;
-static NSString *sg_lastSeenID;   // the player makes a new track object on every state it reports, so the id is what tells a change
+static NSString *sg_lastSeenID;
 static BOOL sg_ownSources;   // a source of the mod's answers the color-lyrics request, not Spotify
 static char kBodyKey;
 
@@ -58,7 +58,15 @@ static NSString *trackInURL(NSURL *url) {
     return track.length ? track : nil;
 }
 
-static void rememberHeaders(NSURLSession *session, NSURLRequest *request) {
+// Read once per task: they are the session's and the request's, and the request no longer changes once its data
+// comes in, while each chunk of it came through here.
+static char kHeadersReadKey;
+static void askForPlaying(void);
+
+static void rememberHeaders(NSURLSession *session, NSURLSessionTask *task) {
+    if (objc_getAssociatedObject(task, &kHeadersReadKey)) return;
+    objc_setAssociatedObject(task, &kHeadersReadKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSURLRequest *request = task.currentRequest;
     if (![request.URL.host containsString:@"spclient"]) return;
     NSMutableDictionary<NSString *, NSString *> *all = [NSMutableDictionary dictionary];
     [session.configuration.HTTPAdditionalHeaders enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
@@ -74,10 +82,13 @@ static void rememberHeaders(NSURLSession *session, NSURLRequest *request) {
         if (all[name]) headers[name] = all[name];
     }
     dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL first = !sg_spclientHeaders;
         sg_spclientHeaders = headers;
         NSArray *waiting = sg_headersWaiting;
         sg_headersWaiting = nil;
         for (void (^waiter)(NSDictionary<NSString *, NSString *> *) in waiting) waiter(headers);
+        // A look made before this had nothing to ask Spotify with, and the readers ask again only slowly.
+        if (first) askForPlaying();
     });
 }
 
@@ -93,7 +104,6 @@ void SGSpclientHeaders(void (^use)(NSDictionary<NSString *, NSString *> *headers
 static SPTPlayerState *playerState(void);
 static NSString *idOf(SPTPlayerTrack *track);
 
-// The track after this one, when the player knows it.
 static SPTPlayerTrack *upNextIn(SPTPlayerState *state) {
     id future = [state respondsToSelector:@selector(future)] ? state.future : nil;
     id next = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
@@ -189,7 +199,7 @@ void SGKaraokeKeepLines(NSString *track, NSArray<SGKaraokeLine *> *lines) {
 }
 
 static void received(NSURLSession *session, NSURLSessionTask *task, NSData *data) {
-    rememberHeaders(session, task.currentRequest);
+    rememberHeaders(session, task);
     if (sg_ownSources || !trackInURL(task.currentRequest.URL)) return;
     NSMutableData *body = objc_getAssociatedObject(task, &kBodyKey);
     if (!body) objc_setAssociatedObject(task, &kBodyKey, (body = [NSMutableData data]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -587,6 +597,7 @@ static void remember(SPTPlayerTrack *track, NSString *trackID) {
     @synchronized (sg_seenTracks) {
         if (sg_seenTracks.count >= kSeenTracks) {
             [sg_seenTracks removeAllObjects];
+            SGLyricsNotesEmptied();
             SPTPlayerTrack *playing = sg_lastSeen;
             NSString *playingID = playing ? idOf(playing) : nil;
             if (playingID) sg_seenTracks[playingID] = playing;
@@ -696,14 +707,14 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
 %group SGSpclientHeadersOnly
 %hook SPTDataLoaderService
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    rememberHeaders(session, task.currentRequest);
+    rememberHeaders(session, task);
     %orig;
 }
 %end
 
 %hook _TtC26Connectivity_HttpClientKit20HttpClientURLSession
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    rememberHeaders(session, task.currentRequest);
+    rememberHeaders(session, task);
     %orig;
 }
 %end
@@ -715,6 +726,12 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
 static BOOL linesShown(void) {
     return SGRedesignedUI() || SGFlag(SGKeyLockScreenLyrics, NO) || SGLyricsEnabled()
         || SGLockArtworkShowsLyrics(SGLockScreenArtwork()) || (SGLockCoverLyricsWanted() && SGLockCoverLyricsPicked());
+}
+
+// Main queue only. Asks for the playing track's lines when something shows them and no look has them or is out.
+static void askForPlaying(void) {
+    NSString *playing = SGKaraokePlayingTrack();
+    if (playing && linesShown() && !sg_lyrics[playing] && !SGKaraokeLooking(playing)) SGKaraokeRequestLyrics(playing);
 }
 
 %ctor {
@@ -762,8 +779,7 @@ static BOOL linesShown(void) {
     // which also follows Control Center, a call or Siri without the background.
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {
-        NSString *playing = SGKaraokePlayingTrack();
-        if (playing && linesShown() && !sg_lyrics[playing] && !SGKaraokeLooking(playing)) SGKaraokeRequestLyrics(playing);
+        askForPlaying();
     }];
     sg_trackWatcher = [SGKaraokeTrackWatcher new];
     SGAddPlayerStateObserver(sg_trackWatcher);

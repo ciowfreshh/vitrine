@@ -32,8 +32,9 @@ SG_DRIVER ?= 0
 spotifyglass_CFLAGS += -DSG_DRIVER=$(SG_DRIVER)
 spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer CoreImage AudioToolbox AVFoundation CoreHaptics Accelerate CoreMotion CoreML CoreText OSLog PhotosUI Photos ImageIO Vision Security SafariServices Network NaturalLanguage
 # zlib unpacks KuGou's KRC lyrics (Shared/LyricsSources/KuGou.m).
-spotifyglass_LIBRARIES := z
-# Runtime swizzling instead of Substrate so the dylib has no extra dependency inside the IPA.
+spotifyglass_LIBRARIES := z sqlite3
+# Logos hooks go through the Objective-C runtime, not Substrate. The dylib still links CydiaSubstrate,
+# for the MSHookMessageEx call in Redesigned/Player/PlayerFooter.x.
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
 
 # The audio effects' third-party C (vendor/audio: libbs2b, WDL's EEL2) is built by its own Makefile into a

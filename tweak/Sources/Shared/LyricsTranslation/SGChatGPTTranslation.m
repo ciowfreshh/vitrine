@@ -72,6 +72,34 @@ static NSArray<NSDictionary *> *songRows(NSArray<SGKaraokeLine *> *lines) {
     return rows;
 }
 
+// An automatic job preserves existing translations and explicit empty manual edits.
+static NSArray *automaticRetained(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, NSArray *rows) {
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    double threshold = [prefs doubleForKey:SGChatGPTExcludedLanguageThresholdKey];
+    if (SGFlag(SGChatGPTExclusionEnabledKey, YES) && SGChatGPTAutoExcluded(rows, [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey], threshold ?: .75)) return nil;
+    NSArray *manual = SGLyricsResolvedManualTranslations(track, language, lines);
+    BOOL vietnamese = SGVietnameseTranslationTarget(language);
+    NSArray *eligible = vietnamese ? SGVietnameseTranslationRows(rows,
+        SGChatGPTAutoExcluded(rows, @[@"vi"], .50) ? @"vi" : nil) : rows;
+    NSSet *targetIDs = [NSSet setWithArray:[eligible valueForKey:@"id"]];
+    NSMutableArray *retained = [NSMutableArray arrayWithCapacity:rows.count];
+    for (NSUInteger i = 0; i < rows.count; i++) {
+        NSString *edit = manual.count == rows.count ? SGChatGPTString(manual[i]) : nil;
+        NSString *existing = lines[i].translation;
+        if (edit) [retained addObject:edit];
+        else if (existing.length && [existing stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
+            [retained addObject:existing];
+        else if ([rows[i][@"empty"] boolValue] || ![targetIDs containsObject:rows[i][@"id"]]) [retained addObject:@""];
+        else [retained addObject:NSNull.null];
+    }
+    return retained;
+}
+
+BOOL SGChatGPTAutoNeedsTranslation(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language) {
+    if (!lines.count || !language.length) return NO;
+    return [automaticRetained(track, language, lines, songRows(lines)) containsObject:NSNull.null];
+}
+
 NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines) {
     if (!lines.count) return nil;
     return SGChatGPTJSONHash(songRows(lines));
@@ -183,6 +211,7 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 @property (nonatomic, copy) NSString *batchExecutionID;
 @property (nonatomic) NSDictionary *song, *recipe, *offlineOriginal;
 @property (nonatomic) NSArray<NSDictionary *> *rows, *targets;
+@property (nonatomic) NSArray *retained;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
 @property (nonatomic) NSMutableArray<SGChatGPTTranslationDone> *completions;
 @property (nonatomic) NSURLSessionTask *task;
@@ -262,6 +291,7 @@ static void startNextPlayerJob(void);
         _style, _prompt, _rows, _fullContext) mutableCopy];
     if (!recipe) { [self finish:nil source:nil error:SGChatGPTError(SGChatGPTUnsupportedRequest)]; return; }
     if (_selective) recipe[@"bulk_vi"] = @1;
+    if (_retained) recipe[@"retained_hash"] = SGChatGPTJSONHash(_retained);
     _recipe = recipe;
     NSString *binding = SGChatGPTAccount.shared.accountBinding ?: SGChatGPTAccount.shared.clientID;
     NSString *execution = _executionID ?: _batchExecutionID;
@@ -278,7 +308,7 @@ static void startNextPlayerJob(void);
 }
 
 - (void)restoreAndStart {
-    BOOL canReuse = !_force && (_mode == SGChatGPTAutomatic || (_mode == SGChatGPTQueued && SGLyricsBatchSkipSaved()));
+    BOOL canReuse = !_retained && !_force && (_mode == SGChatGPTAutomatic || (_mode == SGChatGPTQueued && SGLyricsBatchSkipSaved()));
     if (canReuse && [recentRecipe isEqual:_recipe]) {
         [self finish:recentLines source:recentSource error:nil];
         return;
@@ -360,10 +390,10 @@ static void startNextPlayerJob(void);
             return;
         }
         NSDictionary *input = SGChatGPTSongInput(self->_song, self->_language, self->_style, self->_rows, batch,
-            self->_selective ? @[] : self->_completed, self->_fullContext);
-        if (self->_selective) {
+            (self->_selective || self->_retained) ? @[] : self->_completed, self->_fullContext);
+        if (self->_selective || self->_retained) {
             NSMutableDictionary *selective = [input mutableCopy];
-            selective[@"translate_foreign_only"] = @YES;
+            if (self->_selective) selective[@"translate_foreign_only"] = @YES;
             if (self->_fullContext && self->_completed.count) {
                 NSMutableArray *prior = [NSMutableArray array];
                 NSUInteger start = self->_completed.count > 12 ? self->_completed.count - 12 : 0;
@@ -397,6 +427,18 @@ static void startNextPlayerJob(void);
                 return;
             }
             NSArray *translations = stream ? SGChatGPTReadTranslations(stream.text, batch) : nil;
+            if (translations) {
+                for (NSUInteger i = 0; i < translations.count; i++) {
+                    NSUInteger index = [batch[i][@"id"] unsignedIntegerValue];
+                    NSString *text = self->_rows[index][@"text"];
+                    NSString *translation = translations[i];
+                    if ((index + 1 < self->_rows.count && SGTranslationContainsMergedOriginal(translation, text, self->_rows[index + 1][@"text"])) ||
+                        (index > 0 && SGTranslationContainsMergedOriginal(translation, text, self->_rows[index - 1][@"text"]))) {
+                        translations = nil;
+                        break;
+                    }
+                }
+            }
             if (stream) [SGChatGPTAccount.shared noteCompletedInference];
             if (!translations) {
                 [self recover:error ?: SGChatGPTError(SGChatGPTInvalidOutput) status:http.statusCode batchSize:batch.count];
@@ -447,7 +489,12 @@ static void startNextPlayerJob(void);
 
 - (void)publish {
     NSArray *translations = [_completed copy];
-    if (_selective) {
+    if (_retained) {
+        NSMutableArray *all = [_retained mutableCopy];
+        for (NSUInteger i = 0; i < _targets.count; i++)
+            all[[_targets[i][@"id"] unsignedIntegerValue]] = translations[i];
+        translations = all;
+    } else if (_selective) {
         NSMutableArray *all = [NSMutableArray arrayWithCapacity:_rows.count];
         for (NSUInteger i = 0; i < _rows.count; i++) [all addObject:@""];
         for (NSUInteger i = 0; i < _targets.count; i++) {
@@ -467,6 +514,7 @@ static void startNextPlayerJob(void);
         translations = all;
     }
     NSMutableDictionary *metadata = [_recipe mutableCopy];
+    if (_retained) metadata[@"auto_repair"] = @YES;
     if (_executionID) metadata[@"player_job_id"] = _executionID;
     if (_batchExecutionID) metadata[@"batch_job_id"] = _batchExecutionID;
     metadata[@"model"] = _actual;
@@ -566,7 +614,7 @@ static void playerFinished(SGChatGPTJob *job, NSError *error) {
 }
 
 static SGChatGPTJob *newJob(NSString *track, NSString *language, NSDictionary *song, NSArray *rows,
-                           SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+                           SGChatGPTTranslationMode mode, NSArray *retained, SGChatGPTTranslationDone done) {
     SGChatGPTJob *job = [SGChatGPTJob new];
     job.track = track;
     job.language = language;
@@ -576,6 +624,17 @@ static SGChatGPTJob *newJob(NSString *track, NSString *language, NSDictionary *s
     job.mode = mode;
     job.selective = mode == SGChatGPTQueued && SGVietnameseTranslationTarget(language);
     job.targets = job.selective ? SGVietnameseTranslationRows(rows, song[@"source_language"]) : rows;
+    BOOL validRetained = retained.count == rows.count && mode == SGChatGPTAutomatic;
+    for (NSUInteger i = 0; validRetained && i < rows.count; i++)
+        validRetained = [rows[i][@"id"] isEqual:@(i)] &&
+            (retained[i] == NSNull.null || [retained[i] isKindOfClass:NSString.class]);
+    if (validRetained) {
+        job.retained = retained;
+        NSMutableArray *missing = [NSMutableArray array];
+        for (NSDictionary *row in rows)
+            if (retained[[row[@"id"] unsignedIntegerValue]] == NSNull.null) [missing addObject:row];
+        job.targets = missing;
+    }
     job.revision = SGChatGPTAccount.shared.revision;
     job.completed = [NSMutableArray arrayWithCapacity:job.targets.count];
     job.completions = [NSMutableArray array];
@@ -631,8 +690,18 @@ static void startNextPlayerJob(void) {
             if (currentJob || playerSuspended || ![binding isEqual:SGChatGPTAccount.shared.accountBinding] ||
                 !SGChatGPTChosen() || !SGChatGPTSaveEnabled()) return;
             SGChatGPTJob *job = newJob(summary[@"track"], summary[@"language"], SGChatGPTDictionary(entry[@"song"]) ?: @{},
-                rows, [entry[@"mode"] unsignedIntegerValue], playerReplies[key]);
+                rows, [entry[@"mode"] unsignedIntegerValue], SGChatGPTArray(entry[@"retained"]), playerReplies[key]);
             [playerReplies removeObjectForKey:key];
+            if (job.mode == SGChatGPTAutomatic) {
+                NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+                double threshold = [prefs doubleForKey:SGChatGPTExcludedLanguageThresholdKey];
+                if (SGFlag(SGChatGPTExclusionEnabledKey, YES) && SGChatGPTAutoExcluded(rows, [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey], threshold ?: .75)) {
+                    removePlayer(key);
+                    announcePlayer(job.track);
+                    [job finish:nil source:nil error:nil];
+                    return;
+                }
+            }
             job.playerKey = key;
             job.executionID = summary[@"execution"];
             job.offlineOriginal = SGChatGPTDictionary(entry[@"original"]);
@@ -668,13 +737,13 @@ static void loadPlayerJobs(void) {
 }
 
 static void enqueuePlayerJob(NSString *key, NSString *account, NSString *track, NSString *language, NSArray *rows,
-                             NSDictionary *song, NSDictionary *original, SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+                             NSDictionary *song, NSDictionary *original, SGChatGPTTranslationMode mode, NSArray *retained, SGChatGPTTranslationDone done) {
     initPlayerIndex();
     if (!playerLoaded) {
         loadPlayerJobs();
         dispatch_async(checkpointQueue(), ^{
             dispatch_async(dispatch_get_main_queue(), ^{
-                enqueuePlayerJob(key, account, track, language, rows, song, original, mode, done);
+                enqueuePlayerJob(key, account, track, language, rows, song, original, mode, retained, done);
             });
         });
         return;
@@ -689,6 +758,7 @@ static void enqueuePlayerJob(NSString *key, NSString *account, NSString *track, 
         @"account": account, @"execution": NSUUID.UUID.UUIDString, @"created": @(NSDate.date.timeIntervalSince1970),
         @"rows": rows, @"song": song} mutableCopy];
     if (original) entry[@"original"] = original;
+    if (retained) entry[@"retained"] = retained;
     NSDictionary *summary = playerSummary(entry);
     BOOL immediate = !playerIndex.count && !currentJob && !playerSuspended;
     playerIndex[key] = summary;
@@ -745,6 +815,8 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
     if (lines.count > 4000) { done(nil, nil, SGChatGPTError(SGChatGPTContextLimit)); return; }
     NSArray *rows = songRows(lines);
     if (![[rows valueForKey:@"empty"] containsObject:@NO]) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
+    NSArray *retained = mode == SGChatGPTAutomatic ? automaticRetained(track, language, lines, rows) : nil;
+    if (mode == SGChatGPTAutomatic && ![retained containsObject:NSNull.null]) { done(nil, nil, nil); return; }
     NSDictionary *info = songInfo(track, song);
     NSString *binding = SGChatGPTAccount.shared.accountBinding;
     NSString *key = playerKey(track, language, binding);
@@ -755,7 +827,7 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
                 @"title": info[@"title"], @"artists": @[info[@"artist"]]};
             original = SGLibraryOriginalFromLines(trackInfo, lines, SGLyricsCreditFor(track));
         }
-        enqueuePlayerJob(key, binding, track, language, rows, info, original, mode, done);
+        enqueuePlayerJob(key, binding, track, language, rows, info, original, mode, retained, done);
         return;
     }
     NSString *prompt = SGChatGPTCurrentPrompt();
@@ -769,7 +841,7 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
         }
         return;
     }
-    SGChatGPTJob *job = newJob(track, language, info, rows, mode, done);
+    SGChatGPTJob *job = newJob(track, language, info, rows, mode, retained, done);
     if (!job.targets.count) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (mode == SGChatGPTQueued) {
         job.batchExecutionID = SGChatGPTString(song[@"translation_queue_execution"]);
