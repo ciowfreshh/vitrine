@@ -6,8 +6,17 @@
 
 typedef NS_ENUM(NSInteger, SGFlagType) { SGFlagUnknown, SGFlagBool, SGFlagInt, SGFlagEnum };
 typedef struct { const char *key; SGFlagType type; long value, lower, upper; } SGFlagDef;
+#if defined(SG_FLAG_RESOURCE) && SG_FLAG_RESOURCE
+// For a split build, the exact flag table is generated from the local IPA and bundled
+// at packaging time; the hosted compiler never needs the Spotify executable.
+const SGFlagDef *SGFlagTableResource(void);
+NSUInteger SGFlagCountResource(void);
+#define SGFlagTable (SGFlagTableResource())
+#define SGFlagCount (SGFlagCountResource())
+#else
 extern const SGFlagDef SGFlagTable[];
 extern const NSUInteger SGFlagCount;
+#endif
 
 UIViewController *SGAllFlagsPage(void);
 UIViewController *SGLabsPage(void);

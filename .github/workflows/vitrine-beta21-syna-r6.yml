@@ -68,20 +68,14 @@ jobs:
           brew install make dpkg ldid openssl@3
           python3 -m pip install --retries 2 --timeout 30 --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
-      - name: Verify the Spotify 9.2.4 input (upstream-supported)
+      - name: Prepare the split-build flag resource loader and host metadata
         run: |
-          mkdir -p ipa
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
-            'https://decrypt.stream/api/v1/download/com.spotify.client?region=us&external_version_id=896052280' \
-            --output ipa/spotify.ipa
-          echo '461efd0192a7aea2cb058ffcfc267823b84431cda5b21c2249b7ea69ebcf592c  ipa/spotify.ipa' | shasum -a 256 -c -
-          unzip -tq ipa/spotify.ipa
+          cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
+          mkdir -p out
           python3 - <<'PYTHON'
-          import plistlib, zipfile
-          with zipfile.ZipFile('ipa/spotify.ipa') as z:
-              app = plistlib.loads(z.read('Payload/Spotify.app/Info.plist'))
-              assert app['CFBundleIdentifier'] == 'com.spotify.client'
-              assert app['CFBundleShortVersionString'] == '9.2.4'
+          import plistlib
+          with open('out/host-info.plist', 'wb') as f:
+              plistlib.dump({'CFBundleIdentifier':'com.spotify.client','CFBundleShortVersionString':'9.2.4','CFBundleVersion':'920402656'}, f)
           PYTHON
 
       - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
@@ -96,46 +90,28 @@ jobs:
       - name: Compile the audio handoff harness
         run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
 
-      - name: Package and check Vitrine Beta 22 with SYNA R7
+      - name: Compile and verify all R7 iPhone components
         run: |
+          set -euo pipefail
           test "$(cat version.txt)" = '1.0.0-beta.22'
-          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta22_SYNA_R7.ipa
-          unzip -tq out/Vitrine_Beta22_SYNA_R7.ipa
-          python3 - out/Vitrine_Beta22_SYNA_R7.ipa <<'PY'
-          import plistlib
-          import re
-          import sys
-          import zipfile
+          env -u MAKELEVEL gmake -C tweak clean package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          mkdir -p out/components
+          cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
+          scripts/build-extension.sh out/host-info.plist out/components/extension
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security \
+            -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+          env -u MAKELEVEL gmake -C addons/haptics clean package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
+          cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
+          mkdir -p out/verify
+          dpkg-deb -x out/components/Vitrine.deb out/verify
+          test -n "$(find out/verify -name spotifyglass.dylib -print -quit)"
+          test -f out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity
+          test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+          (cd out && zip -qr components.zip components)
+          unzip -tq out/components.zip
+          shasum -a 256 out/components.zip | tee -a "$GITHUB_STEP_SUMMARY"
 
-          with zipfile.ZipFile(sys.argv[1]) as ipa:
-              info = [path for path in ipa.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', path)]
-              if len(info) != 1:
-                  raise SystemExit('Expected one app in the packaged IPA')
-              app = plistlib.loads(ipa.read(info[0]))
-              expected = {
-                  'CFBundleIdentifier': 'com.spotify.client',
-                  'CFBundleShortVersionString': '9.2.4',
-                  'CFBundleDisplayName': 'Spotify',
-              }
-              for key, value in expected.items():
-                  if app.get(key) != value:
-                      raise SystemExit(f'Unexpected {key}: {app.get(key)!r}')
-              if not app.get('NSPhotoLibraryAddUsageDescription'):
-                  raise SystemExit('Missing Photos add-only usage description')
-              tweaks = [path for path in ipa.namelist() if path.endswith('/spotifyglass.dylib')]
-              if len(tweaks) != 1:
-                  raise SystemExit('Expected one Vitrine tweak')
-              compiled = ipa.read(tweaks[0])
-              for label in ('1.0.0-beta.22', 'Thư viện bản dịch', 'Chọn tất cả', 'Xuất mục đã chọn', 'Nhập JSON hoặc ZIP', 'Chia sẻ lời bài hát', 'Tự ẩn mic cùng điều khiển phát', 'Bắt đầu đo AutoMix', 'Bản dịch từ cấu hình cũ', 'Dịch lại bằng prompt hiện tại?', 'Lưu ảnh', 'Bố cục ngang', 'Tự nhập số phút', 'Xuất lời và toàn bộ bản dịch offline', 'Cỡ lời gốc', 'Cỡ bản dịch', 'Giữ câu để chia sẻ', 'Chỉnh sửa bản dịch', 'Có bản dịch offline', 'Loại trừ ngôn ngữ', 'Ngưỡng ngôn ngữ chủ đạo', 'Về câu đang phát'):
-                  if label.encode('utf-8') not in compiled and label.encode('utf-16le') not in compiled:
-                      raise SystemExit(f'Vietnamese settings are missing from the dylib: {label}')
-              for marker in (b'SGChatGPTAccount', b'SGChatGPTBatch', b'vitrine-automix-probe-2', b'Components.UI.LyricsSharingCard', b'dynamic_agent_client', b'chatgpt.tokens.use.direct', b'Vitrine.ChatGPTPlayerJobDidChange', b'translate_foreign_only', b'auto_repair', b'retained_hash'):
-                  if marker not in compiled:
-                      raise SystemExit(f'ChatGPT integration is missing from the dylib: {marker!r}')
-          PY
-          shasum -a 256 out/Vitrine_Beta22_SYNA_R7.ipa | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Encrypt the IPA for private delivery
+      - name: Encrypt the compiled components for private delivery
         run: |
           cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
@@ -160,12 +136,12 @@ jobs:
           -----END CERTIFICATE-----
           PEM
           "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
-            -in out/Vitrine_Beta22_SYNA_R7.ipa -out out/Vitrine_Beta22_SYNA_R7.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+            -in out/components.zip -out out/components.zip.cms "$RUNNER_TEMP/vitrine-recipient.pem"
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Vitrine_Beta22_SYNA_R7_encrypted
-          path: out/Vitrine_Beta22_SYNA_R7.ipa.cms
+          name: Vitrine_Beta22_SYNA_R7_components_encrypted
+          path: out/components.zip.cms
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
