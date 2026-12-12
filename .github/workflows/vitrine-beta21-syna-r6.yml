@@ -5,6 +5,10 @@ on:
   push:
     branches: [build/syna-vitrine-beta22-r7]
 
+concurrency:
+  group: syna-r7-build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
