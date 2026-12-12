@@ -21,7 +21,7 @@ env:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v5
         with:
@@ -55,10 +55,24 @@ jobs:
           persist-credentials: false
 
       - name: Install tools
-        timeout-minutes: 6
+        timeout-minutes: 25
         run: |
-          brew install make dpkg ldid openssl@3
-          python3 -m pip install --retries 2 --timeout 30 --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+          set -euo pipefail
+          if [[ ! -x /opt/local/bin/port ]]; then
+            pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
+            curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
+            pkgutil --check-signature "$pkg"
+            sudo installer -pkg "$pkg" -target /
+          fi
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          sudo /opt/local/bin/port selfupdate
+          sudo /opt/local/bin/port -b install gmake dpkg ldid
+          command -v gmake
+          command -v dpkg-deb
+          command -v ldid
+          test -x "$(brew --prefix openssl@3)/bin/openssl"
 
       - uses: actions/checkout@v5
         with:
@@ -69,10 +83,10 @@ jobs:
           persist-credentials: false
 
       - name: Build and test TagLib on macOS and iPhone
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           set -euo pipefail
-          command -v ffmpeg >/dev/null || brew install ffmpeg
+          command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -b install ffmpeg
           cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
           cmake --build /tmp/taglib-host --parallel 4
           cmake --install /tmp/taglib-host
