@@ -5,6 +5,7 @@
 // A track whose metadata names no Canvas has it asked of Spotify's Canvas service, the way Spotify's own
 // player is told of one, as the signed-in app (SGSpclientHeaders).
 #import "Core/SGCore.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGSourcesPage.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -97,6 +98,9 @@ static void canvasFromService(NSString *uri, void (^done)(NSURL *canvas)) {
 
 void SGMotionClipFor(NSString *uri, NSURL *canvas, NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels,
                      void (^done)(NSURL *file, NSString *source)) {
+    NSURL *local = SGLocalFileVideoURL(uri);
+    if (local) { done(local, @"Local artwork"); return; }
+    if (SGLocalFileIs(uri)) { done(nil, nil); return; }
     NSArray<NSString *> *order = SGMotionSourceOrder();
     // The walk holds itself until it ends, when it lets go.
     __block void (^ask)(NSUInteger) = nil;

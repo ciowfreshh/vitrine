@@ -74,6 +74,14 @@ static void checkR6Lyrics(void) {
     check(SGVietnameseTranslationTarget(@"vi-VN") &&
           [[SGVietnameseTranslationRows(rows, @"vi") valueForKey:@"id"] isEqual:@[@2, @3, @4]],
           @"Vietnamese batches target the foreign and meaningful mixed lines");
+    for (NSDictionary *target in SGVietnameseTranslationRows(rows, @"vi"))
+        check(![target[@"allow_blank"] boolValue], @"R8 requires nonblank content for selected rows");
+    SGKaraokeLine *voiceMain = SGKaraokeStaticLines(@[@"I remember you"]).firstObject;
+    voiceMain.backing = SGKaraokeStaticLines(@[@"Don't go"]).firstObject;
+    voiceMain.backing.translation = @"Đừng đi";
+    NSDictionary *voiceRecord = SGLibraryOriginalFromLines(@{@"trackId":trackID(999), @"uri":[@"spotify:track:" stringByAppendingString:trackID(999)], @"title":@"R8 fixture", @"artists":@[@"Fixture"]}, @[voiceMain], @"fixture");
+    SGKaraokeLine *restored = SGLibraryKaraokeLines(voiceRecord).firstObject;
+    check([restored.backing.translation isEqual:@"Đừng đi"], @"R8 archive keeps a separate backing translation");
 }
 
 @interface SGLibraryScanner (TestHooks)

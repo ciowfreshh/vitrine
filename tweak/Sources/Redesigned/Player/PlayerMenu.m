@@ -24,6 +24,8 @@
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
+#import "Shared/LocalFiles/LocalFiles.h"
+#import "Settings/SGModPage.h"
 
 static __weak UIView *sg_moreButton;   // the ⋯ the panels come from
 
@@ -340,10 +342,20 @@ static UIAction *shareLyricsItem(void) {
         }];
 }
 
+static BOOL canSetSynaTimer(void) {
+    if (!SGPlayerState().sleepTimer.type) return YES;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Hẹn giờ Spotify đang chạy"
+        message:@"Hủy bộ hẹn giờ Spotify hiện tại trong mục quản lý bên dưới trước khi đặt giờ mới."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert); [SGTopController() presentViewController:alert animated:YES completion:nil];
+    return NO;
+}
 static UIMenu *customSleepTimerMenu(void) {
     UIAction *enter = [UIAction actionWithTitle:@"Tự nhập số phút" image:symbol(@"keyboard") identifier:nil
         handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (!canSetSynaTimer()) return;
                 UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Hẹn giờ ngủ"
                     message:@"Nhập số phút trước khi tạm dừng nhạc." preferredStyle:UIAlertControllerStyleAlert];
                 [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
@@ -366,20 +378,31 @@ static UIMenu *customSleepTimerMenu(void) {
                         });
                         return;
                     }
-                    SGSetSleepTimer(SGSleepTimerAtTime, minutes * 60.0);
+                    if (!SGPlayerState().sleepTimer.type) SGSetSleepTimer(SGSleepTimerAtTime, minutes * 60.0);
                 }]];
                 SGPresentDark(alert);
                 [SGTopController() presentViewController:alert animated:YES completion:nil];
             });
         }];
     NSDate *end = SGSleepTimerEnd();
-    NSMutableArray *actions = [NSMutableArray arrayWithObject:enter];
-    if (end) {
-        [actions addObject:[UIAction actionWithTitle:@"Hủy hẹn giờ tùy chỉnh" image:symbol(@"timer") identifier:nil
+    NSMutableArray *actions = [NSMutableArray array];
+    for (NSNumber *minutes in @[@5,@10,@15,@30,@45,@60]) {
+        NSString *title = minutes.integerValue == 60 ? @"1 giờ" : [NSString stringWithFormat:@"%@ phút", minutes];
+        [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerAtTime, minutes.doubleValue * 60); });
+        }]];
+    }
+    [actions addObject:[UIAction actionWithTitle:@"Cuối bản nhạc" image:nil identifier:nil handler:^(__unused UIAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerEndOfTrack, 0); });
+    }]];
+    [actions addObject:enter];
+    if (SGSleepTimerCurrentMode() != SGSleepTimerOff) {
+        [actions addObject:[UIAction actionWithTitle:@"Hủy hẹn giờ" image:symbol(@"timer") identifier:nil
             handler:^(__unused UIAction *action) { SGSetSleepTimer(SGSleepTimerOff, 0); }]];
     }
-    UIMenu *menu = [UIMenu menuWithTitle:@"Hẹn giờ ngủ tùy chỉnh" image:symbol(@"moon") identifier:nil options:0 children:actions];
+    UIMenu *menu = [UIMenu menuWithTitle:@"Hẹn giờ đi ngủ" image:symbol(@"moon") identifier:@"syna.r8.sleep" options:0 children:actions];
     if (end) menu.subtitle = [NSString stringWithFormat:@"Còn %ld phút", (long)ceil(MAX(0, end.timeIntervalSinceNow) / 60)];
+    else if (SGSleepTimerCurrentMode() == SGSleepTimerEndOfTrack) menu.subtitle = @"Cuối bản nhạc";
     return menu;
 }
 
@@ -415,10 +438,173 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     UIMenu *timing = lyricsTimingItem(nil);
     if (timing) [items addObject:timing];
     [items addObject:customSleepTimerMenu()];
+    NSString *localURI = SGURIString(SGPlayerState().track.URI);
+    if (SGLocalFileIs(localURI)) {
+        [items addObject:[UIAction actionWithTitle:@"Chỉnh sửa thông tin nhạc cục bộ" image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentEditor(SGTopController(),localURI); });
+        }]];
+        [items addObject:[UIAction actionWithTitle:@"Video artwork cá nhân" image:symbol(@"film") identifier:nil handler:^(UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SGLocalFilePickVideo(SGTopController(),localURI,^{ SGRPlayerMotionFollowBackground(); });
+            });
+        }]];
+    }
     UIMenuElement *download = downloadItem();
     if (download) [items addObject:download];
     return items;
 }
+
+
+static NSString *const kPlayerLayout = @"spotifyglass.redesign.player.menuLayoutR8";
+static NSString *const kPlayerCatalog = @"spotifyglass.redesign.player.menuCatalogR8";
+
+static NSDictionary *menuNames(void) {
+    return @{@"sleep":@"Hẹn giờ đi ngủ", @"radio":@"Truy cập radio", @"sharelyrics":@"Chia sẻ lời bài hát",
+        @"edittranslation":@"Chỉnh sửa bản dịch", @"lyricsource":@"Nguồn lời bài hát", @"timing":@"Canh thời gian lời",
+        @"sound":@"Tốc độ, cao độ và độ vang", @"animated":@"Hiện ảnh bìa động", @"visualizer":@"Hiện hiệu ứng theo nhạc",
+        @"fluid":@"Hiện artwork động", @"black":@"Dùng nền đen", @"album":@"Chuyển đến album",
+        @"artist":@"Chuyển tới trang nghệ sĩ", @"code":@"Hiển thị mã Spotify", @"credits":@"Xem thông tin ghi công của bài hát",
+        @"localinfo":@"Chỉnh sửa thông tin nhạc cục bộ", @"localvideo":@"Video artwork cá nhân"};
+}
+
+static NSString *menuKey(UIMenuElement *item, BOOL ours) {
+    NSString *title = item.title ?: @"";
+    if ([item isKindOfClass:UIMenu.class] && [((UIMenu *)item).identifier isEqual:@"syna.r8.sleep"]) return @"sleep";
+    NSString *normalized = title.lowercaseString;
+    if (!ours && ([normalized containsString:@"radio"] || [normalized isEqual:SGL(@"Go to radio").lowercaseString])) return @"radio";
+    if ([normalized containsString:@"hẹn giờ"] || [normalized containsString:@"sleep timer"]) return @"sleep";
+    NSDictionary *aliases = @{@"Share lyrics":@"sharelyrics",@"Lyrics Source":@"lyricsource",@"Lyrics timing":@"timing",
+         @"Speed, Pitch & Reverb":@"sound",@"Show Animated Artwork":@"animated",@"Show Visualizer":@"visualizer",
+         @"Show Fluid Artwork":@"fluid",@"Show Black":@"black",@"Go to album":@"album",@"Go to artist":@"artist",
+         @"Show Spotify Code":@"code",@"View song credits":@"credits"};
+    for (NSString *text in aliases) if ([title isEqual:text] || [title isEqual:SGL(text)]) return aliases[text];
+    for (NSString *key in menuNames()) if ([title isEqual:menuNames()[key]]) return key;
+    if (!title.length || title.length > 140) return nil;
+    return [NSString stringWithFormat:@"%@:%@", ours ? @"syna" : @"spotify", title];
+}
+
+static NSArray<UIMenuElement *> *flattenMenu(NSArray<UIMenuElement *> *items) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (UIMenuElement *item in items) {
+        if ([item isKindOfClass:UIMenu.class] && (((UIMenu *)item).options & UIMenuOptionsDisplayInline))
+            [out addObjectsFromArray:flattenMenu(((UIMenu *)item).children)];
+        else [out addObject:item];
+    }
+    return out;
+}
+
+static NSArray *defaultMenuLayout(void) {
+    NSMutableArray *layout = [NSMutableArray array];
+    for (NSString *key in @[@"sleep",@"radio",@"sound",@"sharelyrics",@"edittranslation",@"lyricsource",@"timing",@"animated",@"visualizer",@"fluid",@"black",@"localinfo",@"localvideo"])
+        [layout addObject:@{@"id":key,@"group":@0}];
+    for (NSString *key in @[@"album",@"artist",@"credits",@"code"])
+        [layout addObject:@{@"id":key,@"group":@1}];
+    return layout;
+}
+static NSArray *menuLayout(void) {
+    NSArray *saved = [NSUserDefaults.standardUserDefaults arrayForKey:kPlayerLayout];
+    return saved ?: defaultMenuLayout();
+}
+
+// Menu actions are the original elements, including their live callbacks and enabled state.
+NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *> *ours, NSArray<UIMenuElement *> *native) {
+    NSMutableDictionary *catalog = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kPlayerCatalog] mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSMutableDictionary *elements = [NSMutableDictionary dictionary];
+    NSMutableArray *order = [NSMutableArray array], *unknownMain = [NSMutableArray array], *unknownMore = [NSMutableArray array];
+    UIMenuElement *nativeSleep = nil;
+    for (NSUInteger source = 0; source < 2; source++) {
+        for (UIMenuElement *element in flattenMenu(source ? native : ours)) {
+            NSString *key = menuKey(element, !source);
+            if (!key) { [(source ? unknownMore : unknownMain) addObject:element]; continue; }
+            if (source && [key isEqual:@"sleep"]) { nativeSleep = element; continue; }
+            if (elements[key]) continue;
+            elements[key] = element;
+            [order addObject:key];
+            if (!menuNames()[key] && catalog.count < 150 && ![element.title containsString:@"Loading"]) catalog[key] = element.title;
+        }
+    }
+    if (nativeSleep && SGPlayerState().sleepTimer.type && [elements[@"sleep"] isKindOfClass:UIMenu.class]) {
+        UIMenu *timer = elements[@"sleep"];
+        elements[@"sleep"] = [timer menuByReplacingChildren:[timer.children arrayByAddingObject:nativeSleep]];
+    }
+    NSDictionary *existing = [NSUserDefaults.standardUserDefaults dictionaryForKey:kPlayerCatalog];
+    if (catalog.count && ![existing isEqual:catalog]) [NSUserDefaults.standardUserDefaults setObject:catalog forKey:kPlayerCatalog];
+    NSMutableArray *main = [NSMutableArray array], *more = [NSMutableArray array];
+    for (NSDictionary *entry in menuLayout()) {
+        NSString *key = entry[@"id"];
+        UIMenuElement *element = elements[key];
+        if (!element) continue;
+        NSInteger group = [entry[@"group"] integerValue];
+        if (group == 0) [main addObject:element];
+        else if (group == 1) [more addObject:element];
+        [elements removeObjectForKey:key];
+    }
+    for (NSString *key in order) if (elements[key]) {
+        if ([key hasPrefix:@"spotify:"]) [more addObject:elements[key]];
+        else [main addObject:elements[key]];
+    }
+    [main addObjectsFromArray:unknownMain]; [more addObjectsFromArray:unknownMore];
+    return @[main, more];
+}
+
+@interface SGRPlayerMenuLayoutPage : SGPage
+@end
+@implementation SGRPlayerMenuLayoutPage {
+    NSMutableArray<NSMutableArray<NSString *> *> *_groups;
+    NSDictionary *_labels;
+}
+- (instancetype)init {
+    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
+    self.title = @"Tùy chỉnh menu bài hát";
+    return self;
+}
+- (void)loadLayout {
+    _groups = [NSMutableArray arrayWithArray:@[[NSMutableArray array],[NSMutableArray array],[NSMutableArray array]]];
+    NSMutableDictionary *labels = [menuNames() mutableCopy];
+    [labels addEntriesFromDictionary:[NSUserDefaults.standardUserDefaults dictionaryForKey:kPlayerCatalog] ?: @{}];
+    _labels = labels;
+    NSMutableSet *seen = [NSMutableSet set];
+    for (NSDictionary *entry in menuLayout()) {
+        NSString *key = entry[@"id"]; NSInteger group = [entry[@"group"] integerValue];
+        if (!_labels[key] || group < 0 || group > 2 || [seen containsObject:key]) continue;
+        [_groups[group] addObject:key]; [seen addObject:key];
+    }
+    for (NSString *key in [_labels.allKeys sortedArrayUsingSelector:@selector(compare:)]) if (![seen containsObject:key])
+        [_groups[[key hasPrefix:@"spotify:"] ? 1 : 0] addObject:key];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad]; [self loadLayout];
+    self.tableView.editing = YES;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Mặc định" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+}
+- (void)reset {
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kPlayerLayout]; [self loadLayout]; [self.tableView reloadData];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return _groups[section].count; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return @[@"Menu chính",@"Trong mục Thêm",@"Đã ẩn"][section]; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = SGDequeueCell(table, @"menu-order");
+    SGFillCell(cell, _labels[_groups[path.section][path.row]], nil, nil, @"line.3.horizontal");
+    return cell;
+}
+- (BOOL)tableView:(UITableView *)table canMoveRowAtIndexPath:(NSIndexPath *)path { return YES; }
+- (BOOL)tableView:(UITableView *)table canEditRowAtIndexPath:(NSIndexPath *)path { return YES; }
+- (UITableViewCellEditingStyle)tableView:(UITableView *)table editingStyleForRowAtIndexPath:(NSIndexPath *)path { return UITableViewCellEditingStyleNone; }
+- (BOOL)tableView:(UITableView *)table shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)path { return NO; }
+- (void)tableView:(UITableView *)table moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    NSString *key = _groups[from.section][from.row];
+    [_groups[from.section] removeObjectAtIndex:from.row];
+    [_groups[to.section] insertObject:key atIndex:MIN((NSUInteger)to.row,_groups[to.section].count)];
+    [self saveLayout];
+}
+- (void)saveLayout {
+    NSMutableArray *layout = [NSMutableArray array];
+    for (NSUInteger g = 0; g < _groups.count; g++) for (NSString *key in _groups[g]) [layout addObject:@{@"id":key,@"group":@(g)}];
+    [NSUserDefaults.standardUserDefaults setObject:layout forKey:kPlayerLayout];
+}
+@end
+UIViewController *SGRPlayerMenuLayoutSettings(void) { return [SGRPlayerMenuLayoutPage new]; }
 
 #pragma mark - a hold on the lyrics button
 

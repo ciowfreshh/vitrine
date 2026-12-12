@@ -54,6 +54,8 @@ NSDictionary *SGChatGPTRecipe(NSString *track, NSString *language, NSString *mod
 BOOL SGChatGPTSavedUsesPrompt(NSDictionary *metadata, NSString *prompt);
 NSDictionary *SGChatGPTResponseBody(NSString *model, NSString *effort, NSString *prompt, NSDictionary *song, BOOL schema);
 NSArray<NSString *> *SGChatGPTReadTranslations(NSString *text, NSArray<NSDictionary *> *expected);
+// Accept a structurally valid subset only; NSNull marks missing or blank required IDs.
+NSArray *SGChatGPTReadPartialTranslations(NSString *text, NSArray<NSDictionary *> *expected);
 NSError *SGChatGPTResponseError(id body, NSInteger status, NSString *requestID, NSString *retryAfter);
 NSTimeInterval SGChatGPTRetryDelay(NSString *header, NSDate *now, NSUInteger attempt);
 

@@ -12,7 +12,7 @@
     translations:(NSDictionary<NSString *, NSString *> *(^)(NSString *trackID))translations error:(NSError **)error;
 - (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url
     translations:(NSDictionary<NSString *, NSString *> *(^)(NSString *trackID))translations
-    orderedTranslations:(NSArray<NSString *> *(^)(NSDictionary *track))ordered error:(NSError **)error;
+    orderedTranslations:(NSArray *(^)(NSDictionary *track))ordered error:(NSError **)error;
 - (NSDictionary *)importInstantResponse:(id)response error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)url error:(NSError **)error;
 // Scan records use separate atomic files and do not touch the track index.

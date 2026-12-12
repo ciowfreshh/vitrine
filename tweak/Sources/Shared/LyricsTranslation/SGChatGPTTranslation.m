@@ -72,24 +72,61 @@ static NSArray<NSDictionary *> *songRows(NSArray<SGKaraokeLine *> *lines) {
     return rows;
 }
 
-// An automatic job preserves existing translations and explicit empty manual edits.
+NSArray<NSDictionary *> *SGChatGPTExpandedRows(NSArray<SGKaraokeLine *> *lines) {
+    NSArray *main = songRows(lines);
+    if (!SGFlag(SGChatGPTBackingKey, YES)) return main;
+    NSMutableArray *rows = [main mutableCopy];
+    for (NSUInteger i = 0; i < lines.count && rows.count < 4000; i++) {
+        SGKaraokeLine *backing = lines[i].backing;
+        if (!backing.words.count) continue;
+        NSMutableDictionary *entry = [songRows(@[backing]).firstObject mutableCopy];
+        if ([entry[@"empty"] boolValue]) continue;
+        entry[@"id"] = @(rows.count);
+        entry[@"backing_of"] = @(i);
+        [rows addObject:entry];
+    }
+    return rows;
+}
+
+// An automatic job preserves explicit manual edits and previously saved AI translations.
+// Provider text is a fallback, not proof that the chosen AI has translated the song.
 static NSArray *automaticRetained(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, NSArray *rows) {
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     double threshold = [prefs doubleForKey:SGChatGPTExcludedLanguageThresholdKey];
     if (SGFlag(SGChatGPTExclusionEnabledKey, YES) && SGChatGPTAutoExcluded(rows, [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey], threshold ?: .75)) return nil;
     NSArray *manual = SGLyricsResolvedManualTranslations(track, language, lines);
+    BOOL preferAI = SGFlag(SGChatGPTPreferAIKey, YES);
+    NSDictionary *saved = preferAI ? SGChatGPTSavedRecord(track, language) : nil;
+    NSArray *known = saved ? SGLyricsResolvedSavedTranslations(track, language, lines) : nil;
+    NSArray *backingSaved = SGChatGPTArray(saved[@"backing_rows"]);
     BOOL vietnamese = SGVietnameseTranslationTarget(language);
     NSArray *eligible = vietnamese ? SGVietnameseTranslationRows(rows,
         SGChatGPTAutoExcluded(rows, @[@"vi"], .50) ? @"vi" : nil) : rows;
     NSSet *targetIDs = [NSSet setWithArray:[eligible valueForKey:@"id"]];
     NSMutableArray *retained = [NSMutableArray arrayWithCapacity:rows.count];
     for (NSUInteger i = 0; i < rows.count; i++) {
-        NSString *edit = manual.count == rows.count ? SGChatGPTString(manual[i]) : nil;
-        NSString *existing = lines[i].translation;
+        NSDictionary *row = rows[i];
+        NSNumber *parent = row[@"backing_of"];
+        BOOL backing = parent != nil;
+        NSUInteger owner = backing ? parent.unsignedIntegerValue : i;
+        if (owner >= lines.count) { [retained addObject:@""]; continue; }
+        NSString *edit = !backing && manual.count == lines.count ? SGChatGPTString(manual[i]) : nil;
+        SGKaraokeLine *line = backing ? lines[owner].backing : lines[owner];
+        NSString *existing = line.translation;
+        NSString *savedAI = !backing && known.count == lines.count ? SGChatGPTString(known[i]) : nil;
+        if (backing) {
+            for (NSDictionary *entry in backingSaved) {
+                if ([entry[@"parent"] isEqual:@(owner)] && [entry[@"text"] isEqual:row[@"text"]] &&
+                    [entry[@"start_ms"] isEqual:row[@"start_ms"]] && [entry[@"main_text"] isEqual:rows[owner][@"text"]]) {
+                    savedAI = SGChatGPTString(entry[@"translation"]); break;
+                }
+            }
+        }
         if (edit) [retained addObject:edit];
-        else if (existing.length && [existing stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
+        else if ([row[@"empty"] boolValue] || ![targetIDs containsObject:row[@"id"]]) [retained addObject:@""];
+        else if (preferAI && savedAI.length) [retained addObject:savedAI];
+        else if (!preferAI && [existing stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
             [retained addObject:existing];
-        else if ([rows[i][@"empty"] boolValue] || ![targetIDs containsObject:rows[i][@"id"]]) [retained addObject:@""];
         else [retained addObject:NSNull.null];
     }
     return retained;
@@ -97,7 +134,7 @@ static NSArray *automaticRetained(NSString *track, NSString *language, NSArray<S
 
 BOOL SGChatGPTAutoNeedsTranslation(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language) {
     if (!lines.count || !language.length) return NO;
-    return [automaticRetained(track, language, lines, songRows(lines)) containsObject:NSNull.null];
+    return [automaticRetained(track, language, lines, SGChatGPTExpandedRows(lines)) containsObject:NSNull.null];
 }
 
 NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines) {
@@ -106,11 +143,14 @@ NSString *SGChatGPTLyricsHash(NSArray<SGKaraokeLine *> *lines) {
 }
 
 void SGChatGPTApplyTranslation(NSArray<SGKaraokeLine *> *lines, NSArray<NSString *> *translations) {
-    if (lines.count != translations.count) return;
+    NSArray *rows = SGChatGPTExpandedRows(lines);
+    if (translations.count != lines.count && translations.count != rows.count) return;
     for (id text in translations) if (!SGChatGPTString(text)) return;
-    for (NSUInteger i = 0; i < lines.count; i++) {
-        lines[i].translation = translations[i].length ? translations[i] : nil;
-        lines[i].translationMade = translations[i].length > 0;
+    for (NSUInteger i = 0; i < translations.count; i++) {
+        NSNumber *parent = rows[i][@"backing_of"];
+        SGKaraokeLine *line = parent ? lines[parent.unsignedIntegerValue].backing : lines[i];
+        line.translation = translations[i].length ? translations[i] : nil;
+        line.translationMade = translations[i].length > 0;
     }
 }
 
@@ -212,6 +252,9 @@ static NSDictionary *songInfo(NSString *track, NSDictionary *song) {
 @property (nonatomic) NSDictionary *song, *recipe, *offlineOriginal;
 @property (nonatomic) NSArray<NSDictionary *> *rows, *targets;
 @property (nonatomic) NSArray *retained;
+@property (nonatomic) NSArray *repairBatch, *repairOriginal;
+@property (nonatomic) NSMutableArray *repairValues;
+@property (nonatomic) NSArray<NSNumber *> *repairIndices;
 @property (nonatomic) NSMutableArray<NSString *> *completed;
 @property (nonatomic) NSMutableArray<SGChatGPTTranslationDone> *completions;
 @property (nonatomic) NSURLSessionTask *task;
@@ -315,7 +358,7 @@ static void startNextPlayerJob(void);
     }
     if ((canReuse || _executionID || _batchExecutionID) && _track.length) {
         NSDictionary *saved = SGChatGPTSavedRecord(_track, _language), *metadata = SGChatGPTDictionary(saved[@"metadata"]);
-        NSArray *translated = SGChatGPTArray(saved[@"ordered"]);
+        NSArray *translated = SGChatGPTArray(saved[@"expanded_ordered"]) ?: SGChatGPTArray(saved[@"ordered"]);
         BOOL match = metadata && translated.count == _rows.count;
         NSArray *required = _mode == SGChatGPTQueued ? @[@"track_id", @"language", @"lyrics_hash"] : _recipe.allKeys;
         for (NSString *key in required) if (![_recipe[key] isEqual:metadata[key]]) { match = NO; break; }
@@ -382,7 +425,7 @@ static void startNextPlayerJob(void);
         return;
     }
     if (_completed.count == _targets.count) { [self publish]; return; }
-    NSArray *batch = [_targets subarrayWithRange:NSMakeRange(_completed.count, MIN(_chunk, _targets.count - _completed.count))];
+    NSArray *batch = _repairBatch ?: [_targets subarrayWithRange:NSMakeRange(_completed.count, MIN(_chunk, _targets.count - _completed.count))];
     [SGChatGPTAccount.shared accessTokenReplacing:rejected done:^(NSString *token, NSError *error) {
         if (self->_finished) return;
         if (error || ![self configurationStillMatches]) {
@@ -391,9 +434,10 @@ static void startNextPlayerJob(void);
         }
         NSDictionary *input = SGChatGPTSongInput(self->_song, self->_language, self->_style, self->_rows, batch,
             (self->_selective || self->_retained) ? @[] : self->_completed, self->_fullContext);
-        if (self->_selective || self->_retained) {
+        if (self->_selective || self->_retained || self->_repairBatch) {
             NSMutableDictionary *selective = [input mutableCopy];
             if (self->_selective) selective[@"translate_foreign_only"] = @YES;
+            if (self->_repairBatch) selective[@"repair_missing"] = @YES;
             if (self->_fullContext && self->_completed.count) {
                 NSMutableArray *prior = [NSMutableArray array];
                 NSUInteger start = self->_completed.count > 12 ? self->_completed.count - 12 : 0;
@@ -427,6 +471,26 @@ static void startNextPlayerJob(void);
                 return;
             }
             NSArray *translations = stream ? SGChatGPTReadTranslations(stream.text, batch) : nil;
+            // A valid response with missing meaningful text gets one targeted repair.
+            // Keep the already valid rows; never publish missing IDs as completed.
+            if (!translations && stream && !self->_repairBatch && SGFlag(SGChatGPTRepairKey, YES)) {
+                NSArray *partial = SGChatGPTReadPartialTranslations(stream.text, batch);
+                NSMutableArray *missing = [NSMutableArray array], *indices = [NSMutableArray array];
+                for (NSUInteger i = 0; i < partial.count; i++) {
+                    if (partial[i] == NSNull.null) { [missing addObject:batch[i]]; [indices addObject:@(i)]; }
+                }
+                if (missing.count && missing.count < batch.count) {
+                    if (self->_actual && ![self->_actual isEqual:stream.model]) {
+                        [self finish:nil source:nil error:SGChatGPTError(SGChatGPTModelMissing)]; return;
+                    }
+                    self->_actual = stream.model;
+                    self->_repairOriginal = batch;
+                    self->_repairValues = [partial mutableCopy];
+                    self->_repairIndices = indices; self->_repairBatch = missing;
+                    [SGChatGPTAccount.shared noteCompletedInference];
+                    [self nextReplacing:nil]; return;
+                }
+            }
             if (translations) {
                 for (NSUInteger i = 0; i < translations.count; i++) {
                     NSUInteger index = [batch[i][@"id"] unsignedIntegerValue];
@@ -449,6 +513,21 @@ static void startNextPlayerJob(void);
                 return;
             }
             self->_actual = stream.model;
+            if (self->_repairBatch) {
+                for (NSUInteger i = 0; i < translations.count; i++)
+                    self->_repairValues[self->_repairIndices[i].unsignedIntegerValue] = translations[i];
+                translations = [self->_repairValues copy];
+                // Also validate the retained half of the repaired batch for literal neighbor spill.
+                for (NSUInteger i = 0; i < translations.count; i++) {
+                    NSUInteger index = [self->_repairOriginal[i][@"id"] unsignedIntegerValue];
+                    NSString *text = self->_rows[index][@"text"], *value = translations[i];
+                    if ((index + 1 < self->_rows.count && SGTranslationContainsMergedOriginal(value, text, self->_rows[index+1][@"text"])) ||
+                        (index > 0 && SGTranslationContainsMergedOriginal(value, text, self->_rows[index-1][@"text"]))) {
+                        [self finish:nil source:nil error:SGChatGPTError(SGChatGPTInvalidOutput)]; return;
+                    }
+                }
+                self->_repairBatch = nil; self->_repairOriginal = nil; self->_repairValues = nil; self->_repairIndices = nil;
+            }
             [self->_completed addObjectsFromArray:translations];
             self->_retries = 0;
             [self checkpointThenContinue];
@@ -462,6 +541,9 @@ static void startNextPlayerJob(void);
         _schema = NO;
         [self nextReplacing:nil];
         return;
+    }
+    if (_repairBatch && (error.code == SGChatGPTContextLimit || error.code == SGChatGPTInvalidOutput)) {
+        [self finish:nil source:nil error:error]; return;
     }
     if (error.code == SGChatGPTContextLimit && count > 1) {
         _chunk = MAX(count / 2, 1u);
@@ -813,7 +895,7 @@ void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSStri
                       SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
     if (!lines.count || !language.length) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (lines.count > 4000) { done(nil, nil, SGChatGPTError(SGChatGPTContextLimit)); return; }
-    NSArray *rows = songRows(lines);
+    NSArray *rows = SGChatGPTExpandedRows(lines);
     if (![[rows valueForKey:@"empty"] containsObject:@NO]) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     NSArray *retained = mode == SGChatGPTAutomatic ? automaticRetained(track, language, lines, rows) : nil;
     if (mode == SGChatGPTAutomatic && ![retained containsObject:NSNull.null]) { done(nil, nil, nil); return; }

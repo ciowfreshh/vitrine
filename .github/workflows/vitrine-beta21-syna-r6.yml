@@ -1,12 +1,12 @@
-name: Build Vitrine Beta 22 R7
+name: Build Vitrine Beta 22 R8
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/syna-vitrine-beta22-r7]
+    branches: [build/syna-vitrine-beta22-r8]
 
 concurrency:
-  group: syna-r7-build-${{ github.ref }}
+  group: syna-r8-build-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -35,14 +35,23 @@ jobs:
       - name: Check modified Objective-C files against the iPhone SDK
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          changed='tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+          changed='tweak/Sources/Redesigned/Kit/SGRAppearanceSettings.m
+          tweak/Sources/Redesigned/Lyrics/LyricsTextSettings.m
+          tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+          tweak/Sources/Redesigned/Player/PlayerMenu.m
+          tweak/Sources/Redesigned/Player/PlayerSettings.m
+          tweak/Sources/Shared/AnimatedArtwork/MotionSources.m
+          tweak/Sources/Shared/LocalFiles/LocalImport.m
           tweak/Sources/Shared/Lyrics/KaraokeLines.m
+          tweak/Sources/Shared/Lyrics/KaraokeTiming.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryModel.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryOriginal.m
           tweak/Sources/Shared/LyricsLibrary/SGLibraryPage.m
           tweak/Sources/Shared/LyricsLibrary/SGLibraryPlayback.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryStore.m
           tweak/Sources/Shared/LyricsTranslation/SGChatGPTSettings.m
           tweak/Sources/Shared/LyricsTranslation/SGChatGPTTranslation.m
           tweak/Sources/Shared/LyricsTranslation/SGChatGPTWire.m
-          tweak/Sources/Shared/LyricsTranslation/SGTranslationAlignment.m
           tweak/Sources/Shared/LyricsTranslation/SGVietnameseLyrics.m
           tweak/Sources/Shared/LyricsTranslation/SavedTranslations.m'
           failure=0
@@ -90,7 +99,7 @@ jobs:
       - name: Compile the audio handoff harness
         run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
 
-      - name: Compile and verify all R7 iPhone components
+      - name: Compile and verify all R8 iPhone components
         run: |
           set -euo pipefail
           test "$(cat version.txt)" = '1.0.0-beta.22'
@@ -140,7 +149,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Vitrine_Beta22_SYNA_R7_components_encrypted
+          name: Vitrine_Beta22_SYNA_R8_components_encrypted
           path: out/components.zip.cms
           compression-level: 0
           retention-days: 1

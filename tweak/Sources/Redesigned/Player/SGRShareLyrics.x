@@ -241,14 +241,13 @@ static void watchReturn(SGRShareReturn *flow) {
                 (flow.sharePressed && !nativeVisible && front != flow.origin && !SGIsAlertController(front)))
                 flow.observedSelector = YES;
             flow.observedCoverAt = CACurrentMediaTime();
-        } else if (flow.observedSelector && !front.transitionCoordinator &&
-                   CACurrentMediaTime() - flow.observedCoverAt >= 0.08) {
-            closeIntermediate(flow);
+        } else if (flow.observedSelector && !front.transitionCoordinator) {
+            [UIView performWithoutAnimation:^{ closeIntermediate(flow); }];
             clearShareReturn();
             return;
         }
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         watchReturn(flow);
     });
 }
@@ -270,10 +269,15 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
             // Keep the previous player's appearance as the backing of the native
             // transition, without interacting with or changing Spotify's picker.
             UIView *container = flow.intermediate.viewIfLoaded;
-            [flow.cover removeFromSuperview];
-            flow.cover.frame = container.bounds;
-            flow.cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            [container addSubview:flow.cover];
+            // Move the cover without animation; use its existing window coordinate system
+            // and keep it a sibling of the lyrics so it cannot cover the native picker.
+            [UIView performWithoutAnimation:^{
+                [flow.cover removeFromSuperview];
+                flow.cover.frame = container.bounds;
+                flow.cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                [container addSubview:flow.cover];
+                [container layoutIfNeeded];
+            }];
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             watchReturn(flow);
@@ -333,8 +337,8 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
             return;
         }
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        activateNativeShare(trackURI, request, 18, line);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        activateNativeShare(trackURI, request, 24, line);
     });
 }
 

@@ -11,6 +11,8 @@ typedef NSArray<UIMenuElement *> *(^SGRMenuItems)(void);
 // What the sheet the ⋯ opens now is for ("track", "episode"...). The menu remembers which quick items the last
 // sheet of each kind had, so the quick row is right before this sheet has its rows.
 typedef NSString *(^SGRMenuKind)(void);
+NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *> *ours, NSArray<UIMenuElement *> *native);
+UIViewController *SGRPlayerMenuLayoutSettings(void);
 
 // Makes `button`, the player's ⋯ (a UIControl), open the owned dropdown: the quick row, `items`, then More.
 // `kind` may be nil. Called on every layout of the ⋯'s row: it keeps the mod's button on top and over the whole

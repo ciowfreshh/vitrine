@@ -38,10 +38,13 @@ static void extendFindList(UIView *page, UICollectionView *list) {
     // The top as Spotify had it, before the automatic adjustment goes.
     NSNumber *top = objc_getAssociatedObject(list, &kTopKey);
     if (!top) {
-        if (list.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever) return;
-        CGFloat adjusted = list.adjustedContentInset.top;
-        if (adjusted < 1) return;
-        top = @(adjusted - list.contentInset.top);
+        if (list.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
+            top = @(list.contentInset.top);
+        else {
+            CGFloat adjusted = list.adjustedContentInset.top;
+            if (adjusted < 1) return;
+            top = @(adjusted);
+        }
         objc_setAssociatedObject(list, &kTopKey, top, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
@@ -61,7 +64,7 @@ static void dress(UIViewController *controller) {
 }
 
 %ctor {
-    if (!SGRedesignedUI() || !SGBelowiOS26()) return;
+    if (!SGRedesignedUI()) return;
     // The list is sized by Spotify's constraints after the first layout.
     SGRPassSwiftController(@"ListUXPlatform_FreeTierPlaylistImpl", @"FTPSearchViewController", ^(UIViewController *c) { dress(c); });
 }

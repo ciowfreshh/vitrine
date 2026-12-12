@@ -74,6 +74,7 @@ NSDictionary *SGLibraryOriginalFromLines(NSDictionary *track, NSArray<SGKaraokeL
         NSMutableDictionary *record = [row(lines.count, text, timed ? @(line.start) : nil, timed ? @(line.end) : nil) mutableCopy];
         if (line.voice.length) record[@"voice"] = line.voice;
         record[@"karaoke"] = karaoke[lines.count];
+        if (line.backing.translation.length) record[@"backingTranslation"] = line.backing.translation;
         [lines addObject:record];
         hasLyrics |= isLyric(text);
     }

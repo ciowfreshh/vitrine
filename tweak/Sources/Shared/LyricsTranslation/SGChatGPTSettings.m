@@ -226,6 +226,9 @@ static NSString *reasoningName(NSString *effort) {
     if (_previewing) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
     [configuration addObject:SGSwitchRow(@"Full song context", @"Include the entire original song in each request", SGChatGPTFullContextKey)];
     [configuration addObject:SGOptionRow(@"Translate automatically", @"Send eligible lyrics when opened", SGChatGPTAutoKey)];
+    [configuration addObject:SGSwitchRow(@"Ưu tiên bản dịch AI của tôi", @"Không coi bản dịch có sẵn của nguồn lời là bản dịch AI", SGChatGPTPreferAIKey)];
+    [configuration addObject:SGSwitchRow(@"Tự động bổ sung câu còn thiếu", @"Chỉ gửi lại những ID chưa có nội dung", SGChatGPTRepairKey)];
+    [configuration addObject:SGSwitchRow(@"Dịch lời bè", @"Gửi lời bè riêng, giữ đúng ID và thời gian", SGChatGPTBackingKey)];
     SGModRow *excluded = SGPageRow(@"Loại trừ ngôn ngữ", ^UIViewController *{ return excludedLanguagesPage(); });
     excluded.value = ^NSString *{
         NSUInteger count = [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey].count;

@@ -1,3 +1,4 @@
+#import "Redesigned/Navbar/Navbar.h"
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -80,8 +81,20 @@ SGModSection *SGRGlassSection(void) {
     NSArray<NSString *> *styles = @[@"Regular", @"Clear"];
     SGModRow *style = SGMenuRow(@"Glass", styles, ^NSString *{ return styles[SGRGlassStyle()]; },
                                 ^(NSInteger index) { SGSetInt(SGRKeyGlassStyle, index); });
+    SGModRow *opacity = SGSliderRow(@"Độ trong suốt thanh tab", @"Điều chỉnh lớp màu nền của thanh kính", 0, 1, .05,
+        ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarGlassTint]; return n ? n.doubleValue : 1; },
+        ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:SGRKeyTabBarGlassTint]; SGRRefreshTabBar(); },
+        ^NSString *(double value){ return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    SGModRow *fade = SGSliderRow(@"Độ tối phía dưới thanh", @"Tách biệt với lớp kính", 0, 1, .05,
+        ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarFadeStrength]; return n ? n.doubleValue : 1; },
+        ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:SGRKeyTabBarFadeStrength]; SGRRefreshTabBar(); },
+        ^NSString *(double value){ return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    SGModRow *reset = SGActionRow(@"Mặc định thanh tab", nil, ^{
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyTabBarGlassTint];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyTabBarFadeStrength]; SGRRefreshTabBar();
+    });
     return SGNotedSection(@"Liquid Glass", @[
-        SGWithSymbol(style, @"circle.lefthalf.filled"),
+        SGWithSymbol(style, @"circle.lefthalf.filled"), opacity, fade, reset,
         SGWithSymbol(SGOptionRow(@"Tint glass", @"A light tint of the accent color", SGRKeyGlassTint), @"drop"),
         SGWithSymbol(SGOptionRow(@"Glass reacts to touch", @"The skip and Add to Queue notices swell and shimmer under a finger", SGRKeyGlassTouch), @"hand.tap"),
     ], @"Clear lets more of the page through. It can make text harder to read. The tab bar keeps the system's glass. These apply after Spotify is restarted.");

@@ -711,12 +711,15 @@ static void openAnchorMenu(SGR26MenuAnchor *anchor, BOOL (^up)(void)) {
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
     UIMenu *quick = [self quickRow];
     if (quick) [children addObject:quick];
-    NSArray<UIMenuElement *> *ours = self.items();
+    NSArray *native = _groups ? [self rowElements] : [self storedElements];
+    NSArray *parts = SGRPlayerMenuParts(self.items(), native);
+    NSArray<UIMenuElement *> *ours = parts[0];
     if (ours.count) [children addObject:inlineGroup(ours)];
-    // More opens Spotify's rows as a submenu over the menu: as a section of the menu itself they made a long menu that
-    // scrolled badly.
-    UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:@[[self deferredRows]]];
-    [children addObject:inlineGroup(@[more])];
+    NSArray *inside = native.count ? parts[1] : @[[self deferredRows]];
+    if (inside.count) {
+        UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:inside];
+        [children addObject:inlineGroup(@[more])];
+    }
     return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
 }
 
@@ -726,7 +729,7 @@ static void openAnchorMenu(SGR26MenuAnchor *anchor, BOOL (^up)(void)) {
     return [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
         SGR26MenuSession *session = weakSelf;
         if (!session || session->_groups) {
-            completion(session ? (session.items ? [session rowElements] : [session pageElements:[session rowElements]]) : @[]);
+            completion(session ? (session.items ? SGRPlayerMenuParts(session.items(), [session rowElements])[1] : [session pageElements:[session rowElements]]) : @[]);
             return;
         }
         // The rows the last sheet of this kind had, at once, the live ones put in when they come: the player's for the
@@ -735,7 +738,7 @@ static void openAnchorMenu(SGR26MenuAnchor *anchor, BOOL (^up)(void)) {
         NSArray<UIMenuElement *> *stored = [session storedElements];
         if (stored.count) {
             session->_showedStored = YES;
-            completion(session.items ? stored : [session pageElements:stored]);
+            completion(session.items ? SGRPlayerMenuParts(session.items(), stored)[1] : [session pageElements:stored]);
             return;
         }
         if (session.direct) [session requestSheet];
@@ -746,7 +749,7 @@ static void openAnchorMenu(SGR26MenuAnchor *anchor, BOOL (^up)(void)) {
         SGLog(@"system menu: Spotify's rows asked for before the sheet has them");
         [session->_whenRead addObject:^{
             SGR26MenuSession *read = weakSelf;
-            NSArray<UIMenuElement *> *elements = read ? (read->_groups ? (read.items ? [read rowElements] : [read pageElements:[read rowElements]]) : [read unavailable]) : @[];
+            NSArray<UIMenuElement *> *elements = read ? (read->_groups ? (read.items ? SGRPlayerMenuParts(read.items(), [read rowElements])[1] : [read pageElements:[read rowElements]]) : [read unavailable]) : @[];
             completion(elements);
             // UIKit can leave its loading row up although the rows were handed to it: the menu it shows is built
             // again after this one, and its deferred element is never asked (the songs liked by one artist, device
@@ -1372,17 +1375,11 @@ static void rememberPage(NSString *kind) {
         }];
         return;
     }
-    // More is a section of the menu up now, so the menu up is the top one: its More child is put right.
+    NSArray *parts = SGRPlayerMenuParts(self.items(), live);
     [self.anchor.contextMenuInteraction updateVisibleMenuWithBlock:^UIMenu *(UIMenu *visible) {
-        if ([visible.identifier isEqualToString:kMoreMenu]) return [visible menuByReplacingChildren:live];
+        if ([visible.identifier isEqualToString:kMoreMenu]) return [visible menuByReplacingChildren:parts[1]];
         if (![visible.identifier isEqualToString:kTopMenu]) return visible;
-        NSMutableArray<UIMenuElement *> *children = [visible.children mutableCopy];
-        NSUInteger at = [children indexOfObjectPassingTest:^BOOL(UIMenuElement *child, NSUInteger index, BOOL *stop) {
-            return [child isKindOfClass:UIMenu.class] && [((UIMenu *)child).identifier isEqualToString:kMoreMenu];
-        }];
-        if (at == NSNotFound) return visible;
-        children[at] = [(UIMenu *)children[at] menuByReplacingChildren:live];
-        return [visible menuByReplacingChildren:children];
+        return [visible menuByReplacingChildren:[self menu].children];
     }];
 }
 

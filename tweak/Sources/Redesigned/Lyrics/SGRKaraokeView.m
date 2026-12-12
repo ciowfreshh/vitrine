@@ -23,6 +23,7 @@
 #import "Shared/LyricsTranslation/SGChatGPTAccount.h"
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
+#import "Shared/LyricsTranslation/SGVietnameseLyrics.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -895,14 +896,15 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
             _cues[i] = (SGRKaraokeSpan){(timed ? line.backing.start : line.start) - kCueLeadMs, (timed ? line.backing.end : _spans[i].end) + kCueTailMs};
         }
         _hasSpoken = _hasSpoken || line.pronunciation || line.backing.pronunciation;
-        _hasTranslation = _hasTranslation || line.translation.length;
+        _hasTranslation = _hasTranslation || line.translation.length || line.backing.translation.length;
         _untranslated = _untranslated || (!line.translation.length && hasWords(line));
     }
     [self offerExtras];
     [self askMeanings];
-    if (!_sample && !_translating && _untranslated && _track.length && self.window &&
+    if (!_sample && !_translating && _track.length && self.window &&
         SGChatGPTPlayerState(_track, _savedLanguage) == SGChatGPTPlayerIdle &&
-        ![_chatGPTAutoTrack isEqual:_track] && SGChatGPTAutoEnabled() && (_foreign || SGHidden(SGKeyLyricsTranslateEverySong)) &&
+        ![_chatGPTAutoTrack isEqual:_track] && SGChatGPTAutoEnabled() &&
+        (_foreign || SGVietnameseTranslationTarget(_savedLanguage) || SGHidden(SGKeyLyricsTranslateEverySong)) &&
         SGChatGPTAutoNeedsTranslation(_track, _lines, _savedLanguage)) {
         _chatGPTAutoTrack = [_track copy];
         __weak typeof(self) weakSelf = self;

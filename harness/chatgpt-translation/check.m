@@ -48,6 +48,21 @@ static void prompts(void) {
     CHECK([SGChatGPTReadTranslations(@"{\"translations\":[{\"id\":12,\"translation\":\"\"}]}", mixed)
         isEqual:@[@""]]);
 
+    // R8: preserve main ID and distinct backing ID; missing response rows are repair targets.
+    NSArray *expanded = @[
+        @{@"id":@0, @"text":@"I kept the light on", @"empty":@NO},
+        @{@"id":@1, @"text":@"Don't go", @"empty":@NO},
+        @{@"id":@2, @"text":@"No way", @"empty":@NO, @"backing_of":@0}
+    ];
+    NSDictionary *backingInput = SGChatGPTSongInput(@{}, @"vi", @"literal", expanded, @[expanded[2]], nil, YES);
+    CHECK([backingInput[@"target_ids"] isEqual:@[@2]]);
+    CHECK([backingInput[@"lyrics"][2][@"backing_of"] isEqual:@0]);
+    NSString *partial = @"{\"translations\":[{\"id\":0,\"translation\":\"Tôi vẫn để đèn sáng\"},{\"id\":2,\"translation\":\"\"}]}";
+    CHECK(!SGChatGPTReadTranslations(partial, expanded));
+    CHECK([SGChatGPTReadPartialTranslations(partial, expanded) isEqual:@[@"Tôi vẫn để đèn sáng",NSNull.null,NSNull.null]]);
+    CHECK(!SGChatGPTReadPartialTranslations(@"{\"translations\":[{\"id\":99,\"translation\":\"x\"}]}", expanded));
+    CHECK(!SGChatGPTReadPartialTranslations(@"{\"translations\":[{\"id\":0,\"translation\":\"x\"},{\"id\":0,\"translation\":\"y\"}]}", expanded));
+
     NSMutableArray *longSong = [NSMutableArray array];
     NSMutableArray *previous = [NSMutableArray array];
     for (NSUInteger i = 0; i < 201; i++) {

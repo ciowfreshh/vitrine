@@ -89,7 +89,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
 
 - (BOOL)exportIDs:(NSArray<NSString *> *)ids toURL:(NSURL *)url
     translations:(NSDictionary<NSString *, NSString *> *(^)(NSString *trackID))translations
-    orderedTranslations:(NSArray<NSString *> *(^)(NSDictionary *track))ordered error:(NSError **)error {
+    orderedTranslations:(NSArray *(^)(NSDictionary *track))ordered error:(NSError **)error {
     BOOL single = [url.pathExtension.lowercaseString isEqualToString:@"json"];
     SGLibraryZIPWriter *zip = [SGLibraryZIPWriter new];
     NSMutableArray *manifest = [NSMutableArray arrayWithCapacity:ids.count];
@@ -109,6 +109,12 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
             BOOL changed = NO, hasTranslations = NO;
             for (NSDictionary *line in track[@"lines"]) {
                 id translated = byIndex ? byIndex[lines.count] : saved[line[@"text"]];
+                NSString *backing = nil;
+                if ([translated isKindOfClass:NSDictionary.class]) {
+                    id value = translated[@"backingTranslation"];
+                    if ([value isKindOfClass:NSString.class] && [value length] <= 12000 && line[@"karaoke"][@"b"]) backing = value;
+                    translated = translated[@"translation"];
+                }
                 if ((byIndex || !line[@"translation"]) && [translated isKindOfClass:NSString.class] &&
                     [translated length] <= 16000) {
                     NSMutableDictionary *withTranslation = [line mutableCopy];
@@ -120,7 +126,13 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
                 } else {
                     [lines addObject:line];
                 }
-                hasTranslations |= [lines.lastObject[@"translation"] length] > 0;
+                if (backing.length) {
+                    NSMutableDictionary *row = [lines.lastObject mutableCopy];
+                    row[@"backingTranslation"] = backing;
+                    lines[lines.count-1] = row;
+                    changed = YES;
+                }
+                hasTranslations |= [lines.lastObject[@"translation"] length] > 0 || [lines.lastObject[@"backingTranslation"] length] > 0;
             }
             if (changed) {
                 NSMutableDictionary *withTranslations = [track mutableCopy];

@@ -114,8 +114,16 @@ SGModSection *SGRLyricsTextSection(void) {
         NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
         [prefs removeObjectForKey:sizeKey(SGRLyricsTextLyrics)];
         [prefs removeObjectForKey:sizeKey(SGRLyricsTextTranslation)];
+        [prefs removeObjectForKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"];
         [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil];
     });
+    SGModRow *backing = SGSwitchRow(@"Hiện bản dịch lời bè", nil, @"spotifyglass.redesign.lyrics.showBackingTranslation");
+    backing.changed = ^(BOOL on) { (void)on; [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil]; };
+    SGModRow *size = SGSliderRow(@"Cỡ bản dịch lời bè", @"So với cỡ bản dịch chính", .65, 1.5, .05,
+      ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"]; return n ? n.doubleValue : .85; },
+      ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"];
+        [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil]; },
+      ^NSString *(double value){ return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
     return SGSection(@"Chữ lời bài hát", @[order, sizeRow(@"Cỡ lời gốc", SGRLyricsTextLyrics),
-        sizeRow(@"Cỡ bản dịch", SGRLyricsTextTranslation), reset]);
+        sizeRow(@"Cỡ bản dịch", SGRLyricsTextTranslation), backing, size, reset]);
 }

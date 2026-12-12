@@ -14,6 +14,7 @@
 #import "Shared/LyricsTranslation/SGChatGPTAccount.h"
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
 #import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
+#import "Shared/LyricsTranslation/SGVietnameseLyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Player/SGLastTrack.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -428,9 +429,17 @@ static NSString *statusTitle(NSString *status) {
                 NSArray<NSNumber *> *order;
                 NSArray *lines = SGLibraryTranslationLines(record, &order);
                 NSArray *translations = SGLyricsResolvedSavedTranslations(record[@"trackId"], language, lines);
-                if (!translations.count || translations.count != order.count) return nil;
-                NSMutableArray *document = [translations mutableCopy];
-                for (NSUInteger i = 0; i < order.count; i++) document[order[i].unsignedIntegerValue] = translations[i];
+                SGLyricsSyncSavedTranslation(record[@"trackId"], language, lines);
+                if (lines.count != order.count || order.count != [record[@"lines"] count]) return nil;
+                NSMutableArray *document = [NSMutableArray arrayWithCapacity:order.count];
+                for (NSUInteger i = 0; i < order.count; i++) [document addObject:NSNull.null];
+                for (NSUInteger i = 0; i < order.count; i++) {
+                    SGKaraokeLine *line = lines[i];
+                    id main = translations.count == lines.count ? translations[i] : NSNull.null;
+                    if (line.backing.translation.length)
+                        document[order[i].unsignedIntegerValue] = @{@"translation": main, @"backingTranslation": line.backing.translation};
+                    else document[order[i].unsignedIntegerValue] = main;
+                }
                 return document;
             } error:&error];
         if (!ok) [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
@@ -916,7 +925,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
             if (track.length && self.viewIfLoaded.window && self->_lines.count && ![self->_autoTrack isEqual:track] &&
                 SGChatGPTAutoEnabled() &&
                 SGChatGPTPlayerState(track, language) == SGChatGPTPlayerIdle &&
-                (SGKaraokeInAnotherLanguage(self->_lines, language) || SGHidden(SGKeyLyricsTranslateEverySong)) &&
+                (SGKaraokeInAnotherLanguage(self->_lines, language) || SGVietnameseTranslationTarget(language) || SGHidden(SGKeyLyricsTranslateEverySong)) &&
                 SGChatGPTAutoNeedsTranslation(track, self->_lines, language)) {
                 self->_autoTrack = track;
                 [self translate:SGChatGPTAutomatic];

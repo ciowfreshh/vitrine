@@ -1,3 +1,4 @@
+#import "Core/SGCore.h"
 // The drawing of a timed line, KaraokeLines.h's: its words, how it is set, where its words go, the sweep that
 // lights them, the line itself and the dots of a break. Moved here whole from the redesign's lyrics page, so the
 // lock screen's lines (Vitrine Addon) are drawn by the same code.
@@ -352,7 +353,13 @@ static const CGFloat kSecondShare = 0.67, kThirdShare = 0.54;
     backing->_lyrics = [UIFont systemFontOfSize:round(_lyrics.pointSize * kBackingScale) weight:UIFontWeightBold];
     if (_pronunciation) backing->_pronunciation = [UIFont systemFontOfSize:round(_pronunciation.pointSize * kBackingScale) weight:UIFontWeightBold];
     NSMutableArray<NSNumber *> *order = [_order mutableCopy];
-    [order removeObject:@(SGKaraokeTextTranslation)];
+    if (_translation && SGFlag(@"spotifyglass.redesign.lyrics.showBackingTranslation", YES)) {
+        CGFloat scale = [NSUserDefaults.standardUserDefaults doubleForKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"];
+        if (scale < .65 || scale > 1.5) scale = .85;
+        backing->_translation = [UIFont systemFontOfSize:MAX(13, round(_translation.pointSize * scale)) weight:UIFontWeightSemibold];
+        [order removeObject:@(SGKaraokeTextTranslation)];
+        [order addObject:@(SGKaraokeTextTranslation)];
+    } else [order removeObject:@(SGKaraokeTextTranslation)];
     backing->_order = order;
     backing.japanese = _japanese;
     backing.romanisedReplace = _romanisedReplace;

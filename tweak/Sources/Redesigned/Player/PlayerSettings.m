@@ -1,3 +1,5 @@
+#import "Redesigned/ContextMenu/ContextMenu.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 // The redesign's Player page in Mod Settings (App/Pages.m opens it in place of the native look's).
 //
 // It leads with a card of the player as the now playing track shows on it: the background chosen on the
@@ -388,7 +390,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGRPlayerRefreshConnect();
     };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(nil, @[choosePhoto, sources, lowData]),
+        SGSection(@"Nhạc cục bộ", @[SGActionRow(@"Nhập file âm thanh", @"Từ ứng dụng Tệp; không tải lên máy chủ", ^{ SGLocalFileImportAudio(SGTopController()); })]),
+        SGSection(nil, @[SGPageRow(@"Tùy chỉnh menu bài hát", ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), choosePhoto, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),
         SGSection(nil, @[SGWithTile(remember, @"speedometer", UIColor.systemOrangeColor)]),

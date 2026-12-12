@@ -10,6 +10,8 @@
 // The pages fade to black under the glass bar (TabBar.x, SGRBarFade). On until switched off; applies as soon as the bar
 // lays out again. Off, Spotify's own fade stays hidden too: no fade at all.
 #define SGRKeyTabBarFade @"spotifyglass.redesign.tabbar.fade"
+#define SGRKeyTabBarFadeStrength @"spotifyglass.redesign.tabbar.fadeStrength"
+#define SGRKeyTabBarGlassTint @"spotifyglass.redesign.tabbar.glassTint"
 // Spotify's glyphs on the glass bar drawn as SF Symbols (TabBar.x, appleSymbols). Off until switched on; applies as soon as
 // the bar is refreshed. The capsule bar below iOS 26 keeps Spotify's glyphs: it learns its images from the live icon views.
 #define SGRKeyTabBarAppleIcons @"spotifyglass.redesign.tabbar.appleIcons"

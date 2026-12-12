@@ -28,6 +28,7 @@ static NSArray<SGKaraokeLine *> *karaokeLines(NSDictionary *record, BOOL keepSep
             !(line.timing != SGKaraokeTimingWords && !line.backing && !line.pronunciation && line.words.count == 1 &&
               SGKaraokeStaticLines(@[text ?: @""]).firstObject.words.count > 1)) {
             line.translation = row[@"translation"];
+            if (line.backing) line.backing.translation = row[@"backingTranslation"];
             [indices setObject:@(documentIndex) forKey:line];
             [result addObject:line];
             continue;
@@ -88,7 +89,7 @@ NSArray<SGKaraokeLine *> *SGLibraryOverlayTranslations(NSArray<SGKaraokeLine *> 
     BOOL exact = original.count == imported.count;
     if (exact) {
         for (NSUInteger i = 0; i < original.count; i++) {
-            if ([SGLibraryLineText(original[i]) isEqual:SGKaraokeLineText(imported[i])]) continue;
+            if ([SGLibraryLineText(original[i]) isEqual:SGLibraryLineText(imported[i])]) continue;
             exact = NO;
             break;
         }
@@ -120,6 +121,12 @@ NSArray<SGKaraokeLine *> *SGLibraryOverlayTranslations(NSArray<SGKaraokeLine *> 
                 if ([base.translation isEqual:translated]) { line.translation = nil; hasOverlay = YES; }
                 translated = NSNull.null;
             }
+        if (exact && base.backing && imported[i].backing &&
+            [SGKaraokeLineText(base.backing) isEqual:SGKaraokeLineText(imported[i].backing)] &&
+            base.backing.start == imported[i].backing.start && imported[i].backing.translation.length) {
+            line.backing.translation = imported[i].backing.translation;
+            hasOverlay = YES;
+        }
         if ([translated isKindOfClass:NSString.class]) {
             line.translation = translated;
             line.translationMade = NO;

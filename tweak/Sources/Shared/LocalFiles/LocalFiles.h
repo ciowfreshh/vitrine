@@ -57,3 +57,8 @@ void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri);
 // cover picked in Edit info, and until one is found. Main thread.
 @class SPTPlayerTrack;
 UIImage *SGLocalFileFallbackCover(SPTPlayerTrack *track);
+
+// User-owned Files imports, stored locally, never uploaded.
+void SGLocalFileImportAudio(UIViewController *presenter);
+void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^changed)(void));
+NSURL *SGLocalFileVideoURL(NSString *uri);

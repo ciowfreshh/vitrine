@@ -63,7 +63,9 @@ NSArray<NSDictionary *> *SGVietnameseTranslationRows(NSArray<NSDictionary *> *ro
         }
         if (!needs.boolValue) continue;
         NSMutableDictionary *target = [row mutableCopy];
-        target[@"allow_blank"] = @YES;
+        // Any row selected by the classifier must contain a translation. Rows deliberately
+        // skipped never enter target_ids. This makes missing meaningful rows detectable.
+        [target removeObjectForKey:@"allow_blank"];
         [selected addObject:target];
     }
     return selected;

@@ -16,6 +16,11 @@ BOOL SGChatGPTChosen(void);
 BOOL SGChatGPTAutoEnabled(void);
 BOOL SGChatGPTAutoNeedsTranslation(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language);
 BOOL SGChatGPTSaveEnabled(void);
+#define SGChatGPTPreferAIKey @"spotifyglass.lyrics.chatgpt-account.preferAI"
+#define SGChatGPTBackingKey @"spotifyglass.lyrics.chatgpt-account.translateBacking"
+#define SGChatGPTRepairKey @"spotifyglass.lyrics.chatgpt-account.repairMissing"
+// The main IDs remain unchanged; backing IDs are appended and identify their parent.
+NSArray<NSDictionary *> *SGChatGPTExpandedRows(NSArray<SGKaraokeLine *> *lines);
 NSString *SGChatGPTCurrentPrompt(void);
 NSString *SGChatGPTErrorText(NSError *error);
 void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,

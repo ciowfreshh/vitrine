@@ -137,6 +137,10 @@ NSDictionary *SGLibraryTrack(id value, NSError **error) {
         if (text(voice, 64) && voice.length) line[@"voice"] = voice;
         NSDictionary *karaoke = checkedKaraoke(item[@"karaoke"], 0);
         if (karaoke) line[@"karaoke"] = karaoke;
+        NSString *backing = nullableText(item[@"backingTranslation"]);
+        if (karaoke[@"b"] && backing.length <= 12000 && backing.length) {
+            line[@"backingTranslation"] = backing; hasTranslation = YES;
+        }
         NSString *translation = nullableText(item[@"translation"]);
         if ([translation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
             line[@"translation"] = translation;
@@ -176,6 +180,8 @@ NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSE
         }
         NSMutableDictionary *line = [oldLine mutableCopy];
         if (newLine[@"translation"]) line[@"translation"] = newLine[@"translation"];
+        if (newLine[@"backingTranslation"] && [newLine[@"karaoke"][@"b"] isEqual:(line[@"karaoke"] ?: newLine[@"karaoke"])[@"b"]])
+            line[@"backingTranslation"] = newLine[@"backingTranslation"];
         if (!line[@"voice"] && newLine[@"voice"]) line[@"voice"] = newLine[@"voice"];
         if (!line[@"karaoke"] && newLine[@"karaoke"]) line[@"karaoke"] = newLine[@"karaoke"];
         [merged addObject:line];

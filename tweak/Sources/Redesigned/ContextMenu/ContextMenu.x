@@ -659,11 +659,12 @@ static void raiseHost(UIWindow *window) {
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
     UIMenu *quick = [self quickRow];
     if (quick) [children addObject:quick];
-    NSArray<UIMenuElement *> *ours = self.items();
+    NSArray *parts = SGRPlayerMenuParts(self.items(), rows);
+    NSArray<UIMenuElement *> *ours = parts[0];
     if (ours.count) [children addObject:inlineGroup(ours)];
-    if (rows.count) {
+    if ([parts[1] count]) {
         UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"]
-                              identifier:kMoreMenu options:0 children:rows];
+                              identifier:kMoreMenu options:0 children:parts[1]];
         [children addObject:inlineGroup(@[more])];
     }
     return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
