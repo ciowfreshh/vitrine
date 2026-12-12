@@ -51,6 +51,12 @@ static NSString *imageIDIn(id value) {
 // user picked (Shared/LocalFiles) is a file of its own, named afresh for every new one, so its name is
 // the picture.
 static NSString *pictureOf(SPTPlayerTrack *track, NSURL **url) {
+    // Read user-selected cover by URI even when Spotify's cached metadata bypasses its getter.
+    NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(SGURIString(track.URI)));
+    if (path && [NSFileManager.defaultManager fileExistsAtPath:path]) {
+        if (url) *url = [NSURL fileURLWithPath:path];
+        return [@"local:" stringByAppendingString:path.lastPathComponent];
+    }
     NSDictionary *metadata = [track respondsToSelector:@selector(metadata)] ? track.metadata : nil;
     if (![metadata isKindOfClass:NSDictionary.class]) return nil;
     for (NSString *field in @[@"image_xlarge_url", @"image_large_url", @"image_url", @"image_small_url"]) {

@@ -21,5 +21,5 @@ UIViewController *SGAlbumSettingsPage(void) {
             SGHideRow(@"You might also like", nil, SGHideAlbumYouMightLike),
         ], @"Works only with Spotify in English."),
     ];
-    return [[SGModPage alloc] initWithTitle:@"Album" intro:nil sections:sections footer:nil];
+    return [[SGModPage alloc] initWithTitle:SGL(@"Album") intro:nil sections:sections footer:nil];
 }

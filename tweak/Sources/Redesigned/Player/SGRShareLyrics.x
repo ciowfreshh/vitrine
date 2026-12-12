@@ -160,7 +160,7 @@ static void preselectNativeLine(NSString *trackURI, NSUInteger request, SGRShare
         if (line.step >= 9) {
             UIControl *next = (UIControl *)viewWithIdentifier(root, [NSSet setWithObject:@"sShareSelectorContinue"]);
             if ([next isKindOfClass:UIControl.class] && !next.enabled)
-                shareMessage(visibleController(), @"Share lyrics", @"Hãy chọn dòng cần chia sẻ trong Spotify.");
+                shareMessage(visibleController(), @"Share lyrics", SGL(@"Select the lines to share in Spotify."));
             return;
         }
         static const NSInteger shifts[] = {0, 0, -6, 6, -12, 12, -20, 20, 0};

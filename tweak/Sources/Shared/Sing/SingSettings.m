@@ -35,11 +35,11 @@ static void ask(NSString *title, NSString *message, NSString *action, BOOL destr
 }
 
 NSString *SGSingLevelText(double level) {
-    if (level <= 0.001) return @"Gone";
-    if (level < 0.999) return [NSString stringWithFormat:@"%.0f%%", level * 100];
-    if (level <= 1.001) return @"As sung";
-    if (level >= 1.999) return @"Vocals only";
-    return [NSString stringWithFormat:@"Backing %.0f%%", (2 - level) * 100];
+    if (level <= 0.001) return SGL(@"Gone");
+    if (level < 0.999) return [NSString stringWithFormat:SGL(@"%.0f%%"), level * 100];
+    if (level <= 1.001) return SGL(@"As sung");
+    if (level >= 1.999) return SGL(@"Vocals only");
+    return [NSString stringWithFormat:SGL(SGL(@"Backing %.0f%%")), (2 - level) * 100];
 }
 
 static NSString *bytes(long long count) {
@@ -54,16 +54,16 @@ static SGSingModelState rowState(void) {
 }
 
 static NSString *modelValue(void) {
-    if (!SGSingOSSupported()) return @"Unavailable";
+    if (!SGSingOSSupported()) return SGL(@"Unavailable");
     BOOL update = SGSingModelUpdateAvailable();
     switch (rowState()) {
         case SGSingModelDownloading:
-            if (SGSingModelChecking()) return @"Checking…";
-            if (SGSingModelWaitingForNetwork()) return SGSingModelOverCellular() ? @"Waiting for the network" : @"Waiting for Wi-Fi";
-            return [NSString stringWithFormat:@"%.0f%%", SGSingModelProgress() * 100];
+            if (SGSingModelChecking()) return SGL(@"Checking…");
+            if (SGSingModelWaitingForNetwork()) return SGSingModelOverCellular() ? SGL(@"Waiting for the network") : SGL(@"Waiting for Wi-Fi");
+            return [NSString stringWithFormat:SGL(@"%.0f%%"), SGSingModelProgress() * 100];
         case SGSingModelReady: return [NSString stringWithFormat:SGL(@"Downloaded · %@"), SGSingModelSizeText()];
         case SGSingModelMissing:
-            if (SGSingModelError()) return update ? @"Update failed, try again" : @"Failed, try again";
+            if (SGSingModelError()) return update ? SGL(@"Update failed, try again") : SGL(@"Failed, try again");
             if (SGSingModelPausedBytes()) {
                 return [NSString stringWithFormat:SGL(update ? @"Update paused · %@ of %@" : @"Paused · %@ of %@"), bytes(SGSingModelPausedBytes()), SGSingModelSizeText()];
             }
@@ -147,7 +147,7 @@ UIViewController *SGSpatialVoiceSettingsPage(void) {
         SGSetSingSpatial(on);
         [page.preview refresh];
     };
-    SGSpatialVoicePage *made = [[SGSpatialVoicePage alloc] initWithTitle:@"Spatial voice" intro:nil sections:@[
+    SGSpatialVoicePage *made = [[SGSpatialVoicePage alloc] initWithTitle:SGL(@"Spatial voice") intro:nil sections:@[
         SGNotedSection(nil, @[spatial],
                        @"The singer's voice keeps its place in front of you as you turn your head, while the rest of the song turns with "
                        @"you; stay turned, and it comes round in front again. It follows your head through headphones that "
@@ -159,13 +159,13 @@ UIViewController *SGSpatialVoiceSettingsPage(void) {
             }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.1f m", value]; }),
             SGSliderRow(@"Room", nil, 0, 100, 5, ^double { return SGSingSpatialRoom(); }, ^(double value) {
                 SGSetSingSpatialSound(SGSingSpatialDistance(), value, SGSingSpatialFront(), SGSingSpatialWidth());
-            }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value]; }),
+            }, ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"%.0f%%"), value]; }),
             SGSliderRow(@"Back in front", nil, 5, 60, 1, ^double { return SGSingSpatialFront(); }, ^(double value) {
                 SGSetSingSpatialSound(SGSingSpatialDistance(), SGSingSpatialRoom(), value, SGSingSpatialWidth());
             }, ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"After %.0f s"), value]; }),
             SGSliderRow(@"Instruments width", nil, 0, 200, 5, ^double { return SGSingSpatialWidth(); }, ^(double value) {
                 SGSetSingSpatialSound(SGSingSpatialDistance(), SGSingSpatialRoom(), SGSingSpatialFront(), value);
-            }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value]; }),
+            }, ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"%.0f%%"), value]; }),
         ], @"How far ahead the voice sings, and how much of the room you hear around it: farther, the voice is quieter and "
            @"more of it is the room. Back in front is how long a head that stays turned takes to bring the voice ahead again. "
            @"Instruments width spreads the rest of the song wider than the recording, or narrows it below 100%."),
@@ -266,12 +266,12 @@ UIViewController *SGSingSettingsPage(void) {
     other.color = SGRed();
     other.visible = ^BOOL { return SGSingOtherModelBytes() > 0; };
     SGModRow *spatial = SGIndexedPageRow(@"Spatial voice", ^UIViewController *{ return SGSpatialVoiceSettingsPage(); });
-    spatial.subtitle = @"With AirPods, the voice stays in front of you as you turn your head";
+    spatial.subtitle = SGL(@"With AirPods, the voice stays in front of you as you turn your head");
     spatial.value = ^NSString *{ return SGSingSpatial() ? @"On" : @"Off"; };
     // Facts about the iPhone, which do not change while the page shows.
     spatial.visible = ^BOOL { return SGSingSpatialAvailable(); };
     SGModRow *units = SGChoiceRow(@"Runs on", nil, SGKeySingComputeUnits, SGSingComputeUnitNames(), 0);
-    units.choiceNotes = @[@"The Neural Engine, the fastest, with the CPU while it loads", @"Slower and warmer, and a little less memory"];
+    units.choiceNotes = @[SGL(@"The Neural Engine, the fastest, with the CPU while it loads"), SGL(@"Slower and warmer, and a little less memory")];
     units.choiceFooter = @"Karaoke loads the voice model on the CPU first and starts with it. On Automatic a second copy then loads on "
                          @"the Neural Engine and takes over, in the background too. The iPhone prepares it the first time after Vitrine "
                          @"is installed or updated, for a minute or so, and Karaoke runs on the CPU until then, unless Prepare after "
@@ -280,19 +280,19 @@ UIViewController *SGSingSettingsPage(void) {
     units.chosen = ^(NSInteger index) { SGSingComputeUnitsChanged(); };
     SGModRow *prepare = SGSwitchRow(@"Prepare after updates",
                                     @"Readies the Neural Engine in the background after Vitrine or iOS updates, so Karaoke starts at full speed", SGKeySingPrepareAhead);
-    SGModRow *compat = SGOptionRow(@"Tương thích 48 kHz (thử nghiệm)", @"Chỉ chuyển tần số lấy mẫu cho model; đóng hẳn rồi mở lại Spotify khi đổi.", SGKeySing48k);
-    SGModRow *diagnostic = SGActionRow(@"Chẩn đoán Karaoke", @"Sao chép báo cáo JSON về định dạng, model và bộ đệm", ^{
+    SGModRow *compat = SGOptionRow(SGL(@"48 kHz compatibility (experimental)"), SGL(@"Resamples only the model's audio; fully close and reopen Spotify after changing."), SGKeySing48k);
+    SGModRow *diagnostic = SGActionRow(SGL(@"Karaoke diagnostics"), SGL(@"Copy a JSON report about format, model and buffers"), ^{
         NSString *report = SGSingDiagnosticReport();
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Chẩn đoán Karaoke"
-            message:@"Báo cáo không chứa tài khoản, tên bài hát hoặc tên thiết bị Bluetooth. Hãy sao chép và gửi báo cáo sau khi thử bật Karaoke."
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Karaoke diagnostics")
+            message:SGL(@"The report contains no account, song title or Bluetooth device name. Copy and send it after trying Karaoke.")
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Sao chép báo cáo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Copy report") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             UIPasteboard.generalPasteboard.string = report;
         }]];
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });
-    SGSingPage *made = [[SGSingPage alloc] initWithTitle:@"Karaoke" intro:nil sections:@[
+    SGSingPage *made = [[SGSingPage alloc] initWithTitle:SGL(@"Karaoke") intro:nil sections:@[
         SGSection(nil, @[sing, button, autoHide, heat, memory]),
         SGNotedSection(@"Voice model", @[full, light, model, remove, other],
                        @"Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect "

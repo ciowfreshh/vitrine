@@ -139,7 +139,7 @@ static char kBubbleKey, kUnderlineKey;
         bubble.alpha = kBubbleAlpha;
         bubble.frame = CGRectMake(x, last.center.y - kBubbleSide / 2, kBubbleSide, kBubbleSide);
         bubble.isAccessibilityElement = YES;
-        bubble.accessibilityLabel = @"Giải thích từ nghệ sĩ";
+        bubble.accessibilityLabel = SGL(@"Explanation from artist");
         [self addSubview:bubble];
         objc_setAssociatedObject(self, &kBubbleKey, bubble, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
@@ -1040,7 +1040,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         _extras.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _extras.showsMenuAsPrimaryAction = YES;
         _extras.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
-        _extras.accessibilityLabel = @"Cách phát âm và bản dịch";
+        _extras.accessibilityLabel = SGL(@"Pronunciation and translation");
         [_extrasBox addSubview:_extras];
         [self addSubview:_extrasBox];
         self.extrasHidden = _extrasHidden;
@@ -1052,19 +1052,19 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         config.showsActivityIndicator = translating;
         _extras.configuration = config;
     }
-    _extras.accessibilityValue = translating ? @"Đang dịch" :
-        playerJob == SGChatGPTPlayerPending ? @"Đang chờ dịch" : nil;
+    _extras.accessibilityValue = translating ? SGL(@"Translating") :
+        playerJob == SGChatGPTPlayerPending ? SGL(@"Waiting to translate") : nil;
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray array];
     if (_hasSpoken) {
         BOOL on = SGFlag(SGRKeyLyricsPronunciation, NO);
-        [items addObject:[UIAction actionWithTitle:on ? @"Ẩn cách phát âm" : @"Hiện cách phát âm"
+        [items addObject:[UIAction actionWithTitle:on ? SGL(@"Hide pronunciation") : SGL(@"Show pronunciation")
                                              image:[UIImage systemImageNamed:@"character.phonetic"] identifier:nil
                                            handler:^(UIAction *action) { SGRSetLyricsTextShown(SGRLyricsTextPronunciation, !on); }]];
     }
     if ([self hasImportedTranslation]) {
         BOOL on = SGLibraryShowsTranslation();
         __weak typeof(self) weakSelf = self;
-        [items addObject:[UIAction actionWithTitle:on ? @"Chỉ hiện lời gốc" : @"Hiện bản dịch trong thư viện"
+        [items addObject:[UIAction actionWithTitle:on ? SGL(@"Original lyrics only") : SGL(@"Show library translation")
                                              image:[UIImage systemImageNamed:@"character.bubble"] identifier:nil
                                            handler:^(UIAction *action) {
             [NSUserDefaults.standardUserDefaults setBool:!on forKey:SGLibraryShowTranslationKey];
@@ -1073,7 +1073,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         }]];
     } else if (_hasTranslation) {
         BOOL on = SGFlag(SGRKeyLyricsTranslation, NO);
-        [items addObject:[UIAction actionWithTitle:on ? @"Ẩn bản dịch" : @"Hiện bản dịch"
+        [items addObject:[UIAction actionWithTitle:on ? SGL(@"Hide translation") : SGL(@"Show translation")
                                              image:[UIImage systemImageNamed:@"character.bubble"] identifier:nil
                                            handler:^(UIAction *action) { SGRSetLyricsTextShown(SGRLyricsTextTranslation, !on); }]];
     }
@@ -1083,18 +1083,18 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (_saved && _hasTranslation) {
         UIAction *source = [UIAction actionWithTitle:_saved.name image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {}];
         source.subtitle = outdated ? SGL(@"Previous translation settings") : _saved.made ? [NSDateFormatter localizedStringFromDate:_saved.made dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]
-                                      : @"Không rõ ngày";
+                                      : SGL(@"Unknown date");
         source.attributes = UIMenuElementAttributesDisabled;
         NSMutableArray<UIMenuElement *> *about = [NSMutableArray arrayWithObject:source];
         // Not while a translator works: its next batch would save the file again.
         if (_saved.deletable && !translating) {
             NSString *track = _track, *language = _savedLanguage;
-            UIAction *delete = [UIAction actionWithTitle:@"Xóa bản dịch này" image:[UIImage systemImageNamed:@"trash"] identifier:nil
+            UIAction *delete = [UIAction actionWithTitle:SGL(@"Delete this translation") image:[UIImage systemImageNamed:@"trash"] identifier:nil
                                                  handler:^(UIAction *action) { SGLyricsDeleteSavedTranslation(track, language); }];
             delete.attributes = UIMenuElementAttributesDestructive;
             [about addObject:delete];
         }
-        [items addObject:[UIMenu menuWithTitle:@"Người dịch" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:about]];
+        [items addObject:[UIMenu menuWithTitle:SGL(@"Translator") image:nil identifier:nil options:UIMenuOptionsDisplayInline children:about]];
     }
     // Also for a song a source translated in part, as Musixmatch's community often has: the rest is filled in.
     // Said in each item: whether the song's words stay on the phone.
@@ -1131,9 +1131,9 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (playerJob != SGChatGPTPlayerIdle) {
         NSString *track = _track;
         if (playerJob == SGChatGPTPlayerPending) {
-            UIAction *resume = [UIAction actionWithTitle:@"Tiếp tục dịch" image:[UIImage systemImageNamed:@"play"] identifier:nil
+            UIAction *resume = [UIAction actionWithTitle:SGL(@"Resume translation") image:[UIImage systemImageNamed:@"play"] identifier:nil
                 handler:^(__unused UIAction *item) { SGChatGPTResumePlayerJob(track, language); }];
-            resume.subtitle = @"Đang chờ dịch bằng ChatGPT";
+            resume.subtitle = SGL(@"Waiting to translate with ChatGPT");
             [items addObject:resume];
         }
         [items addObject:[UIAction actionWithTitle:SGL(@"Cancel translation") image:[UIImage systemImageNamed:@"xmark"] identifier:nil
@@ -1228,21 +1228,21 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
             // Over the player, which is dark whatever the system's appearance.
             SGPresentDark(alert);
             if (needsDownload) {
-                [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-                UIAlertAction *open = [UIAlertAction actionWithTitle:@"Mở Cài đặt" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+                UIAlertAction *open = [UIAlertAction actionWithTitle:SGL(@"Open Settings") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                     [SGOnDeviceTranslation openTranslateSettings];
                 }];
                 [alert addAction:open];
                 alert.preferredAction = open;
             } else if ([error containsString:@"Mod Settings"]) {
-                [alert addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
-                UIAlertAction *open = [UIAlertAction actionWithTitle:@"Mở Cài đặt" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Dismiss") style:UIAlertActionStyleCancel handler:nil]];
+                UIAlertAction *open = [UIAlertAction actionWithTitle:SGL(@"Open Settings") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                     SGOpenModSettings(nil);
                 }];
                 [alert addAction:open];
                 alert.preferredAction = open;
             } else {
-                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+                [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
             }
             [SGTopController() presentViewController:alert animated:YES completion:nil];
         }
@@ -1540,7 +1540,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 - (void)creditTo:(NSString *)source {
     _creditSource = source;
     BOOL shown = source.length && (_crediting || SGLyricsCreditRequired(source));
-    NSString *text = shown ? [NSString stringWithFormat:@"Lời bài hát từ %@", source] : nil;
+    NSString *text = shown ? [NSString stringWithFormat:SGL(@"Lyrics from %@"), source] : nil;
     _creditLinks = shown ? SGLyricsCreditLinks(source) : nil;
     _credit.accessibilityTraits = _creditLinks.count ? UIAccessibilityTraitLink : UIAccessibilityTraitStaticText;
     if (text == _credit.text || [text isEqualToString:_credit.text]) return;

@@ -260,7 +260,7 @@ static UIViewController *sponsorBlockAdvancedPage(void) {
     }), @"arrow.counterclockwise");
     resetAction.color = SGRed();
 
-    SGModPage *page = [[SGModPage alloc] initWithTitle:@"Advanced" intro:nil sections:@[
+    SGModPage *page = [[SGModPage alloc] initWithTitle:SGL(@"Advanced") intro:nil sections:@[
         SGSection(@"Server", @[serverRow]),
         SGSection(@"Tuning", @[minDuration, toastDuration, promptDuration]),
         SGSection(nil, @[resetAction]),
@@ -328,11 +328,11 @@ UIViewController *SGSponsorBlockSettingsPage(void) {
     SGModRow *extLink = SGWithSymbol(SGLinkRow(@"Spot-SponsorBlock-Extension on GitHub", nil, @"https://github.com/Spot-SponsorBlock/Spot-SponsorBlock-Extension"), @"link");
     SGModRow *sbLink = SGWithSymbol(SGLinkRow(@"SponsorBlock", nil, @"https://sponsor.ajay.app"), @"safari");
 
-    NSString *headerSectionFooter = @"Skips community-marked segments in podcast episodes.";
-    NSString *categoriesFooter = @"Auto · Prompt · Show · Off. Tap the color circle to change.";
-    NSString *creditsFooter = @"Segment data from the SponsorBlock community (sponsor.ajay.app). Ported from EeveeSpotify Reincarnated (GPL-3.0), based on Spot-SponsorBlock-Extension.";
+    NSString *headerSectionFooter = SGL(@"Skips community-marked segments in podcast episodes.");
+    NSString *categoriesFooter = SGL(@"Auto · Prompt · Show · Off. Tap the color circle to change.");
+    NSString *creditsFooter = SGL(@"Segment data from the SponsorBlock community (sponsor.ajay.app). Ported from EeveeSpotify Reincarnated (GPL-3.0), based on Spot-SponsorBlock-Extension.");
 
-    SGModPage *page = [[SGModPage alloc] initWithTitle:@"SponsorBlock" intro:nil sections:@[
+    SGModPage *page = [[SGModPage alloc] initWithTitle:SGL(@"SponsorBlock") intro:nil sections:@[
         SGNotedSection(nil, @[overlay, toast, haptics, respectManual], headerSectionFooter),
         SGNotedSection(@"Categories", categories, categoriesFooter),
         SGSection(nil, @[advancedNav]),

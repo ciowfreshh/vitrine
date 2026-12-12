@@ -11,10 +11,12 @@
 // which is for the track playing.
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
+#import <math.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "LocalFiles.h"
+#import "SGLocalMetadata.h"
 
 // The sheet's own measures, as Speed and pitch has them.
 static const CGFloat kRowHeight = 56, kSideMargin = 16, kIconSide = 24;
@@ -41,7 +43,7 @@ static NSArray<NSString *> *fieldKeys(void) {
 }
 
 static NSArray<NSString *> *fieldLabels(void) {
-    return @[@"Title", @"Artist", @"Album"];
+    return @[SGL(@"Title"), SGL(@"Artist"), SGL(@"Album")];
 }
 
 static NSString *trimmed(NSString *text) {
@@ -51,10 +53,14 @@ static NSString *trimmed(NSString *text) {
 @interface SGLocalFileEditor : UITableViewController <UITextFieldDelegate, UIAdaptivePresentationControllerDelegate,
                                                       UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate>
 - (instancetype)initWithURI:(NSString *)uri;
+- (instancetype)initWithURI:(NSString *)uri file:(NSURL *)url metadata:(NSDictionary *)metadata;
 @end
 
 @implementation SGLocalFileEditor {
     NSString *_uri;
+    NSURL *_directFile;
+    UISwitch *_renameFile;
+    BOOL _writing;
     NSDictionary<NSString *, id> *_tags, *_shown;   // the file's own names, and the ones it goes by now
     NSArray<UITextField *> *_fields;
     NSArray<UILabel *> *_labels;
@@ -67,14 +73,23 @@ static NSString *trimmed(NSString *text) {
     BOOL _hasStoredCover;
 }
 
-- (instancetype)initWithURI:(NSString *)uri {
+- (instancetype)initWithURI:(NSString *)uri { return [self initWithURI:uri file:nil metadata:nil]; }
+
+- (instancetype)initWithURI:(NSString *)uri file:(NSURL *)url metadata:(NSDictionary *)metadata {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
     _uri = [uri copy];
-    _tags = SGLocalFileTags(uri) ?: @{};
-    _shown = SGLocalFileInfo(uri) ?: @{};
+    _directFile = url;
+    _tags = metadata ?: SGLocalFileTags(uri) ?: @{};
+    NSMutableDictionary *shown = [_tags mutableCopy];
+    NSDictionary *edit = SGLocalFileEditFor(uri);
+    for (NSString *key in fieldKeys()) if ([edit[key] length]) shown[key] = edit[key];
+    _shown = shown;
     NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(uri));
-    _cover = path ? [UIImage imageWithContentsOfFile:path] : nil;
+    _cover = path ? [UIImage imageWithContentsOfFile:path] : metadata[@"image"];
     _hasStoredCover = _cover != nil;
+    if (url && path && _cover) _coverChange = SGCoverPicked; // migrate a saved R9 override into the real file
+    _renameFile = [UISwitch new];
+    [_renameFile addTarget:self action:@selector(changed) forControlEvents:UIControlEventValueChanged];
 
     NSMutableArray *fields = [NSMutableArray array], *labels = [NSMutableArray array], *stacks = [NSMutableArray array], *widths = [NSMutableArray array];
     for (NSUInteger i = 0; i < fieldKeys().count; i++) {
@@ -109,7 +124,7 @@ static NSString *trimmed(NSString *text) {
     _stacks = stacks;
     _labelWidths = widths;
 
-    self.title = @"Edit info";
+    self.title = SGL(@"Edit info");
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
     return self;
@@ -120,10 +135,10 @@ static NSString *trimmed(NSString *text) {
     _coverCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     _coverCell.selectionStyle = UITableViewCellSelectionStyleNone;
     UIButtonConfiguration *change = [UIButtonConfiguration plainButtonConfiguration];
-    change.title = @"Change";
+    change.title = SGL(@"Change");
     _coverButton = [UIButton buttonWithConfiguration:change primaryAction:nil];
     _coverButton.showsMenuAsPrimaryAction = YES;
-    _coverButton.accessibilityLabel = @"Change cover";
+    _coverButton.accessibilityLabel = SGL(@"Change cover");
     _coverCell.accessoryView = _coverButton;
     _restoreCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     [self fitLabels];
@@ -166,7 +181,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (BOOL)isDirty {
-    if (_coverChange != SGCoverKept) return YES;
+    if (_renameFile.isOn || _coverChange != SGCoverKept) return YES;
     for (NSUInteger i = 0; i < _fields.count; i++) {
         if (![[self effectiveName:i] isEqualToString:_shown[fieldKeys()[i]] ?: @""]) return YES;
     }
@@ -183,12 +198,12 @@ static NSString *trimmed(NSString *text) {
 
 - (void)changed {
     BOOL dirty = self.isDirty;
-    self.navigationItem.rightBarButtonItem.enabled = dirty;
+    self.navigationItem.rightBarButtonItem.enabled = !_writing && (_directFile ? trimmed(_fields[0].text).length > 0 : dirty);
     // A swipe down then asks before the changes go (presentationControllerDidAttemptToDismiss:).
-    self.modalInPresentation = dirty;
+    self.modalInPresentation = _writing || dirty;
     BOOL restorable = self.differsFromFile;
     UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
-    content.text = @"Restore file's info";
+    content.text = _directFile ? SGL(@"Reset changes") : SGL(@"Restore file's info");
     content.textProperties.color = restorable ? UIColor.systemRedColor : UIColor.tertiaryLabelColor;
     _restoreCell.contentConfiguration = content;
     _restoreCell.userInteractionEnabled = restorable;
@@ -197,8 +212,8 @@ static NSString *trimmed(NSString *text) {
 
 - (void)showCover {
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
-    content.text = @"Cover";
-    content.secondaryText = !_cover ? @"The file's own" : _coverChange == SGCoverPicked ? @"New picture" : @"Your picture";
+    content.text = SGL(@"Cover");
+    content.secondaryText = SGL(!_cover ? @"The file's own" : _coverChange == SGCoverPicked ? @"New picture" : @"Your picture");
     content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
     content.image = _cover ?: [UIImage systemImageNamed:@"music.note"];
     content.imageProperties.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleTitle2];
@@ -211,15 +226,15 @@ static NSString *trimmed(NSString *text) {
 
     __weak typeof(self) weakSelf = self;
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithArray:@[
-        [UIAction actionWithTitle:@"Choose from Photos" image:[UIImage systemImageNamed:@"photo.on.rectangle"] identifier:nil handler:^(UIAction *action) {
+        [UIAction actionWithTitle:SGL(@"Choose from Photos") image:[UIImage systemImageNamed:@"photo.on.rectangle"] identifier:nil handler:^(UIAction *action) {
             [weakSelf pickCoverFromFiles:NO];
         }],
-        [UIAction actionWithTitle:@"Choose from Files" image:[UIImage systemImageNamed:@"folder"] identifier:nil handler:^(UIAction *action) {
+        [UIAction actionWithTitle:SGL(@"Choose from Files") image:[UIImage systemImageNamed:@"folder"] identifier:nil handler:^(UIAction *action) {
             [weakSelf pickCoverFromFiles:YES];
         }],
     ]];
     if (_cover) {
-        UIAction *remove = [UIAction actionWithTitle:@"Remove cover" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
+        UIAction *remove = [UIAction actionWithTitle:SGL(@"Remove cover") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
             [weakSelf useCover:nil];
         }];
         remove.attributes = UIMenuElementAttributesDestructive;
@@ -242,13 +257,53 @@ static NSString *trimmed(NSString *text) {
 - (void)restore {
     for (NSUInteger i = 0; i < _fields.count; i++) _fields[i].text = _tags[fieldKeys()[i]];
     [self.view endEditing:YES];
-    [self useCover:nil];
+    if (_directFile) {
+        _renameFile.on = NO; _cover = _tags[@"image"]; _coverChange = SGCoverKept;
+        [self showCover]; [self changed];
+    } else [self useCover:nil];
 }
 
 - (void)save {
     [self.view endEditing:YES];
-    SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? _cover : nil, _coverChange != SGCoverRemoved);
-    [self dismissViewControllerAnimated:YES completion:nil];
+    if (!_directFile) {
+        SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? _cover : nil, _coverChange != SGCoverRemoved);
+        [self dismissViewControllerAnimated:YES completion:nil]; return;
+    }
+    if (_writing) return;
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:SGL(@"Write directly to audio file?")
+        message:[NSString stringWithFormat:SGL(@"%@ will be backed up before writing. Spotify may treat edited tags as a new track; its playlist links may need updating."),_directFile.lastPathComponent]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self writeMetadata]; }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+
+- (void)writeMetadata {
+    _writing = YES; self.modalInPresentation = YES; self.tableView.userInteractionEnabled = NO;
+    self.navigationItem.leftBarButtonItem.enabled = NO; [self changed];
+    NSURL *file = _directFile;
+    NSDictionary *names = self.names;
+    UIImage *cover = _cover;
+    SGCoverChange change = _coverChange;
+    BOOL renameFile = _renameFile.isOn;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSError *error = nil;
+        NSURL *result = SGLocalWriteMetadata(file,names,cover,change,renameFile,&error);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_writing=NO; self.tableView.userInteractionEnabled=YES; self.navigationItem.leftBarButtonItem.enabled=YES;
+            [self changed];
+            if (result && SGLocalFileIs(self->_uri)) {
+                SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
+            }
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(result ? @"Audio file updated" : @"Could not edit audio file")
+                message:result ? SGL(@"The tags have been written and verified. Close and reopen Spotify so it scans the file again. The original backup is kept on this device.") : (error.localizedDescription ?: SGL(@"The original was not changed."))
+                preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                if (result) [self dismissViewControllerAnimated:YES completion:nil];
+            }]];
+            [self presentViewController:alert animated:YES completion:nil];
+        });
+    });
 }
 
 - (void)cancel {
@@ -258,10 +313,10 @@ static NSString *trimmed(NSString *text) {
 
 - (void)confirmDiscard {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Discard changes" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Discard changes") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         [self dismissViewControllerAnimated:YES completion:nil];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Keep editing" style:UIAlertActionStyleCancel handler:nil]];
+    [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Keep editing") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.barButtonItem = self.navigationItem.leftBarButtonItem;
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -306,9 +361,9 @@ static NSString *trimmed(NSString *text) {
         return;
     }
     SGLog(@"local files: %@ is not an image", urls.firstObject.lastPathComponent);
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Not an image" message:@"Pick a JPEG, PNG or HEIC file."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Not an image") message:SGL(@"Pick a JPEG, PNG or HEIC file.")
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -322,7 +377,7 @@ static NSString *trimmed(NSString *text) {
 #pragma mark - the table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 3;
+    return _directFile ? 4 : 3;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -330,12 +385,20 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 0 ? @"Kept by Vitrine for this file. The file itself is not changed." : nil;
+    if (section == 0) return _directFile ? [NSString stringWithFormat:SGL(@"File: %@"),_directFile.lastPathComponent] : SGL(@"Kept by Vitrine for this file. The file itself is not changed.");
+    if (section == 3) return SGL(@"Optional. Renaming may change the way Spotify identifies this track.");
+    return nil;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 1) return _coverCell;
     if (indexPath.section == 2) return _restoreCell;
+    if (indexPath.section == 3) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        UIListContentConfiguration *c = [UIListContentConfiguration cellConfiguration];
+        c.text = SGL(@"Rename file to song title"); cell.contentConfiguration=c;
+        cell.accessoryView=_renameFile; cell.selectionStyle=UITableViewCellSelectionStyleNone; return cell;
+    }
     // One cell per name, made once: the field keeps what was typed while the table scrolls.
     UIStackView *stack = _stacks[(NSUInteger)indexPath.row];
     if (stack.superview) return (UITableViewCell *)stack.superview.superview;
@@ -366,18 +429,76 @@ static UIViewController *topOf(UIViewController *presenter) {
     return top;
 }
 
-void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri) {
-    if (!presenter || !SGLocalFileIs(uri)) return;
-    SGLocalFileEditor *editor = [[SGLocalFileEditor alloc] initWithURI:uri];
+static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, NSDictionary *metadata) {
+    SGLocalFileEditor *editor = [[SGLocalFileEditor alloc] initWithURI:uri file:url metadata:metadata];
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:editor];
     navigation.modalPresentationStyle = UIModalPresentationFormSheet;
-    // Outside Spotify's navigation stacks a sheet takes the system's appearance, light in light mode.
-    SGPresentDark(navigation);
-    navigation.presentationController.delegate = editor;
+    SGPresentDark(navigation); navigation.presentationController.delegate = editor;
     UISheetPresentationController *sheet = navigation.sheetPresentationController;
     sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
     sheet.prefersGrabberVisible = YES;
     [topOf(presenter) presentViewController:navigation animated:YES completion:nil];
+}
+@interface SGLocalAudioManager : UITableViewController
+@property (nonatomic, copy) NSString *uri;
+@end
+@implementation SGLocalAudioManager {
+    NSArray<NSURL *> *_files;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=SGL(@"Manage local music");
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated]; _files=SGLocalOwnedAudioFiles(); [self.tableView reloadData];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return (NSInteger)_files.count; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return _files.count ? SGL(@"Select the actual file to edit. Your original audio is backed up before changes.") : SGL(@"No supported audio files found in Spotify's folder.");
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.textLabel.text=_files[path.row].lastPathComponent; cell.textLabel.numberOfLines=2;
+    cell.detailTextLabel.text=_files[path.row].pathExtension.uppercaseString; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    NSURL *file=_files[path.row]; NSString *uri=self.uri;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSDictionary *tags=SGLocalReadMetadata(file);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.view.window) return;
+            if (!tags) {
+                UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file") message:SGL(@"The audio file could not be read.") preferredStyle:UIAlertControllerStyleAlert];
+                [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; return;
+            }
+            NSDictionary *old=SGLocalFileTags(uri);
+            NSString *oldTitle=old[@"title"], *stem=file.lastPathComponent.stringByDeletingPathExtension;
+            BOOL same=oldTitle.length && ([oldTitle isEqualToString:tags[@"title"]] || [oldTitle isEqualToString:stem]) &&
+                fabs([old[@"seconds"] doubleValue]-[tags[@"seconds"] doubleValue]) <= 1.5 &&
+                (![old[@"artist"] length] || [old[@"artist"] isEqualToString:tags[@"artist"]]) &&
+                (![old[@"album"] length] || [old[@"album"] isEqualToString:tags[@"album"]]);
+            // User explicitly selected a real file. Only attach the previous URI's override when it matches.
+            openEditor(self,same?uri:nil,file,tags);
+        });
+    });
+}
+@end
+static void openManager(UIViewController *presenter,NSString *uri) {
+    SGLocalAudioManager *manager=[[SGLocalAudioManager alloc] initWithStyle:UITableViewStyleInsetGrouped]; manager.uri=uri;
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:manager];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet; SGPresentDark(nav);
+    [topOf(presenter) presentViewController:nav animated:YES completion:nil];
+}
+void SGLocalFileManage(UIViewController *presenter) { if (presenter) openManager(presenter,nil); }
+void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri) {
+    if (!presenter || !SGLocalFileIs(uri)) return;
+    NSArray *files=SGLocalOwnedAudioFiles();
+    if (files.count) openManager(presenter,uri);
+    else openEditor(presenter,uri,nil,nil);
 }
 
 #pragma mark - the row
@@ -402,14 +523,14 @@ void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri) {
     _title = [UILabel new];
     _title.font = rowFont();
     _title.textColor = UIColor.whiteColor;
-    _title.text = @"Edit info";
+    _title.text = SGL(@"Edit info");
     for (UIView *view in @[_icon, _title]) {
         view.userInteractionEnabled = NO;
         [self addSubview:view];
     }
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitButton;
-    self.accessibilityLabel = @"Edit info";
+    self.accessibilityLabel = SGL(@"Edit info");
     [self addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
     [self addTarget:self action:@selector(highlight) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
     [self addTarget:self action:@selector(unhighlight) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];

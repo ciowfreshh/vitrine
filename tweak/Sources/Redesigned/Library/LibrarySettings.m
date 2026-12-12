@@ -3,7 +3,7 @@
 #import "Library.h"
 
 UIViewController *SGRLibrarySettingsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Library" intro:SGRestartNote sections:@[
+    return [[SGModPage alloc] initWithTitle:SGL(@"Library") intro:SGRestartNote sections:@[
         SGSection(nil, @[SGOptionRow(@"Playing song's color", @"Your Library takes the color of the song in the player", SGRKeyLibraryPlayingColour)]),
     ] footer:nil];
 }

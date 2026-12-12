@@ -12,8 +12,8 @@
 // own lock screen artwork stay on the All flags page: the Artwork section is the mod's.
 UIViewController *SGLockScreenWidgetPage(void) {
     SGModRow *likes = SGFlagRow(@"Like and dislike buttons", @"ios-feature-lockscreen.like_dislike_enabled");
-    likes.subtitle = @"Off and locked while Switch with the star is on: the star takes their place";
-    return [[SGModPage alloc] initWithTitle:@"Lock screen" intro:SGRestartNote sections:@[
+    likes.subtitle = SGL(@"Off and locked while Switch with the star is on: the star takes their place");
+    return [[SGModPage alloc] initWithTitle:SGL(@"Lock screen") intro:SGRestartNote sections:@[
         SGSection(@"Widget", @[SGLockScreenLyricsRow(), SGLockScreenTranslationRow(), likes]),
         SGSection(@"Artwork", SGLockScreenMotionRows()),
     ] footer:nil];
@@ -28,8 +28,8 @@ SGModSection *SGDJSettingsSection(void) {
     SGModRow *action = SGChoiceRow(@"Next DJ Set action", @"Choose what the queue button does", SGKeyDJQueueSetMode,
                                   @[@"Skip to next DJ segment", @"Let DJ pick (request)"], SGDJQueueSetModeSkip);
     action.visible = ^BOOL { return SGEnabled(SGKeyDJQueue) && SGEnabled(SGKeyDJQueuePickButton); };
-    action.choiceNotes = @[@"Skip the remaining tracks and start the next DJ segment without sending a request.",
-                           @"Ask DJ for another set using one neutral English suggested request."];
+    action.choiceNotes = @[SGL(@"Skip the remaining tracks and start the next DJ segment without sending a request."),
+                           SGL(@"Ask DJ for another set using one neutral English suggested request.")];
     return SGNotedSection(@"DJ", @[queue, button, action],
         @"DJ queue shows the DJ's upcoming songs so you can reorder or remove them; restart Spotify after changing this switch. "
         @"The Next DJ Set button and its action update immediately. By default, Next DJ Set skips to the next DJ segment "

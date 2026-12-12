@@ -93,7 +93,7 @@ static UIViewController *modSettingsPage(void) {
     SGModRow *redesignedHome = pageRow(@"Home", @"house.fill", UIColor.systemBrownColor, ^UIViewController *{ return SGRHomeSettingsPage(); });
     redesignedHome.visible = redesigned;
     SGModRow *search = pageRow(@"Search", @"magnifyingglass", UIColor.systemBlueColor, ^UIViewController *{
-        return [[SGModPage alloc] initWithTitle:@"Search" intro:SGRestartNote sections:@[
+        return [[SGModPage alloc] initWithTitle:SGL(@"Search") intro:SGRestartNote sections:@[
             SGSection(nil, @[SGRSearchCodesRow(), SGRSearchResultColorRow()]),
         ] footer:nil];
     });
@@ -170,7 +170,7 @@ static UIViewController *modSettingsPage(void) {
             row.searchAliases = @[@"Background", @"Fluid", @"Animated", @"Visualizer", @"Black", @"Still", @"Colors"];
         }
     }
-    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:@"Vitrine" intro:nil sections:sections footer:nil];
+    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:SGL(@"Vitrine") intro:nil sections:sections footer:nil];
     page.tiles = YES;
     return page;
 }

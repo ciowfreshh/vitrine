@@ -141,14 +141,14 @@ static UIViewController *lyricsPage(void) {
     if (!redesigned) [more insertObject:SGGlassLyricsRow() atIndex:0];
     SGModRow *sing = SGIndexedPageRow(@"Karaoke", ^UIViewController *{ return SGSingSettingsPage(); });
     sing.value = ^NSString *{ return SGSingSummary(); };
-    SGModRow *library = SGPageRow(@"Thư viện bản dịch", ^UIViewController *{ return SGLyricsLibraryPage(); });
+    SGModRow *library = SGPageRow(SGL(@"Translation library"), ^UIViewController *{ return SGLyricsLibraryPage(); });
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:SGSection(nil, @[SGWithTile(sing, @"music.mic", UIColor.systemRedColor), library]),
                                                 SGLyricsSourcesSection(redesigned), nil];
     SGModSection *timing = SGNotedSection(@"Timing", @[SGLyricsDelayRow()],
         @"Every line shows this much later than the song, for Bluetooth headphones that play a little behind the lyrics. Applies at once.");
     if (redesigned) {
-        SGModRow *reuse = SGSwitchRow(@"Dùng chung bản dịch khi đổi nguồn",
-            @"Hiện bản dịch trên những câu ghép được với nguồn lời mới", SGKeyReuseTranslationsAcrossSources);
+        SGModRow *reuse = SGSwitchRow(SGL(@"Reuse translations across sources"),
+            SGL(@"Show translations on lines matched to the new lyrics source"), SGKeyReuseTranslationsAcrossSources);
         reuse.changed = ^(__unused BOOL on) {
             [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:nil];
         };
@@ -164,8 +164,8 @@ static UIViewController *lyricsPage(void) {
             SGSection(@"Translation", [[[@[SGLyricsTranslationLanguageRow(), SGTranslateEverySongRow()] arrayByAddingObjectsFromArray:SGOnDeviceTranslatorRows()]
                                           arrayByAddingObjectsFromArray:SGAITranslatorRows()] arrayByAddingObject:SGSavedTranslationsRow()]),
             SGSection(nil, @[SGLyricsMeaningsRow(),
-                SGSwitchRow(@"Giữ câu để chia sẻ", @"Chạm để tua • Giữ để chọn câu trong Spotify", SGRKeyLyricsHoldToShare),
-                SGSwitchRow(@"Nhớ nguồn lời theo từng bài", nil, SGKeyRememberLyricsSource), reuse]),
+                SGSwitchRow(SGL(@"Hold a line to share"), SGL(@"Tap to seek • Hold to select a line in Spotify"), SGRKeyLyricsHoldToShare),
+                SGSwitchRow(SGL(@"Remember lyrics source per song"), nil, SGKeyRememberLyricsSource), reuse]),
         ]];
     } else {
         [sections addObject:timing];

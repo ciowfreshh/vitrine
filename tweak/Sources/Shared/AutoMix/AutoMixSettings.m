@@ -28,7 +28,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
         ^NSString *(double value) { return [NSString stringWithFormat:@"%ld s", lround(value)]; });
     blend.waitsOn = SGKeyAutoMix;
 
-    NSString *note = SGAutoMixAccountAllows() ? nil : @"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy.";
+    NSString *note = SGAutoMixAccountAllows() ? nil : SGL(@"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy.");
     SGModRow *measure = SGActionRow(@"Start AutoMix test",
         @"Play Liked Songs on this iPhone and let two tracks change naturally.", ^{
         SGAutoMixTestStart();
@@ -50,7 +50,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
         SGPresentDark(alert);
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });
-    return [[SGModPage alloc] initWithTitle:@"AutoMix" intro:nil sections:@[
+    return [[SGModPage alloc] initWithTitle:SGL(@"AutoMix") intro:nil sections:@[
         SGNotedSection(nil, @[toggle, style, blend], note),
         SGSection(@"AutoMix diagnostics", @[measure, copy]),
     ] footer:nil];

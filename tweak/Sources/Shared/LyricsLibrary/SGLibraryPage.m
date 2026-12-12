@@ -20,10 +20,10 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *statusTitle(NSString *status) {
-    if ([status isEqual:@"translated"]) return @"Đã dịch";
-    if ([status isEqual:@"original"]) return @"Có lời gốc";
-    if ([status isEqual:@"error"]) return @"Lỗi tải";
-    return @"Chưa có lời";
+    if ([status isEqual:@"translated"]) return SGL(@"Translated");
+    if ([status isEqual:@"original"]) return SGL(@"Original lyrics available");
+    if ([status isEqual:@"error"]) return SGL(@"Download failed");
+    return SGL(@"No lyrics yet");
 }
 
 @interface SGLibraryPage : SGPage <UISearchResultsUpdating, UIDocumentPickerDelegate>
@@ -48,19 +48,19 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Thư viện bản dịch";
+    self.title = SGL(@"Translation library");
     _selected = [NSMutableSet set];
     _dirtyTracks = [NSMutableSet set];
     _search = [[UISearchController alloc] initWithSearchResultsController:nil];
     _search.obscuresBackgroundDuringPresentation = NO;
     _search.searchResultsUpdater = self;
-    _search.searchBar.placeholder = @"Tìm bài hát hoặc nghệ sĩ";
+    _search.searchBar.placeholder = SGL(@"Search songs or artists");
     self.definesPresentationContext = YES;
     self.navigationItem.searchController = _search;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     _actions = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:nil];
-    _actions.accessibilityLabel = @"Tác vụ thư viện";
-    UIBarButtonItem *import = [[UIBarButtonItem alloc] initWithTitle:@"Nhập" style:UIBarButtonItemStylePlain
+    _actions.accessibilityLabel = SGL(@"Library actions");
+    UIBarButtonItem *import = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Import") style:UIBarButtonItemStylePlain
         target:self action:@selector(pickImport)];
     self.navigationItem.rightBarButtonItems = @[_actions, import];
     _status = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 82)];
@@ -110,9 +110,9 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)updateStatus {
     SGLibraryScanner *scanner = SGLibraryScanner.shared;
-    _status.text = [NSString stringWithFormat:@"%lu có lời offline · %lu có bản dịch · %lu đã chọn\n%@",
+    _status.text = [NSString stringWithFormat:SGL(@"%lu with offline lyrics · %lu translated · %lu selected\n%@"),
         (unsigned long)_all.count, (unsigned long)_offlineTranslations, (unsigned long)_selected.count,
-        SGChatGPTBatch.shared.progress ?: scanner.progress ?: @"Quét Bài hát đã thích để tải lời gốc."];
+        SGChatGPTBatch.shared.progress ?: scanner.progress ?: SGL(@"Scan Liked Songs to download original lyrics.")];
     [self updateMenu];
 }
 
@@ -206,8 +206,8 @@ static NSString *statusTitle(NSString *status) {
     NSMutableArray *filters = [NSMutableArray array];
     for (NSString *value in @[@"all", @"original", @"translated"]) {
         BOOL all = [value isEqual:@"all"];
-        NSString *title = all ? @"Mọi bài có lời offline" :
-            [value isEqual:@"translated"] ? @"Có bản dịch offline" : @"Chỉ có lời gốc offline";
+        NSString *title = all ? SGL(@"All songs with offline lyrics") :
+            [value isEqual:@"translated"] ? SGL(@"Has offline translation") : SGL(@"Original lyrics only offline");
         UIAction *action = [UIAction actionWithTitle:title
             image:nil identifier:nil handler:^(__kindof UIAction *item) {
                 SGLibraryPage *page = weakSelf;
@@ -221,21 +221,21 @@ static NSString *statusTitle(NSString *status) {
     }
     BOOL scan = SGLibraryScanner.shared.isRunning;
     NSMutableArray *actions = [NSMutableArray arrayWithArray:@[
-        [self action:scan ? @"Tạm dừng quét" : @"Quét / tiếp tục Bài hát đã thích"
+        [self action:scan ? SGL(@"Pause scan") : SGL(@"Scan / resume Liked Songs")
                symbol:scan ? @"pause.circle" : @"heart" selector:@selector(scan) disabled:_busy],
-        [self action:@"Quét lại Bài hát đã thích" symbol:@"arrow.clockwise" selector:@selector(rescan) disabled:scan || _busy],
-        [self action:@"Nguồn lời được cấp phép" symbol:@"link" selector:@selector(editSource) disabled:scan || _busy],
-        [self action:@"Lời của bài đang phát" symbol:@"music.note" selector:@selector(showPlaying) disabled:NO],
-        [self action:@"Lưu bài đang phát" symbol:@"plus.circle" selector:@selector(savePlaying) disabled:scan || _busy],
-        [UIMenu menuWithTitle:@"Lọc theo trạng thái" image:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
+        [self action:SGL(@"Rescan Liked Songs") symbol:@"arrow.clockwise" selector:@selector(rescan) disabled:scan || _busy],
+        [self action:SGL(@"Licensed lyrics source") symbol:@"link" selector:@selector(editSource) disabled:scan || _busy],
+        [self action:SGL(@"Current song lyrics") symbol:@"music.note" selector:@selector(showPlaying) disabled:NO],
+        [self action:SGL(@"Save current song") symbol:@"plus.circle" selector:@selector(savePlaying) disabled:scan || _busy],
+        [UIMenu menuWithTitle:SGL(@"Filter by status") image:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
                    identifier:nil options:0 children:filters],
-        [self action:@"Chọn tất cả" symbol:@"checkmark.circle" selector:@selector(selectAll) disabled:!_all.count],
-        [self action:@"Bỏ chọn tất cả" symbol:@"circle" selector:@selector(clearSelection) disabled:!_selected.count],
-        [self action:@"Xuất mục đã chọn" symbol:@"square.and.arrow.up" selector:@selector(exportSelected) disabled:!_selected.count || _busy || scan],
-        [self action:@"Xuất tất cả" symbol:@"square.and.arrow.up.on.square" selector:@selector(exportAll) disabled:!_all.count || _busy || scan],
-        [self action:@"Xuất lời và toàn bộ bản dịch offline" symbol:@"archivebox" selector:@selector(exportOffline) disabled:_busy || _export != nil],
-        [self action:@"Nhập JSON hoặc ZIP" symbol:@"square.and.arrow.down" selector:@selector(pickImport) disabled:_busy],
-        [self action:@"Xóa lời lưu của mục đã chọn" symbol:@"trash" selector:@selector(confirmDelete) disabled:!_selected.count || _busy || scan],
+        [self action:SGL(@"Select all") symbol:@"checkmark.circle" selector:@selector(selectAll) disabled:!_all.count],
+        [self action:SGL(@"Deselect all") symbol:@"circle" selector:@selector(clearSelection) disabled:!_selected.count],
+        [self action:SGL(@"Export selected") symbol:@"square.and.arrow.up" selector:@selector(exportSelected) disabled:!_selected.count || _busy || scan],
+        [self action:SGL(@"Export all") symbol:@"square.and.arrow.up.on.square" selector:@selector(exportAll) disabled:!_all.count || _busy || scan],
+        [self action:SGL(@"Export lyrics and all offline translations") symbol:@"archivebox" selector:@selector(exportOffline) disabled:_busy || _export != nil],
+        [self action:SGL(@"Import JSON or ZIP") symbol:@"square.and.arrow.down" selector:@selector(pickImport) disabled:_busy],
+        [self action:SGL(@"Delete saved lyrics for selected items") symbol:@"trash" selector:@selector(confirmDelete) disabled:!_selected.count || _busy || scan],
     ]];
     SGChatGPTBatch *queue = SGChatGPTBatch.shared;
     NSMutableArray *translate = [NSMutableArray array];
@@ -303,15 +303,15 @@ static NSString *statusTitle(NSString *status) {
 
 - (void)alert:(NSString *)title message:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Dismiss") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showPlaying { SGShowPage(self, SGLibraryPlayingLyricsPage()); }
 
 - (void)editSource {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Nguồn lời được cấp phép"
-        message:@"Nhập địa chỉ HTTPS của kho lời mà bạn có quyền tải và xuất. Kho trả một tệp <Spotify track ID>.json theo định dạng Thư viện cho mỗi bài. Bỏ trống để tự lấy lời từ Spotify và các nguồn đã bật trong Tính năng nâng cao."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Licensed lyrics source")
+        message:SGL(@"Enter the HTTPS address of a lyrics repository you may download and export. It returns a <Spotify track ID>.json file in Library format for each song. Leave empty to use Spotify and enabled sources.")
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = [NSUserDefaults.standardUserDefaults stringForKey:SGLibrarySourcePreference];
@@ -320,14 +320,14 @@ static NSString *statusTitle(NSString *status) {
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
         field.autocorrectionType = UITextAutocorrectionTypeNo;
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(__kindof UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Save") style:UIAlertActionStyleDefault handler:^(__kindof UIAlertAction *action) {
         NSString *address = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         NSURLComponents *parts = [NSURLComponents componentsWithString:address ?: @""];
         if (address.length && (![parts.scheme.lowercaseString isEqual:@"https"] || !parts.host.length ||
                                parts.user || parts.password || parts.query || parts.fragment || !parts.URL)) {
-            [self alert:@"Địa chỉ không hợp lệ" message:@"Dùng một địa chỉ HTTPS đầy đủ, không kèm thông tin xác thực."];
+            [self alert:SGL(@"Invalid address") message:SGL(@"Use a full HTTPS address without authentication details.")];
             return;
         }
         if (address.length) [NSUserDefaults.standardUserDefaults setObject:parts.URL.absoluteString forKey:SGLibrarySourcePreference];
@@ -342,13 +342,13 @@ static NSString *statusTitle(NSString *status) {
     SGShownTrack *shown = SGShownTrackNow();
     if (!SGLibraryTrackID(track) || !shown.current || !shown.title.length || !shown.artist.length ||
         ![shown.uri isEqualToString:[@"spotify:track:" stringByAppendingString:track]]) {
-        [self alert:@"Không lưu được bài" message:@"Hãy mở một bài hát trên Spotify rồi thử lại."];
+        [self alert:SGL(@"Could not save song") message:SGL(@"Open a song in Spotify and try again.")];
         return;
     }
     NSDictionary *metadata = @{@"trackId": track, @"uri": shown.uri, @"title": shown.title, @"artists": @[shown.artist]};
     NSDictionary *record = SGLibraryOriginalFromLines(metadata, SGKaraokeLinesForTrack(track), SGLyricsCreditFor(track));
     if (!record) {
-        [self alert:@"Chưa tải được lời" message:@"Hãy mở lời bài hát trong trình phát rồi thử lưu lại."];
+        [self alert:SGL(@"Lyrics not loaded") message:SGL(@"Open lyrics in the player and try saving again.")];
         return;
     }
     _busy = YES;
@@ -361,9 +361,9 @@ static NSString *statusTitle(NSString *status) {
             self->_busy = NO;
             if (success) {
                 [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
-                [self alert:@"Đã lưu bài" message:shown.title];
+                [self alert:SGL(@"Song saved") message:shown.title];
             } else {
-                [self alert:@"Không lưu được bài" message:@"Không ghi được lời bài hát vào thư viện."];
+                [self alert:SGL(@"Could not save song") message:SGL(@"Could not write lyrics to the library.")];
             }
             [self updateMenu];
         });
@@ -397,7 +397,7 @@ static NSString *statusTitle(NSString *status) {
             self->_busy = NO;
             if (!ok) {
                 [self updateMenu];
-                [self alert:@"Xuất không thành công" message:error.localizedDescription ?: @"Không tạo được gói lời offline."];
+                [self alert:SGL(@"Export failed") message:error.localizedDescription ?: SGL(@"Could not create offline lyrics package.")];
                 return;
             }
             self->_export = folder;
@@ -447,8 +447,8 @@ static NSString *statusTitle(NSString *status) {
             self->_busy = NO;
             [self updateMenu];
             if (!ok) {
-                NSString *message = [error.domain isEqual:SGLibraryErrorDomain] ? error.localizedDescription : @"Không thể tạo tệp lời bài hát.";
-                [self alert:@"Xuất không thành công" message:message];
+                NSString *message = [error.domain isEqual:SGLibraryErrorDomain] ? error.localizedDescription : SGL(@"Could not create lyrics file.");
+                [self alert:SGL(@"Export failed") message:message];
                 return;
             }
             self->_export = folder;
@@ -495,15 +495,15 @@ static NSString *statusTitle(NSString *status) {
             self->_busy = NO;
             [self updateMenu];
             if (!report) {
-                NSString *message = [error.domain isEqualToString:@"SpotifySYNA.LyricsLibrary"] ? error.localizedDescription : @"Không đọc được tệp đã chọn.";
-                [self alert:@"Nhập không thành công" message:message];
+                NSString *message = [error.domain isEqualToString:@"SpotifySYNA.LyricsLibrary"] ? error.localizedDescription : SGL(@"Could not read the selected file.");
+                [self alert:SGL(@"Import failed") message:message];
                 return;
             }
             [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
             NSString *details = [report[@"details"] componentsJoinedByString:@"\n"];
-            NSString *format = offline ? @"Lời %@ bài · %@ tệp bản dịch · Lỗi %@%@%@" :
-                @"Đã nhập %@ · Đã dịch %@ · Lỗi %@%@%@";
-            [self alert:@"Kết quả nhập" message:[NSString stringWithFormat:format,
+            NSString *format = offline ? SGL(@"Lyrics for %@ songs · %@ translation files · Errors %@%@%@") :
+                SGL(@"Imported %@ · Translated %@ · Errors %@%@%@");
+            [self alert:SGL(@"Import results") message:[NSString stringWithFormat:format,
                 report[@"imported"], report[@"translated"], report[@"errors"], details.length ? @"\n\n" : @"", details]];
         });
     });
@@ -512,11 +512,11 @@ static NSString *statusTitle(NSString *status) {
 - (void)confirmDelete {
     if (_busy || !_selected.count || SGLibraryScanner.shared.isRunning) return;
     NSArray *ids = _selected.allObjects;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Xóa lời đã lưu?"
-        message:@"Chỉ xóa dữ liệu lời trên thiết bị. Các bài vẫn nằm trong Bài hát đã thích của Spotify."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Delete saved lyrics?")
+        message:SGL(@"Only local lyrics data is deleted. Songs remain in Spotify's Liked Songs.")
         preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Xóa" style:UIAlertActionStyleDestructive handler:^(__kindof UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Delete") style:UIAlertActionStyleDestructive handler:^(__kindof UIAlertAction *action) {
         self->_busy = YES;
         [self updateMenu];
         dispatch_async(SGLibraryQueue(), ^{
@@ -525,7 +525,7 @@ static NSString *statusTitle(NSString *status) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_busy = NO;
                 [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
-                [self alert:@"Kết quả xóa" message:[NSString stringWithFormat:@"Đã xóa %lu/%lu mục.",
+                [self alert:SGL(@"Deletion results") message:[NSString stringWithFormat:SGL(@"Deleted %lu/%lu items."),
                     (unsigned long)removed, (unsigned long)ids.count]];
             });
         });
@@ -569,10 +569,10 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Sửa câu dịch";
+    self.title = SGL(@"Edit translated line");
     self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Hủy" style:UIBarButtonItemStylePlain target:self action:@selector(cancel)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Lưu" style:UIBarButtonItemStylePlain target:self action:@selector(save)];
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Cancel") style:UIBarButtonItemStylePlain target:self action:@selector(cancel)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Save") style:UIBarButtonItemStylePlain target:self action:@selector(save)];
     UILabel *source = [UILabel new];
     source.text = _originalText;
     source.numberOfLines = 0;
@@ -586,7 +586,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
     _input.backgroundColor = UIColor.secondarySystemBackgroundColor;
     _input.layer.cornerRadius = 14;
     _input.textContainerInset = UIEdgeInsetsMake(14, 14, 14, 14);
-    _input.accessibilityLabel = @"Bản dịch";
+    _input.accessibilityLabel = SGL(@"Translation");
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[source, _input]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 18;
@@ -611,7 +611,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 - (void)save {
     if (!_saveText) return;
     if (_input.text.length > 12000) {
-        SGChatGPTPresentResult(self, @"Sửa câu dịch", @"Bản dịch dài quá 12.000 ký tự.");
+        SGChatGPTPresentResult(self, SGL(@"Edit translated line"), SGL(@"Translation exceeds 12,000 characters."));
         return;
     }
     _saveText(_input.text ?: @"");
@@ -633,12 +633,12 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Chỉnh sửa bản dịch";
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Xong" style:UIBarButtonItemStylePlain
+    self.title = SGL(@"Edit translation");
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Done") style:UIBarButtonItemStylePlain
         target:self action:@selector(close)];
     self.navigationItem.leftBarButtonItem.tintColor = UIColor.labelColor;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"location.fill"] style:UIBarButtonItemStylePlain target:self action:@selector(follow)];
-    self.navigationItem.rightBarButtonItem.accessibilityLabel = @"Về câu đang phát";
+    self.navigationItem.rightBarButtonItem.accessibilityLabel = SGL(@"Jump to current line");
     _active = _word = _position = -1;
     _follow = YES;
     [self reloadTranslations];
@@ -728,7 +728,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
         [display appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:@{NSForegroundColorAttributeName:color}]];
     }
     content.attributedText = display;
-    content.secondaryText = line.translation ?: (editable ? @"Chạm để nhập bản dịch" : nil);
+    content.secondaryText = line.translation ?: (editable ? SGL(@"Tap to enter translation") : nil);
     content.textProperties.numberOfLines = 0;
     content.secondaryTextProperties.numberOfLines = 0;
     cell.contentConfiguration = content;
@@ -757,7 +757,7 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
         if (!self) return;
         SGLyricsEditSavedLine(self.track, self.language, self.original, index, text, ^(BOOL saved) {
             if (saved) [self reloadTranslations];
-            else SGChatGPTPresentResult(self, @"Chỉnh sửa bản dịch", @"Không lưu được câu dịch trên iPhone.");
+            else SGChatGPTPresentResult(self, SGL(@"Edit translation"), SGL(@"Could not save the translated line on iPhone."));
         });
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:editor];
@@ -797,12 +797,12 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Lời của bài đang phát";
+    self.title = SGL(@"Current song lyrics");
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain
         target:self action:@selector(toggle)];
     _active = -1;
     if (self.navigationController.viewControllers.firstObject == self) {
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Đóng" style:UIBarButtonItemStylePlain
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Dismiss") style:UIBarButtonItemStylePlain
             target:self action:@selector(close)];
     }
     [self updateToggle];
@@ -844,7 +844,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
         __weak typeof(self) weakSelf = self;
         NSMutableArray *actions = [NSMutableArray array];
         if (state == SGChatGPTPlayerPending) {
-            [actions addObject:[UIAction actionWithTitle:@"Tiếp tục dịch" image:[UIImage systemImageNamed:@"play"] identifier:nil
+            [actions addObject:[UIAction actionWithTitle:SGL(@"Resume translation") image:[UIImage systemImageNamed:@"play"] identifier:nil
                 handler:^(__unused UIAction *action) { SGChatGPTResumePlayerJob(track, language); }]];
         }
         BOOL cancel = state != SGChatGPTPlayerIdle || [_translatingTrack isEqual:track];
@@ -968,7 +968,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"line"];
     UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
     SGKaraokeLine *line = _lines.count ? _lines[indexPath.row] : nil;
-    content.text = line ? SGKaraokeLineText(line) : @"Thư viện chưa có lời cho bài đang phát.";
+    content.text = line ? SGKaraokeLineText(line) : SGL(@"No lyrics for the current song in the library.");
     content.secondaryText = SGLibraryShowsTranslation() ? line.translation : nil;
     content.textProperties.numberOfLines = 0;
     content.secondaryTextProperties.numberOfLines = 0;

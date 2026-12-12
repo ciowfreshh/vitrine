@@ -27,7 +27,7 @@ static void addLibraryButton(UIView *page) {
     __weak UIView *anchor = page;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setImage:[UIImage systemImageNamed:@"character.bubble"] forState:UIControlStateNormal];
-    button.accessibilityLabel = @"Lời và bản dịch trong thư viện";
+    button.accessibilityLabel = SGL(@"Lyrics library lyrics and translations");
     button.tintColor = UIColor.whiteColor;
     button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
     button.layer.cornerRadius = 22;

@@ -9,8 +9,7 @@
 //     LocalLyrics.h      the user's own .lrc files, linked to a local file or matched by its names
 //     LocalCover.m       the file's own cover, found where Spotify's player shows a placeholder
 //
-// The file itself is never written: Spotify read its tags when it scanned it, and writing them back
-// would take a tag writer per format. So an edit is stored by URI and laid over what Spotify read.
+// Direct edits to owned files use SGLocalMetadata; the URI overlay remains for the currently cached Spotify track.
 //
 // Lyrics: Spotify never asks spclient for a local file's lyrics, so the lyrics engine keeps them under
 // SGLocalFileLyricsKey and asks the sources by the names here (Shared/Lyrics/KaraokeSource.x).
@@ -51,6 +50,7 @@ NSString *SGLocalFileCoverInURL(NSString *url);
 extern NSNotificationName const SGLocalFileEditsDidChangeNotification;
 
 void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri);
+void SGLocalFileManage(UIViewController *presenter);
 
 // LocalCover.m: the file's own cover for a local track whose player shows Spotify's placeholder, from the
 // image fields of its metadata or the system's now playing artwork; nil for any other track, for one with a

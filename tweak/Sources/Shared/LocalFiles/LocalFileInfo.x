@@ -79,6 +79,14 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
 #pragma mark - hooks
 
 %hook SPTPlayerTrack
+- (NSString *)trackTitle {
+    NSString *value=SGLocalFileEditFor(SGURIString(self.URI))[@"title"];
+    return value.length ? value : %orig;
+}
+- (NSString *)artistName {
+    NSString *value=SGLocalFileEditFor(SGURIString(self.URI))[@"artist"];
+    return value.length ? value : %orig;
+}
 - (NSDictionary *)metadata {
     NSDictionary *metadata = %orig;
     // Read for every track many times a second, and a track keeps its URI: whether it is a local file is kept on it.

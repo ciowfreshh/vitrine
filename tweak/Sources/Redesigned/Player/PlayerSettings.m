@@ -78,7 +78,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitImage;
-    self.accessibilityLabel = @"Player preview";
+    self.accessibilityLabel = SGL(@"Player preview");
 
     _field = [[SGRArtworkField alloc] initWithFrame:frame];
     _field.showsBackdrop = YES;
@@ -337,7 +337,7 @@ static SGModRow *fluidSlider(NSString *title, SGRFluidSetting setting, NSString 
 SGModRow *SGRLyricsHideRow(void) {
     SGModRow *row = SGChoiceRow(@"Hide the controls", @"A few seconds after the last touch, the lyrics take the room",
                                 SGRKeyLyricsAutoHide, @[@"Off", @"Everything", @"Keep the title"], SGRLyricsHideMode());
-    row.choiceNotes = @[@"The controls stay", @"The lyrics take the whole player", @"The cover, the title and the top row stay; in landscape, the title"];
+    row.choiceNotes = @[SGL(@"The controls stay"), SGL(@"The lyrics take the whole player"), SGL(@"The cover, the title and the top row stay; in landscape, the title")];
     return row;
 }
 
@@ -349,13 +349,13 @@ NSString *const SGRKeyLandscapeKeepPlayback = @"spotifyglass.redesign.landscape.
 NSString *const SGRKeyLandscapeKeepExtras = @"spotifyglass.redesign.landscape.keepExtras";
 
 SGModSection *SGRLandscapeLyricsSection(void) {
-    return SGSection(@"Bố cục ngang", @[
-        SGChoiceRow(@"Vị trí bìa", nil, SGRKeyLandscapeCenteredCover, @[@"Phía trên", @"Giữa cột trái"], 0),
-        SGChoiceRow(@"Tên bài hát", nil, SGRKeyLandscapeKeepTitle, @[@"Tự ẩn", @"Luôn hiện"], 1),
-        SGChoiceRow(@"Tên nghệ sĩ", nil, SGRKeyLandscapeKeepArtist, @[@"Tự ẩn", @"Luôn hiện"], 1),
-        SGChoiceRow(@"Nút thoát toàn màn hình", nil, SGRKeyLandscapeKeepClose, @[@"Tự ẩn", @"Luôn hiện"], 0),
-        SGChoiceRow(@"Nút phát, bài trước và bài sau", nil, SGRKeyLandscapeKeepPlayback, @[@"Tự ẩn", @"Luôn hiện"], 0),
-        SGChoiceRow(@"Nút dịch và mic", nil, SGRKeyLandscapeKeepExtras, @[@"Tự ẩn", @"Luôn hiện"], 0),
+    return SGSection(SGL(@"Landscape layout"), @[
+        SGChoiceRow(SGL(@"Cover position"), nil, SGRKeyLandscapeCenteredCover, @[SGL(@"At the top"), SGL(@"Centered in left column")], 0),
+        SGChoiceRow(SGL(@"Title"), nil, SGRKeyLandscapeKeepTitle, @[SGL(@"Auto hide"), SGL(@"Always visible")], 1),
+        SGChoiceRow(SGL(@"Artist name"), nil, SGRKeyLandscapeKeepArtist, @[SGL(@"Auto hide"), SGL(@"Always visible")], 1),
+        SGChoiceRow(SGL(@"Exit full screen button"), nil, SGRKeyLandscapeKeepClose, @[SGL(@"Auto hide"), SGL(@"Always visible")], 0),
+        SGChoiceRow(SGL(@"Play, previous and next buttons"), nil, SGRKeyLandscapeKeepPlayback, @[SGL(@"Auto hide"), SGL(@"Always visible")], 0),
+        SGChoiceRow(SGL(@"Translation and microphone buttons"), nil, SGRKeyLandscapeKeepExtras, @[SGL(@"Auto hide"), SGL(@"Always visible")], 0),
     ]);
 }
 
@@ -372,8 +372,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     });
     reset.color = SGRed();
     NSArray<SGModRow *> *fluid = @[
-        fluidSlider(@"Speed", SGRFluidSpeed, @"%"), fluidSlider(@"Warp", SGRFluidWarp, @"%"), fluidSlider(@"Blur", SGRFluidBlur, @""),
-        fluidSlider(@"Saturation", SGRFluidSaturation, @"%"), fluidSlider(@"Brightness", SGRFluidBrightness, @"%"), reset,
+        fluidSlider(@"Speed", SGRFluidSpeed, @"%"), fluidSlider(SGL(@"Warp"), SGRFluidWarp, @"%"), fluidSlider(SGL(@"Blur"), SGRFluidBlur, @""),
+        fluidSlider(SGL(@"Saturation"), SGRFluidSaturation, @"%"), fluidSlider(SGL(@"Brightness"), SGRFluidBrightness, @"%"), reset,
     ];
     for (SGModRow *row in fluid) row.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundFluid; };
 
@@ -390,8 +390,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGRPlayerRefreshConnect();
     };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(@"Nhạc cục bộ", @[SGActionRow(@"Nhập file âm thanh", @"Từ ứng dụng Tệp; không tải lên máy chủ", ^{ SGLocalFileImportAudio(SGTopController()); })]),
-        SGSection(nil, @[SGPageRow(@"Tùy chỉnh menu bài hát", ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), choosePhoto, sources, lowData]),
+        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); })]),
+        SGSection(nil, @[SGPageRow(SGL(@"Customize song menu"), ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), choosePhoto, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),
         SGSection(nil, @[SGWithTile(remember, @"speedometer", UIColor.systemOrangeColor)]),
@@ -409,7 +409,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     // Fluid, Animated and Visualizer share the field (PlayerMotion.x reads the choice on every track, PlayerVisualiser.m
     // on the field's layout); Still and Colors are a field of another kind, made once a launch (PlayerField.x).
     NSString *footer = @"Fluid, Animated and Visualizer change with the next song. Still, Colors, Black, Photo, Hide on the player and Spotify's icons apply after you restart Spotify.";
-    SGRPlayerPage *page = [[SGRPlayerPage alloc] initWithTitle:@"Player" intro:nil sections:sections footer:footer];
+    SGRPlayerPage *page = [[SGRPlayerPage alloc] initWithTitle:SGL(@"Player") intro:nil sections:sections footer:footer];
     weakPage = page;
     return page;
 }

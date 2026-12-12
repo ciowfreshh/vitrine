@@ -23,13 +23,13 @@ static UIViewController *excludedLanguagesPage(void) {
         row.checked = ^BOOL{ return [[prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey] containsObject:code]; };
         [rows addObject:row];
     }
-    SGModRow *threshold = SGSliderRow(@"Ngưỡng ngôn ngữ chủ đạo", nil, .50, 1, .05, ^double{
+    SGModRow *threshold = SGSliderRow(SGL(@"Dominant language threshold"), nil, .50, 1, .05, ^double{
         return [prefs doubleForKey:SGChatGPTExcludedLanguageThresholdKey] ?: .75;
     }, ^(double value) {
         [prefs setDouble:value forKey:SGChatGPTExcludedLanguageThresholdKey];
-    }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
-    return [[SGModPage alloc] initWithTitle:@"Loại trừ ngôn ngữ" intro:@"Không tự dịch bài chủ yếu dùng ngôn ngữ đã chọn. Dịch thủ công vẫn hoạt động."
-        sections:@[SGSection(nil, @[SGSwitchRow(@"Bỏ qua tự động dịch", @"Giữ nguyên lựa chọn khi tắt", SGChatGPTExclusionEnabledKey)]),
+    }, ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"%.0f%%"), value * 100]; });
+    return [[SGModPage alloc] initWithTitle:SGL(@"Exclude languages") intro:SGL(@"Do not automatically translate songs mostly in selected languages. Manual translation still works.")
+        sections:@[SGSection(nil, @[SGSwitchRow(SGL(@"Skip automatic translation"), SGL(@"Keep selections when disabled"), SGChatGPTExclusionEnabledKey)]),
                    SGSection(nil, rows), SGSection(nil, @[threshold])] footer:nil];
 }
 
@@ -226,13 +226,13 @@ static NSString *reasoningName(NSString *effort) {
     if (_previewing) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
     [configuration addObject:SGSwitchRow(@"Full song context", @"Include the entire original song in each request", SGChatGPTFullContextKey)];
     [configuration addObject:SGOptionRow(@"Translate automatically", @"Send eligible lyrics when opened", SGChatGPTAutoKey)];
-    [configuration addObject:SGSwitchRow(@"Ưu tiên bản dịch AI của tôi", @"Không coi bản dịch có sẵn của nguồn lời là bản dịch AI", SGChatGPTPreferAIKey)];
-    [configuration addObject:SGSwitchRow(@"Tự động bổ sung câu còn thiếu", @"Chỉ gửi lại những ID chưa có nội dung", SGChatGPTRepairKey)];
-    [configuration addObject:SGSwitchRow(@"Dịch lời bè", @"Gửi lời bè riêng, giữ đúng ID và thời gian", SGChatGPTBackingKey)];
-    SGModRow *excluded = SGPageRow(@"Loại trừ ngôn ngữ", ^UIViewController *{ return excludedLanguagesPage(); });
+    [configuration addObject:SGSwitchRow(SGL(@"Prefer my AI translations"), SGL(@"Do not treat the lyrics provider's translation as an AI translation"), SGChatGPTPreferAIKey)];
+    [configuration addObject:SGSwitchRow(SGL(@"Automatically fill missing lines"), SGL(@"Only resend IDs without content"), SGChatGPTRepairKey)];
+    [configuration addObject:SGSwitchRow(SGL(@"Translate backing vocals"), SGL(@"Send backing vocals separately with their own IDs and timings"), SGChatGPTBackingKey)];
+    SGModRow *excluded = SGPageRow(SGL(@"Exclude languages"), ^UIViewController *{ return excludedLanguagesPage(); });
     excluded.value = ^NSString *{
         NSUInteger count = [prefs stringArrayForKey:SGChatGPTExcludedLanguagesKey].count;
-        return SGFlag(SGChatGPTExclusionEnabledKey, YES) && count ? [NSString stringWithFormat:@"%lu", (unsigned long)count] : @"Tắt";
+        return SGFlag(SGChatGPTExclusionEnabledKey, YES) && count ? [NSString stringWithFormat:@"%lu", (unsigned long)count] : SGL(@"Off");
     };
     [configuration addObject:excluded];
     [configuration addObject:SGSwitchRow(@"Save translations", @"Keep validated results on this iPhone", SGChatGPTSaveKey)];

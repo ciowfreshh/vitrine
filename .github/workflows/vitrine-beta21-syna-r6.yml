@@ -1,12 +1,12 @@
-name: Build Vitrine Beta 22 R9
+name: Build Vitrine Beta 22 R10
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/syna-vitrine-beta22-r9]
+    branches: [build/syna-vitrine-beta22-r10]
 
 concurrency:
-  group: syna-r9-build-${{ github.ref }}
+  group: syna-r10-build-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -60,6 +60,29 @@ jobs:
           brew install make dpkg ldid openssl@3
           python3 -m pip install --retries 2 --timeout 30 --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
+      - uses: actions/checkout@v5
+        with:
+          repository: taglib/taglib
+          ref: v2.1.1
+          path: vendor/taglib-src
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build and test TagLib on macOS and iPhone
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
+          cmake --build /tmp/taglib-host --parallel 4
+          cmake --install /tmp/taglib-host
+          bash harness/local-metadata/check.sh "$PWD/vendor/taglib-host"
+          cmake -S vendor/taglib-src -B /tmp/taglib-ios -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
+          cmake --build /tmp/taglib-ios --parallel 4
+          cmake --install /tmp/taglib-ios
+          test -s vendor/taglib-ios/lib/libtag.a
+          xcrun --sdk iphoneos clang++ -fsyntax-only -std=c++17 -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -Itweak/Sources -Ivendor/taglib-ios/include -DTAGLIB_STATIC tweak/Sources/Shared/LocalFiles/SGLocalMetadata.mm
+
       - name: Prepare the split-build flag resource loader and host metadata
         run: |
           cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
@@ -88,7 +111,7 @@ jobs:
       - name: Compile the audio handoff harness
         run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
 
-      - name: Compile and verify all R9 iPhone components
+      - name: Compile and verify all R10 iPhone components
         run: |
           set -euo pipefail
           test "$(cat version.txt)" = '1.0.0-beta.22'
@@ -105,6 +128,7 @@ jobs:
           test -n "$(find out/verify -name spotifyglass.dylib -print -quit)"
           test -f out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity
           test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+          cp vendor/taglib-src/COPYING.MPL out/components/TagLib-LICENSE.txt || cp vendor/taglib-src/COPYING.LGPL out/components/TagLib-LICENSE.txt
           (cd out && zip -qr components.zip components)
           unzip -tq out/components.zip
           shasum -a 256 out/components.zip | tee -a "$GITHUB_STEP_SUMMARY"
@@ -113,24 +137,24 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
-          MIIDQTCCAimgAwIBAgIUGo7oa8wX1UdnGjYzCqRRXIrR3pYwDQYJKoZIhvcNAQEL
-          BQAwMDEuMCwGA1UEAwwlVml0cmluZSBSNyBwcml2YXRlIGFydGlmYWN0IHJlY2lw
-          aWVudDAeFw0yNjEyMTIwMzM4MzRaFw0yNjEyMTkwMzM4MzRaMDAxLjAsBgNVBAMM
-          JVZpdHJpbmUgUjcgcHJpdmF0ZSBhcnRpZmFjdCByZWNpcGllbnQwggEiMA0GCSqG
-          SIb3DQEBAQUAA4IBDwAwggEKAoIBAQCH1WZnjqj+BVfU1tWvAnodpZEJAtBvkqen
-          ZQtQ3PJKMgB+g0D3M8CnOAQX/SP8gQU3Kt2+Ps+RYWDNlA2+/HnPySTAaoSOxtoK
-          3StVIcIRnBo7bOtIh5nznuccehwl/TsQZAhG16UsedQHbMJndSgw7FWOxxTiBYGj
-          NwdwgKmYENQpKgnRkIQrn0b5RtJQ9ZfCcNeUkO5bgk0icejDUQVIoVRF26Qj4HdH
-          VgHQmamE0F7ZEUeHobx9NL18PAJzOy1R18qo9xai/N6iTYRjodZPnKzDZnDI5VG6
-          4MRkGDEa7+A7Kxe0ih5mqYsxdwS4i+Wb+4/odGzD6/Axq0o6o/+zAgMBAAGjUzBR
-          MB0GA1UdDgQWBBQLZM+7yHpYvBCydVl477hZ656GOTAfBgNVHSMEGDAWgBQLZM+7
-          yHpYvBCydVl477hZ656GOTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
-          A4IBAQB35kkvt4Dpx/FkLq7DgMl1SybSRXcSgedi1lJDurguqL3BSWJfr6xVukup
-          Mfe/6+Ey81JwUNI1wHvBwzq4bQDzIM3+NkRxnwLo+a59hBOlWtPCxHDotZHL7UMW
-          n8qZS4PeeC4QUrJpaVryxybtDamWeVaB+hKxw4hnUt5nExOj7CevdRlUXzumn7KW
-          MSONxbPWX2mmi1O8yLpUpgSmhu5H9+NWE2maOa7JrLlKSdIfZI7kfVq0nbBI++Wj
-          ZSD4yWLyTzGd0Lx8hP9sYM+DKtBvNUXtUad45ic33+uoZSygK8EnWMMBXd+K8yx9
-          vXS6DItUYCGXi1t/QuaRuFzuMCY3
+          MIIDPTCCAiWgAwIBAgIUIhBwgEj/M8wt8G5dPVaxIo6NLXwwDQYJKoZIhvcNAQEL
+          BQAwLjEsMCoGA1UEAwwjU1lOQSBSMTAgcHJpdmF0ZSBhcnRpZmFjdCByZWNpcGll
+          bnQwHhcNMjYxMjEyMTc1NDI0WhcNMjYxMjE5MTc1NDI0WjAuMSwwKgYDVQQDDCNT
+          WU5BIFIxMCBwcml2YXRlIGFydGlmYWN0IHJlY2lwaWVudDCCASIwDQYJKoZIhvcN
+          AQEBBQADggEPADCCAQoCggEBAJc6uxwuRxgh+CNPar/aqFt0GMdNzBLEPy+Mw6Pe
+          6JgiKFUdYK60gJaBrPGQDD1mdjKCtOhRz8WNZ8GNeTjof2msNTEXh/hpkFuuGlGB
+          g8qnKHR2wIbVL3FAsQgti7T+5FjjUVJCtS31/CNf7aTtjt1dsWKuVO248kbs6SlW
+          vYVBeJMH+kkA+IMvLqqolNU03nlWRXIK1snaz1FeQ0TPkVfRZMax0AgFpUytyF5y
+          2lOrkKDK4VAkGVJtTLrxC11B3CQKZhTswgc9Mquq8uFNQQz37SkjD1hkfVe8tKDs
+          4QaF597K9RI7XDXzX1x9HL1OtdQIDqvPtG0UlH2wxMWmKuMCAwEAAaNTMFEwHQYD
+          VR0OBBYEFLiq3sGK/m3JDemX1wSvAhhQb8frMB8GA1UdIwQYMBaAFLiq3sGK/m3J
+          DemX1wSvAhhQb8frMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEB
+          AEMcS/bRP31WgTSKf7Qh66omhDVmuHIML2yyBK57T3FZa3oMln5AU9Gh9wG3OmXm
+          eeMy/83a06ATgqbj7g2Q7S8NRp23rAzLVyaa8ciO9KT6Wu3cqyV5VwLpjgdl4WtE
+          RJG6Rogl0FMBQWt8LkxEyYbB3HT637jPksqnLTn5FXVJs9K3P9l6N/Ef6v9WRbQ8
+          CHvz97b0PLfMkSzsLBUwGX0whV0QGskLXMtlVrEeOWTm00wfyHaP0ARR/WAla0lS
+          L+G1TK7bhw6DFLnjPE7SQm11kpIYtEX8JxqPpm9kM8nvmG5KIIOMVvtWsr6b6UaT
+          ANC73ZAYwMNNEOaYw/ZTPYc=
           -----END CERTIFICATE-----
           PEM
           "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
@@ -138,7 +162,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Vitrine_Beta22_SYNA_R9_components_encrypted
+          name: Vitrine_Beta22_SYNA_R10_components_encrypted
           path: out/components.zip.cms
           compression-level: 0
           retention-days: 1

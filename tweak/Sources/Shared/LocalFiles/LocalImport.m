@@ -20,7 +20,7 @@ static void message(UIViewController *host, NSString *title, NSString *body) {
     UIViewController *front = SGTopController() ?: host;
     if (!front) return;
     UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:body preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
     SGPresentDark(a); [front presentViewController:a animated:YES completion:nil];
 }
 
@@ -85,10 +85,10 @@ static SGLocalImport *activeImport;
                 if (self.changed) self.changed();
             }
             if (activeImport == self) activeImport = nil;
-            NSString *body = success ? (uri ? @"Đã lưu video cá nhân. Chọn chế độ ảnh bìa động để phát."
-                : [NSString stringWithFormat:@"Đã nhập %lu/%lu file vào thư mục Spotify. Bật Nhạc cục bộ trong Spotify và mở lại thư viện để Spotify nhận file.",(unsigned long)success,(unsigned long)urls.count])
-                : @"Không nhập được file. Kiểm tra định dạng, dung lượng và quyền truy cập.";
-            message(self.host, uri ? @"Video artwork" : @"Nhập nhạc cục bộ", body);
+            NSString *body = success ? (uri ? SGL(@"Personal video saved. Select Animated Artwork to play it.")
+                : [NSString stringWithFormat:SGL(@"Imported %lu/%lu files into Spotify's folder. Enable local audio files in Spotify and reopen the library."),(unsigned long)success,(unsigned long)urls.count])
+                : SGL(@"Could not import file. Check format, size and access.");
+            message(self.host, uri ? @"Video artwork" : SGL(@"Import local music"), body);
         });
     });
 }
@@ -106,8 +106,8 @@ void SGLocalFileImportAudio(UIViewController *presenter) { picker(presenter,nil,
 void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^changed)(void)) {
     if (!SGLocalFileIs(uri) || !presenter) return;
     if (!SGLocalFileVideoURL(uri)) { picker(presenter,uri,changed); return; }
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Video artwork cá nhân" message:nil preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"Chọn video khác" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:SGL(@"Personal video artwork") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Choose another video") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         dispatch_async(dispatch_get_main_queue(), ^{ picker(SGTopController() ?: presenter,uri,changed); });
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Gỡ video" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
@@ -117,6 +117,6 @@ void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^cha
         if (old) [NSFileManager.defaultManager removeItemAtURL:old error:nil];
         if (changed) changed();
     }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     SGPresentDark(a); [presenter presentViewController:a animated:YES completion:nil];
 }

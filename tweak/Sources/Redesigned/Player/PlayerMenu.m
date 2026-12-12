@@ -94,7 +94,7 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
     NSDictionary<NSString *, SGLyricsResult *> *offers = SGLyricsOffersSoFar(track, &asking);
     NSString *current = SGLyricsChosenSource(track);
     SGRSourceRow *automatic = [SGRSourceRow new];
-    automatic.title = @"Automatic";
+    automatic.title = SGL(@"Automatic");
     automatic.subtitle = current ? @"As the order chooses" : SGLyricsCreditFor(track);
     automatic.picked = !current;
     NSMutableArray<SGRSourceRow *> *rows = [NSMutableArray arrayWithObject:automatic];
@@ -112,13 +112,13 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
     }
     if (rows.count == 1) {
         SGRSourceRow *none = [SGRSourceRow new];
-        none.title = @"No Source Has Lyrics";
+        none.title = SGL(@"No Source Has Lyrics");
         none.note = YES;
         [rows addObject:none];
     }
     SGRSourceRow *again = [SGRSourceRow new];
-    again.title = @"Fetch Lyrics Again";
-    again.subtitle = @"Forgets the saved lyrics and asks every source";
+    again.title = SGL(@"Fetch Lyrics Again");
+    again.subtitle = SGL(@"Forgets the saved lyrics and asks every source");
     again.again = YES;
     [rows addObject:again];
     return rows;
@@ -344,34 +344,34 @@ static UIAction *shareLyricsItem(void) {
 
 static BOOL canSetSynaTimer(void) {
     if (!SGPlayerState().sleepTimer.type) return YES;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Hẹn giờ Spotify đang chạy"
-        message:@"Hủy bộ hẹn giờ Spotify hiện tại trong mục quản lý bên dưới trước khi đặt giờ mới."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Spotify sleep timer is running")
+        message:SGL(@"Cancel the current Spotify timer in the controls below before setting a new one.")
         preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
     SGPresentDark(alert); [SGTopController() presentViewController:alert animated:YES completion:nil];
     return NO;
 }
 static UIMenu *customSleepTimerMenu(void) {
-    UIAction *enter = [UIAction actionWithTitle:@"Tự nhập số phút" image:symbol(@"keyboard") identifier:nil
+    UIAction *enter = [UIAction actionWithTitle:SGL(@"Enter custom minutes") image:symbol(@"keyboard") identifier:nil
         handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!canSetSynaTimer()) return;
-                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Hẹn giờ ngủ"
-                    message:@"Nhập số phút trước khi tạm dừng nhạc." preferredStyle:UIAlertControllerStyleAlert];
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Sleep timer")
+                    message:SGL(@"Enter minutes before music pauses.") preferredStyle:UIAlertControllerStyleAlert];
                 [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
                     field.keyboardType = UIKeyboardTypeNumberPad;
-                    field.placeholder = @"Số phút";
+                    field.placeholder = SGL(@"Minutes");
                 }];
                 UITextField *field = alert.textFields.firstObject;
                 [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *ok) {
+                [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *ok) {
                     NSString *value = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
                     NSScanner *scanner = [NSScanner scannerWithString:value ?: @""];
                     long long minutes = 0;
                     if (![scanner scanLongLong:&minutes] || !scanner.isAtEnd || minutes < 1 || minutes > INT32_MAX / 60) {
-                        UIAlertController *invalid = [UIAlertController alertControllerWithTitle:@"Số phút không hợp lệ"
-                            message:@"Hãy nhập một số nguyên dương." preferredStyle:UIAlertControllerStyleAlert];
-                        [invalid addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                        UIAlertController *invalid = [UIAlertController alertControllerWithTitle:SGL(@"Invalid minutes")
+                            message:SGL(@"Enter a positive whole number.") preferredStyle:UIAlertControllerStyleAlert];
+                        [invalid addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
                         dispatch_async(dispatch_get_main_queue(), ^{
                             SGPresentDark(invalid);
                             [SGTopController() presentViewController:invalid animated:YES completion:nil];
@@ -387,22 +387,22 @@ static UIMenu *customSleepTimerMenu(void) {
     NSDate *end = SGSleepTimerEnd();
     NSMutableArray *actions = [NSMutableArray array];
     for (NSNumber *minutes in @[@5,@10,@15,@30,@45,@60]) {
-        NSString *title = minutes.integerValue == 60 ? @"1 giờ" : [NSString stringWithFormat:@"%@ phút", minutes];
+        NSString *title = minutes.integerValue == 60 ? @"1 giờ" : [NSString stringWithFormat:SGL(@"%@ minutes"), minutes];
         [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerAtTime, minutes.doubleValue * 60); });
         }]];
     }
-    [actions addObject:[UIAction actionWithTitle:@"Cuối bản nhạc" image:nil identifier:nil handler:^(__unused UIAction *action) {
+    [actions addObject:[UIAction actionWithTitle:SGL(@"End of track") image:nil identifier:nil handler:^(__unused UIAction *action) {
         dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerEndOfTrack, 0); });
     }]];
     [actions addObject:enter];
     if (SGSleepTimerCurrentMode() != SGSleepTimerOff) {
-        [actions addObject:[UIAction actionWithTitle:@"Hủy hẹn giờ" image:symbol(@"timer") identifier:nil
+        [actions addObject:[UIAction actionWithTitle:SGL(@"Cancel timer") image:symbol(@"timer") identifier:nil
             handler:^(__unused UIAction *action) { SGSetSleepTimer(SGSleepTimerOff, 0); }]];
     }
-    UIMenu *menu = [UIMenu menuWithTitle:@"Hẹn giờ đi ngủ" image:symbol(@"moon") identifier:@"syna.r8.sleep" options:0 children:actions];
-    if (end) menu.subtitle = [NSString stringWithFormat:@"Còn %ld phút", (long)ceil(MAX(0, end.timeIntervalSinceNow) / 60)];
-    else if (SGSleepTimerCurrentMode() == SGSleepTimerEndOfTrack) menu.subtitle = @"Cuối bản nhạc";
+    UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Sleep timer") image:symbol(@"moon") identifier:@"syna.r8.sleep" options:0 children:actions];
+    if (end) menu.subtitle = [NSString stringWithFormat:SGL(@"%ld minutes remaining"), (long)ceil(MAX(0, end.timeIntervalSinceNow) / 60)];
+    else if (SGSleepTimerCurrentMode() == SGSleepTimerEndOfTrack) menu.subtitle = SGL(@"End of track");
     return menu;
 }
 
@@ -428,7 +428,7 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (shareLyrics) [items addObject:shareLyrics];
     NSString *track = SGKaraokePlayingTrack();
     if (SGKaraokeLinesForTrack(track).count) {
-        [items addObject:[UIAction actionWithTitle:@"Chỉnh sửa bản dịch" image:symbol(@"pencil") identifier:nil
+        [items addObject:[UIAction actionWithTitle:SGL(@"Edit translation") image:symbol(@"pencil") identifier:nil
             handler:^(__unused UIAction *action) {
                 dispatch_async(dispatch_get_main_queue(), ^{ SGLibraryEditPlayingTranslation(track); });
             }]];
@@ -440,10 +440,10 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     [items addObject:customSleepTimerMenu()];
     NSString *localURI = SGURIString(SGPlayerState().track.URI);
     if (SGLocalFileIs(localURI)) {
-        [items addObject:[UIAction actionWithTitle:@"Chỉnh sửa thông tin nhạc cục bộ" image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Edit local file info") image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentEditor(SGTopController(),localURI); });
         }]];
-        [items addObject:[UIAction actionWithTitle:@"Video artwork cá nhân" image:symbol(@"film") identifier:nil handler:^(UIAction *action) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Personal video artwork") image:symbol(@"film") identifier:nil handler:^(UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 SGLocalFilePickVideo(SGTopController(),localURI,^{ SGRPlayerMotionFollowBackground(); });
             });
@@ -459,12 +459,12 @@ static NSString *const kPlayerLayout = @"spotifyglass.redesign.player.menuLayout
 static NSString *const kPlayerCatalog = @"spotifyglass.redesign.player.menuCatalogR8";
 
 static NSDictionary *menuNames(void) {
-    return @{@"sleep":@"Hẹn giờ đi ngủ", @"radio":@"Truy cập radio", @"sharelyrics":@"Chia sẻ lời bài hát",
-        @"edittranslation":@"Chỉnh sửa bản dịch", @"lyricsource":@"Nguồn lời bài hát", @"timing":@"Canh thời gian lời",
-        @"sound":@"Tốc độ, cao độ và độ vang", @"animated":@"Hiện ảnh bìa động", @"visualizer":@"Hiện hiệu ứng theo nhạc",
-        @"fluid":@"Hiện artwork động", @"black":@"Dùng nền đen", @"album":@"Chuyển đến album",
-        @"artist":@"Chuyển tới trang nghệ sĩ", @"code":@"Hiển thị mã Spotify", @"credits":@"Xem thông tin ghi công của bài hát",
-        @"localinfo":@"Chỉnh sửa thông tin nhạc cục bộ", @"localvideo":@"Video artwork cá nhân"};
+    return @{@"sleep":SGL(@"Sleep timer"), @"radio":@"Truy cập radio", @"sharelyrics":SGL(@"Share lyrics"),
+        @"edittranslation":SGL(@"Edit translation"), @"lyricsource":SGL(@"Lyrics Source"), @"timing":@"Canh thời gian lời",
+        @"sound":SGL(@"Speed, Pitch & Reverb"), @"animated":SGL(@"Show Animated Artwork"), @"visualizer":SGL(@"Show Visualizer"),
+        @"fluid":SGL(@"Show Fluid Artwork"), @"black":SGL(@"Show Black"), @"album":SGL(@"Go to album"),
+        @"artist":SGL(@"Go to artist"), @"code":SGL(@"Show Spotify Code"), @"credits":SGL(@"View song credits"),
+        @"localinfo":SGL(@"Edit local file info"), @"localvideo":SGL(@"Personal video artwork")};
 }
 
 static NSString *menuKey(UIMenuElement *item, BOOL ours) {
@@ -555,7 +555,7 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
 }
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Tùy chỉnh menu bài hát";
+    self.title = SGL(@"Customize song menu");
     return self;
 }
 - (void)loadLayout {
@@ -576,14 +576,14 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
     [super viewDidLoad]; [self loadLayout];
     self.tableView.editing = YES;
     self.tableView.allowsSelectionDuringEditing = YES;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Mặc định" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:SGL(@"Default") style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
 }
 - (void)reset {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:kPlayerLayout]; [self loadLayout]; [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return _groups[section].count; }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return @[@"Menu chính",@"Trong mục Thêm",@"Đã ẩn"][section]; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return @[SGL(@"Main menu"),SGL(@"Inside More"),SGL(@"Hidden")][section]; }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = SGDequeueCell(table, @"menu-order");
     SGFillCell(cell, _labels[_groups[path.section][path.row]], nil, nil, @"line.3.horizontal");
@@ -593,8 +593,8 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
     [table deselectRowAtIndexPath:path animated:YES];
     NSString *key = _groups[path.section][path.row];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:_labels[key]
-        message:@"Chuyển đến nhóm" preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray *titles = @[@"Menu chính",@"Trong mục Thêm",@"Đã ẩn"];
+        message:SGL(@"Move to group") preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *titles = @[SGL(@"Main menu"),SGL(@"Inside More"),SGL(@"Hidden")];
     for (NSUInteger group = 0; group < titles.count; group++) {
         if (group == (NSUInteger)path.section) continue;
         [sheet addAction:[UIAlertAction actionWithTitle:titles[group] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -604,7 +604,7 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
             [table reloadData];
         }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = [table cellForRowAtIndexPath:path];
     sheet.popoverPresentationController.sourceRect = sheet.popoverPresentationController.sourceView.bounds;
     SGPresentDark(sheet); [self presentViewController:sheet animated:YES completion:nil];
