@@ -1,6 +1,7 @@
 name: Build Vitrine Beta 22 R7
 
 on:
+  workflow_dispatch:
   push:
     branches: [build/syna-vitrine-beta22-r7]
 
@@ -67,6 +68,14 @@ jobs:
             'https://decrypt.stream/api/v1/download/com.spotify.client?region=us&external_version_id=896052280' \
             --output ipa/spotify.ipa
           echo '461efd0192a7aea2cb058ffcfc267823b84431cda5b21c2249b7ea69ebcf592c  ipa/spotify.ipa' | shasum -a 256 -c -
+          unzip -tq ipa/spotify.ipa
+          python3 - <<'PYTHON'
+          import plistlib, zipfile
+          with zipfile.ZipFile('ipa/spotify.ipa') as z:
+              app = plistlib.loads(z.read('Payload/Spotify.app/Info.plist'))
+              assert app['CFBundleIdentifier'] == 'com.spotify.client'
+              assert app['CFBundleShortVersionString'] == '9.2.4'
+          PYTHON
 
       - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
         run: bash harness/chatgpt-translation/check.sh
