@@ -575,6 +575,7 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
 - (void)viewDidLoad {
     [super viewDidLoad]; [self loadLayout];
     self.tableView.editing = YES;
+    self.tableView.allowsSelectionDuringEditing = YES;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Mặc định" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
 }
 - (void)reset {
@@ -587,6 +588,26 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
     UITableViewCell *cell = SGDequeueCell(table, @"menu-order");
     SGFillCell(cell, _labels[_groups[path.section][path.row]], nil, nil, @"line.3.horizontal");
     return cell;
+}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:YES];
+    NSString *key = _groups[path.section][path.row];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:_labels[key]
+        message:@"Chuyển đến nhóm" preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *titles = @[@"Menu chính",@"Trong mục Thêm",@"Đã ẩn"];
+    for (NSUInteger group = 0; group < titles.count; group++) {
+        if (group == (NSUInteger)path.section) continue;
+        [sheet addAction:[UIAlertAction actionWithTitle:titles[group] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [_groups[path.section] removeObject:key];
+            [_groups[group] addObject:key];
+            [self saveLayout];
+            [table reloadData];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = [table cellForRowAtIndexPath:path];
+    sheet.popoverPresentationController.sourceRect = sheet.popoverPresentationController.sourceView.bounds;
+    SGPresentDark(sheet); [self presentViewController:sheet animated:YES completion:nil];
 }
 - (BOOL)tableView:(UITableView *)table canMoveRowAtIndexPath:(NSIndexPath *)path { return YES; }
 - (BOOL)tableView:(UITableView *)table canEditRowAtIndexPath:(NSIndexPath *)path { return YES; }
