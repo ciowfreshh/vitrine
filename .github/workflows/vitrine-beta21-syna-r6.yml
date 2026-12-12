@@ -1,8 +1,9 @@
-name: Build Vitrine Beta 21 R6
+name: Build Vitrine Beta 22 R7
 
 on:
+  workflow_dispatch:
   push:
-    branches: [build/syna-vitrine-beta21-r6]
+    branches: [build/syna-vitrine-beta22-r7]
 
 permissions:
   contents: read
@@ -28,12 +29,22 @@ jobs:
       - name: Check modified Objective-C files against the iPhone SDK
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          changed="$(git diff --name-only c6f98657c5003b3e65db679ce1d2b73ef86850a6 HEAD -- 'tweak/Sources/*.m')"
+          changed='tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+          tweak/Sources/Shared/Lyrics/KaraokeLines.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryPage.m
+          tweak/Sources/Shared/LyricsLibrary/SGLibraryPlayback.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTSettings.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTTranslation.m
+          tweak/Sources/Shared/LyricsTranslation/SGChatGPTWire.m
+          tweak/Sources/Shared/LyricsTranslation/SGTranslationAlignment.m
+          tweak/Sources/Shared/LyricsTranslation/SGVietnameseLyrics.m
+          tweak/Sources/Shared/LyricsTranslation/SavedTranslations.m'
           failure=0
           while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
             echo "::group::$path"
             xcrun --sdk iphoneos clang -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 \
-              -isysroot "$sdk" -Itweak/Sources '-DSG_VERSION="1.0.0-beta.21"' -DSG_DRIVER=0 "$path" || failure=1
+              -isysroot "$sdk" -Itweak/Sources '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "$path" || failure=1
             echo "::endgroup::"
           done <<< "$changed"
           exit "$failure"
@@ -50,13 +61,21 @@ jobs:
           brew install make dpkg ldid openssl@3
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
-      - name: Verify the Spotify 9.1.90 input used by Beta 17
+      - name: Verify the Spotify 9.2.4 input (upstream-supported)
         run: |
           mkdir -p ipa
           curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
-            'https://github.com/codeboy2012/PwEevee/releases/download/v3.1.6.1/com.spotify.client_9.1.90_und3fined.ipa' \
+            'https://decrypt.stream/api/v1/download/com.spotify.client?region=us&external_version_id=896052280' \
             --output ipa/spotify.ipa
-          echo '409601a58953818eea17edb92963d10256ae6fcf00c69954105e5becc08ec296  ipa/spotify.ipa' | shasum -a 256 -c -
+          echo '461efd0192a7aea2cb058ffcfc267823b84431cda5b21c2249b7ea69ebcf592c  ipa/spotify.ipa' | shasum -a 256 -c -
+          unzip -tq ipa/spotify.ipa
+          python3 - <<'PYTHON'
+          import plistlib, zipfile
+          with zipfile.ZipFile('ipa/spotify.ipa') as z:
+              app = plistlib.loads(z.read('Payload/Spotify.app/Info.plist'))
+              assert app['CFBundleIdentifier'] == 'com.spotify.client'
+              assert app['CFBundleShortVersionString'] == '9.2.4'
+          PYTHON
 
       - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
         run: bash harness/chatgpt-translation/check.sh
@@ -70,12 +89,12 @@ jobs:
       - name: Compile the audio handoff harness
         run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
 
-      - name: Package and check Vitrine Beta 21 with Translation Library
+      - name: Package and check Vitrine Beta 22 with SYNA R7
         run: |
-          test "$(cat version.txt)" = '1.0.0-beta.21'
-          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta21_SYNA_R6.ipa
-          unzip -tq out/Vitrine_Beta21_SYNA_R6.ipa
-          python3 - out/Vitrine_Beta21_SYNA_R6.ipa <<'PY'
+          test "$(cat version.txt)" = '1.0.0-beta.22'
+          scripts/pipeline.sh ipa/spotify.ipa --no-flex --name 'Spotify' -o out/Vitrine_Beta22_SYNA_R7.ipa
+          unzip -tq out/Vitrine_Beta22_SYNA_R7.ipa
+          python3 - out/Vitrine_Beta22_SYNA_R7.ipa <<'PY'
           import plistlib
           import re
           import sys
@@ -88,7 +107,7 @@ jobs:
               app = plistlib.loads(ipa.read(info[0]))
               expected = {
                   'CFBundleIdentifier': 'com.spotify.client',
-                  'CFBundleShortVersionString': '9.1.90',
+                  'CFBundleShortVersionString': '9.2.4',
                   'CFBundleDisplayName': 'Spotify',
               }
               for key, value in expected.items():
@@ -100,46 +119,46 @@ jobs:
               if len(tweaks) != 1:
                   raise SystemExit('Expected one Vitrine tweak')
               compiled = ipa.read(tweaks[0])
-              for label in ('1.0.0-beta.21', 'Thư viện bản dịch', 'Chọn tất cả', 'Xuất mục đã chọn', 'Nhập JSON hoặc ZIP', 'Chia sẻ lời bài hát', 'Tự ẩn mic cùng điều khiển phát', 'Bắt đầu đo AutoMix', 'Bản dịch từ cấu hình cũ', 'Dịch lại bằng prompt hiện tại?', 'Lưu ảnh', 'Bố cục ngang', 'Tự nhập số phút', 'Xuất lời và toàn bộ bản dịch offline', 'Cỡ lời gốc', 'Cỡ bản dịch', 'Giữ câu để chia sẻ', 'Chỉnh sửa bản dịch', 'Có bản dịch offline'):
+              for label in ('1.0.0-beta.22', 'Thư viện bản dịch', 'Chọn tất cả', 'Xuất mục đã chọn', 'Nhập JSON hoặc ZIP', 'Chia sẻ lời bài hát', 'Tự ẩn mic cùng điều khiển phát', 'Bắt đầu đo AutoMix', 'Bản dịch từ cấu hình cũ', 'Dịch lại bằng prompt hiện tại?', 'Lưu ảnh', 'Bố cục ngang', 'Tự nhập số phút', 'Xuất lời và toàn bộ bản dịch offline', 'Cỡ lời gốc', 'Cỡ bản dịch', 'Giữ câu để chia sẻ', 'Chỉnh sửa bản dịch', 'Có bản dịch offline', 'Loại trừ ngôn ngữ', 'Ngưỡng ngôn ngữ chủ đạo', 'Về câu đang phát'):
                   if label.encode('utf-8') not in compiled and label.encode('utf-16le') not in compiled:
                       raise SystemExit(f'Vietnamese settings are missing from the dylib: {label}')
-              for marker in (b'SGChatGPTAccount', b'SGChatGPTBatch', b'vitrine-automix-probe-2', b'Components.UI.LyricsSharingCard', b'dynamic_agent_client', b'chatgpt.tokens.use.direct', b'Vitrine.ChatGPTPlayerJobDidChange', b'translate_foreign_only'):
+              for marker in (b'SGChatGPTAccount', b'SGChatGPTBatch', b'vitrine-automix-probe-2', b'Components.UI.LyricsSharingCard', b'dynamic_agent_client', b'chatgpt.tokens.use.direct', b'Vitrine.ChatGPTPlayerJobDidChange', b'translate_foreign_only', b'auto_repair', b'retained_hash'):
                   if marker not in compiled:
                       raise SystemExit(f'ChatGPT integration is missing from the dylib: {marker!r}')
           PY
-          shasum -a 256 out/Vitrine_Beta21_SYNA_R6.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+          shasum -a 256 out/Vitrine_Beta22_SYNA_R7.ipa | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Encrypt the IPA for private delivery
         run: |
           cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
-          MIIDRTCCAi2gAwIBAgIUcP0H+sERCeFADK/uK42lf1VGVn4wDQYJKoZIhvcNAQEL
-          BQAwMjEwMC4GA1UEAwwnVml0cmluZSBSNiB0ZW1wb3JhcnkgYXJ0aWZhY3QgcmVj
-          aXBpZW50MB4XDTI2MTIxMDE5MjYzNFoXDTI2MTIxMjE5MjYzNFowMjEwMC4GA1UE
-          AwwnVml0cmluZSBSNiB0ZW1wb3JhcnkgYXJ0aWZhY3QgcmVjaXBpZW50MIIBIjAN
-          BgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoJtxZV4wGdtFhF5On43a+dgJ5NgS
-          XiBMHnoAQ3oEgfCEe7cRPtpbhVfUjnu3FC/L+/HwAWiBYjDpnkBHzI2M2jVHZ8z9
-          2jiPJw6YzO4cKXZUh9DnMuadR2QYjL3PzFLQdXq2OeXqM4W8OMMYHpZL/aIos6zx
-          n6AfVFVCTqsmlsxGCrs3QCjc+scJm0zIH0v0Uaku28cRTqfW4DalGL043YD11DBY
-          qZuzuKNF7Rgx5egG0c318j4MvvOmwqmQmkudL/1I0ui0yuO+l0ekUqwq43CoUB0N
-          b/vVV04+Idw8X/JS/SYiTGg6CTtmAlwzWGqQs1wEM6BBmW0Ncy9oN7sxLwIDAQAB
-          o1MwUTAdBgNVHQ4EFgQUiAI9uh3h95i1Or4DmWUNpnJbRCUwHwYDVR0jBBgwFoAU
-          iAI9uh3h95i1Or4DmWUNpnJbRCUwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
-          AQsFAAOCAQEAZ9my2uYfZ5d/oi6xtrM6UJ52+7kyXr4R94WGYYpuaFezih/I696u
-          u51t/qLvuQI9if1EEbSty8PoFJSnPw52EUibxVlmm3Y8HsOPPYXbdGNpHjUFWNyy
-          OnO9CyDrLwUgbSQ+NcGX/KOF6ZieLv8vlhlwsGcFfCzuWJevSrQHpA+fZwk5A9sU
-          bG4cTBHfXpo7x4Ul3AH+imjb971RAX28KDOSNOQlY+MiBjHctq+nIkIeOfkjMoev
-          CPbpUrUfeDNiJ3fDF2N2eQQlQKGQ3Kz3gKwTjQ8qjbsV6SYBjp0/zuV1wWuGN3Ba
-          LEbmzyQ3lcZqOHSFM+ialJYXrJ9pm+I15w==
+          MIIDQTCCAimgAwIBAgIUGo7oa8wX1UdnGjYzCqRRXIrR3pYwDQYJKoZIhvcNAQEL
+          BQAwMDEuMCwGA1UEAwwlVml0cmluZSBSNyBwcml2YXRlIGFydGlmYWN0IHJlY2lw
+          aWVudDAeFw0yNjEyMTIwMzM4MzRaFw0yNjEyMTkwMzM4MzRaMDAxLjAsBgNVBAMM
+          JVZpdHJpbmUgUjcgcHJpdmF0ZSBhcnRpZmFjdCByZWNpcGllbnQwggEiMA0GCSqG
+          SIb3DQEBAQUAA4IBDwAwggEKAoIBAQCH1WZnjqj+BVfU1tWvAnodpZEJAtBvkqen
+          ZQtQ3PJKMgB+g0D3M8CnOAQX/SP8gQU3Kt2+Ps+RYWDNlA2+/HnPySTAaoSOxtoK
+          3StVIcIRnBo7bOtIh5nznuccehwl/TsQZAhG16UsedQHbMJndSgw7FWOxxTiBYGj
+          NwdwgKmYENQpKgnRkIQrn0b5RtJQ9ZfCcNeUkO5bgk0icejDUQVIoVRF26Qj4HdH
+          VgHQmamE0F7ZEUeHobx9NL18PAJzOy1R18qo9xai/N6iTYRjodZPnKzDZnDI5VG6
+          4MRkGDEa7+A7Kxe0ih5mqYsxdwS4i+Wb+4/odGzD6/Axq0o6o/+zAgMBAAGjUzBR
+          MB0GA1UdDgQWBBQLZM+7yHpYvBCydVl477hZ656GOTAfBgNVHSMEGDAWgBQLZM+7
+          yHpYvBCydVl477hZ656GOTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+          A4IBAQB35kkvt4Dpx/FkLq7DgMl1SybSRXcSgedi1lJDurguqL3BSWJfr6xVukup
+          Mfe/6+Ey81JwUNI1wHvBwzq4bQDzIM3+NkRxnwLo+a59hBOlWtPCxHDotZHL7UMW
+          n8qZS4PeeC4QUrJpaVryxybtDamWeVaB+hKxw4hnUt5nExOj7CevdRlUXzumn7KW
+          MSONxbPWX2mmi1O8yLpUpgSmhu5H9+NWE2maOa7JrLlKSdIfZI7kfVq0nbBI++Wj
+          ZSD4yWLyTzGd0Lx8hP9sYM+DKtBvNUXtUad45ic33+uoZSygK8EnWMMBXd+K8yx9
+          vXS6DItUYCGXi1t/QuaRuFzuMCY3
           -----END CERTIFICATE-----
           PEM
           "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
-            -in out/Vitrine_Beta21_SYNA_R6.ipa -out out/Vitrine_Beta21_SYNA_R6.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+            -in out/Vitrine_Beta22_SYNA_R7.ipa -out out/Vitrine_Beta22_SYNA_R7.ipa.cms "$RUNNER_TEMP/vitrine-recipient.pem"
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Vitrine_Beta21_SYNA_R6_encrypted
-          path: out/Vitrine_Beta21_SYNA_R6.ipa.cms
+          name: Vitrine_Beta22_SYNA_R7_encrypted
+          path: out/Vitrine_Beta22_SYNA_R7.ipa.cms
           compression-level: 0
           retention-days: 1
           if-no-files-found: error

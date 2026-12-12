@@ -2,8 +2,6 @@ name: Build Vitrine Beta 22 R7
 
 on:
   workflow_dispatch:
-  push:
-    branches: [build/syna-vitrine-beta22-r7]
 
 permissions:
   contents: read
