@@ -21,7 +21,7 @@ env:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 70
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v5
         with:
@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
 
       - name: Install tools
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           if [[ ! -x /opt/local/bin/port ]]; then
@@ -68,7 +68,7 @@ jobs:
           echo /opt/local/sbin >> "$GITHUB_PATH"
           export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
           sudo /opt/local/bin/port selfupdate
-          sudo /opt/local/bin/port -b install gmake dpkg ldid
+          sudo /opt/local/bin/port -N install gmake dpkg ldid
           command -v gmake
           command -v dpkg-deb
           command -v ldid
@@ -86,7 +86,7 @@ jobs:
         timeout-minutes: 20
         run: |
           set -euo pipefail
-          command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -b install ffmpeg
+          command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -N install ffmpeg
           cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
           cmake --build /tmp/taglib-host --parallel 4
           cmake --install /tmp/taglib-host
