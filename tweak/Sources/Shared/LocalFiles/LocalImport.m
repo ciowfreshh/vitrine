@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Settings/SGPageStyle.h"
 #import "LocalFiles.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <AVFoundation/AVFoundation.h>
