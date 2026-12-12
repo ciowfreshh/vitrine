@@ -36,7 +36,10 @@ spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer C
 # zlib unpacks KuGou's KRC lyrics (Shared/LyricsSources/KuGou.m).
 spotifyglass_LIBRARIES := z sqlite3 c++
 SG_TAGLIB := ../vendor/taglib-ios
-spotifyglass_CCFLAGS += -std=c++17 -fexceptions -I$(SG_TAGLIB)/include -DTAGLIB_STATIC
+# Keep C++ flags out of Swift's Objective-C clang importer.
+SG_TAGLIB_CXXFLAGS := -std=c++17 -fexceptions -I$(SG_TAGLIB)/include -DTAGLIB_STATIC
+Sources/Shared/LocalFiles/SGLocalTagIO.cpp_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
+Sources/Shared/LocalFiles/SGLocalMetadata.mm_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
 # Logos hooks go through the Objective-C runtime, not Substrate. The dylib still links CydiaSubstrate,
 # for the MSHookMessageEx call in Redesigned/Player/PlayerFooter.x.
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
