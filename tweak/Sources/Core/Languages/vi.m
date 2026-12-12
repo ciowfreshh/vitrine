@@ -1683,6 +1683,8 @@ const char *const SGLanguage_vi[] = {
     "No Source Has Lyrics", "Chưa tìm thấy lời bài hát",
     "Fetch Lyrics Again", "Tìm lại lời bài hát",
     "Forgets the saved lyrics and asks every source", "Tìm lại lời từ tất cả các nguồn",
+    "Word by word", "Đồng bộ từng chữ",
+    "Line by line", "Đồng bộ từng dòng",
     "Not synced", "Không đồng bộ",
     "Show Fluid Artwork", "Hiện ảnh bìa chuyển động",
     "Show Animated Artwork", "Hiện ảnh bìa động",

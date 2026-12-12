@@ -43,6 +43,8 @@ typedef struct SGSingEngine SGSingEngine;
 typedef OSStatus (*SGSingPull)(void *context, UInt32 frames, float *left, float *right, UInt32 *sounding);
 
 SGSingEngine *SGSingEngineCreate(void);
+SGSingEngine *SGSingEngineCreateForRate(unsigned rate);
+unsigned SGSingEngineRate(SGSingEngine *engine);
 // Stops the worker and frees the engine; nothing may be rendering through it.
 void SGSingEngineDestroy(SGSingEngine *engine);
 // The separator the worker runs, nil for none (what plays is then dry).

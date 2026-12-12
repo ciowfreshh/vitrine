@@ -1683,6 +1683,8 @@ const char *const SGLanguage_ko[] = {
     "No Source Has Lyrics", "No Source Has Lyrics",
     "Fetch Lyrics Again", "Fetch Lyrics Again",
     "Forgets the saved lyrics and asks every source", "Forgets the saved lyrics and asks every source",
+    "Word by word", "단어별 동기화",
+    "Line by line", "줄별 동기화",
     "Not synced", "Not synced",
     "Show Fluid Artwork", "Show Fluid Artwork",
     "Show Animated Artwork", "Show Animated Artwork",

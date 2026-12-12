@@ -280,13 +280,25 @@ UIViewController *SGSingSettingsPage(void) {
     units.chosen = ^(NSInteger index) { SGSingComputeUnitsChanged(); };
     SGModRow *prepare = SGSwitchRow(@"Prepare after updates",
                                     @"Readies the Neural Engine in the background after Vitrine or iOS updates, so Karaoke starts at full speed", SGKeySingPrepareAhead);
+    SGModRow *compat = SGOptionRow(@"Tương thích 48 kHz (thử nghiệm)", @"Chỉ chuyển tần số lấy mẫu cho model; đóng hẳn rồi mở lại Spotify khi đổi.", SGKeySing48k);
+    SGModRow *diagnostic = SGActionRow(@"Chẩn đoán Karaoke", @"Sao chép báo cáo JSON về định dạng, model và bộ đệm", ^{
+        NSString *report = SGSingDiagnosticReport();
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Chẩn đoán Karaoke"
+            message:@"Báo cáo không chứa tài khoản, tên bài hát hoặc tên thiết bị Bluetooth. Hãy sao chép và gửi báo cáo sau khi thử bật Karaoke."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Sao chép báo cáo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            UIPasteboard.generalPasteboard.string = report;
+        }]];
+        [SGTopController() presentViewController:alert animated:YES completion:nil];
+    });
     SGSingPage *made = [[SGSingPage alloc] initWithTitle:@"Karaoke" intro:nil sections:@[
         SGSection(nil, @[sing, button, autoHide, heat, memory]),
         SGNotedSection(@"Voice model", @[full, light, model, remove, other],
                        @"Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect "
                        @"without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in."),
         SGSection(nil, @[spatial]),
-        SGNotedSection(@"Advanced", @[units, prepare],
+        SGNotedSection(@"Advanced", @[units, prepare, compat, diagnostic],
                        @"Karaoke turns a song's vocals down to sing over, or the rest down to hear the vocals alone, with a voice model that "
                        @"runs only on this iPhone: no audio leaves it. It listens a few seconds ahead of what plays, so the vocals change a "
                        @"few seconds after a song starts or after a seek."),

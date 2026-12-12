@@ -32,6 +32,7 @@
 
 // The mic: on and off at once, from the button or the Sing page; off until switched on.
 #define SGKeySing @"spotifyglass.sing"
+#define SGKeySing48k @"spotifyglass.sing.experimental48k"
 // Whether the redesign's lyrics show the mic in their corner (issue #12); until switched, on where Karaoke can run
 // and off below iOS 18, where the mic could only say it cannot (SGSingButtonShown). Karaoke itself stays on its own
 // switch, which this does not touch.
@@ -87,6 +88,7 @@ SGSingState SGSingCurrentState(void);
 // more to say (what is missing, why it failed), nil otherwise.
 NSString *SGSingStatusText(void);
 NSString *SGSingStatusDetail(void);
+NSString *SGSingDiagnosticReport(void);
 // Which of the OS, the voice model or the iPhone Sing was built for is missing; nil when none is.
 NSString *SGSingMissing(void);
 

@@ -1683,6 +1683,8 @@ const char *const SGLanguage_fr[] = {
     "No Source Has Lyrics", "No Source Has Lyrics",
     "Fetch Lyrics Again", "Fetch Lyrics Again",
     "Forgets the saved lyrics and asks every source", "Forgets the saved lyrics and asks every source",
+    "Word by word", "Synchronisé mot à mot",
+    "Line by line", "Synchronisé ligne par ligne",
     "Not synced", "Not synced",
     "Show Fluid Artwork", "Show Fluid Artwork",
     "Show Animated Artwork", "Show Animated Artwork",

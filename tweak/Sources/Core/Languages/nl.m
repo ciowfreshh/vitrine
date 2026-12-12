@@ -1683,6 +1683,8 @@ const char *const SGLanguage_nl[] = {
     "No Source Has Lyrics", "No Source Has Lyrics",
     "Fetch Lyrics Again", "Fetch Lyrics Again",
     "Forgets the saved lyrics and asks every source", "Forgets the saved lyrics and asks every source",
+    "Word by word", "Woord voor woord gesynchroniseerd",
+    "Line by line", "Regel voor regel gesynchroniseerd",
     "Not synced", "Not synced",
     "Show Fluid Artwork", "Show Fluid Artwork",
     "Show Animated Artwork", "Show Animated Artwork",

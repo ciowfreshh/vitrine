@@ -124,6 +124,12 @@ static const double kCrossfadeMost = 12;
 static const NSTimeInterval kNoOutputFor = 3;
 
 static _Atomic(SGSingEngine *) sg_engine;   // made the first time the mic is on, never freed
+// The canonical rate is published by the output watcher. 0 means incompatible or unknown.
+static atomic_uint sg_canonicalRate;
+static atomic_bool sg_formatKnown;
+static atomic_uint sg_observedRate, sg_buffers, sg_bufferFrames, sg_channels0, sg_channels1, sg_bytes0, sg_bytes1;
+static _Atomic uint64_t sg_stageCalls, sg_bufferRefusals;
+static BOOL compatibility48k(void) { return SGFlag(SGKeySing48k, NO); }
 static atomic_bool sg_formatTaken;          // Spotify's output is in a format Sing takes
 static atomic_bool sg_staged;               // the stage has run: Spotify's sound comes through the chain
 static atomic_bool sg_formatRefused;        // the stage was handed buffers it does not take
@@ -154,17 +160,27 @@ static OSStatus stage(UInt32 frames, AudioBufferList *data, SGPlayerPull pull, v
     #if SG_DRIVER
     atomic_store(&sg_anchorStageActive, false);
     #endif
-    if (!engine) return pull(context, frames, data, NULL);
+    atomic_fetch_add_explicit(&sg_stageCalls, 1, memory_order_relaxed);
+    UInt32 buffers = data ? data->mNumberBuffers : 0;
+    atomic_store_explicit(&sg_buffers, buffers, memory_order_relaxed);
+    atomic_store_explicit(&sg_bufferFrames, frames, memory_order_relaxed);
+    atomic_store_explicit(&sg_channels0, buffers > 0 ? data->mBuffers[0].mNumberChannels : 0, memory_order_relaxed);
+    atomic_store_explicit(&sg_channels1, buffers > 1 ? data->mBuffers[1].mNumberChannels : 0, memory_order_relaxed);
+    atomic_store_explicit(&sg_bytes0, buffers > 0 ? data->mBuffers[0].mDataByteSize : 0, memory_order_relaxed);
+    atomic_store_explicit(&sg_bytes1, buffers > 1 ? data->mBuffers[1].mDataByteSize : 0, memory_order_relaxed);
     atomic_store_explicit(&sg_staged, true, memory_order_relaxed);
     atomic_store_explicit(&sg_rendered, true, memory_order_relaxed);
-    BOOL takes = atomic_load_explicit(&sg_formatTaken, memory_order_relaxed) && data->mNumberBuffers == 2;
+    if (!engine) return pull(context, frames, data, NULL);
+    BOOL takes = atomic_load_explicit(&sg_canonicalRate, memory_order_acquire) == SGSingEngineRate(engine) && buffers == 2;
     for (UInt32 b = 0; takes && b < 2; b++) {
         takes = data->mBuffers[b].mData && data->mBuffers[b].mNumberChannels == 1 && data->mBuffers[b].mDataByteSize == frames * sizeof(float);
     }
     if (!takes) {
+        atomic_fetch_add_explicit(&sg_bufferRefusals, 1, memory_order_relaxed);
         atomic_store_explicit(&sg_formatRefused, true, memory_order_relaxed);
         return pull(context, frames, data, NULL);
     }
+    atomic_store_explicit(&sg_formatRefused, false, memory_order_relaxed);
     #if SG_DRIVER
     atomic_store(&sg_anchorStageActive, true);
     #endif
@@ -181,15 +197,24 @@ static void musicOutputChanged(AudioUnit output) {
     AudioStreamBasicDescription format = {0};
     BOOL known = output && SGPlayerMusicClientFormat(&format);
     atomic_store_explicit(&sg_outputStarted, output != NULL, memory_order_relaxed);
-    BOOL takes = known && format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate == kSGSingRate
-                 && format.mChannelsPerFrame == 2 && format.mBitsPerChannel == 32 && (format.mFormatFlags & kAudioFormatFlagIsFloat)
-                 && (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved);
+    BOOL canonical = known && format.mFormatID == kAudioFormatLinearPCM &&
+                 (format.mSampleRate == kSGSingRate || format.mSampleRate == 48000) &&
+                 format.mChannelsPerFrame == 2 && format.mBitsPerChannel == 32 &&
+                 (format.mFormatFlags & kAudioFormatFlagIsFloat) &&
+                 (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) &&
+                 format.mBytesPerFrame == sizeof(float);
+    unsigned rate = canonical ? (unsigned)format.mSampleRate : 0;
+    atomic_store_explicit(&sg_observedRate, known ? (unsigned)format.mSampleRate : 0, memory_order_relaxed);
+    atomic_store_explicit(&sg_formatKnown, known, memory_order_release);
+    atomic_store_explicit(&sg_canonicalRate, rate, memory_order_release);
     BOOL changed = output != last || memcmp(&format, &lastFormat, sizeof format) != 0;
     last = output;
     lastFormat = format;
     // The sound held ahead is the old output's or the old format's: dropped before the next render plays any of it.
     SGSingEngine *engine = atomic_load_explicit(&sg_engine, memory_order_acquire);
     if (changed && engine) SGSingEngineFlush(engine);
+    if (changed) atomic_store(&sg_formatRefused, false);
+    BOOL takes = rate && rate == (engine ? SGSingEngineRate(engine) : kSGSingRate);
     if (takes != atomic_exchange(&sg_formatTaken, takes) || (changed && !takes)) {
         SGLog(@"sing: Spotify hands the music's output %.0f Hz, %u channels, %u bits, flags 0x%x: %@", format.mSampleRate,
               (unsigned)format.mChannelsPerFrame, (unsigned)format.mBitsPerChannel, (unsigned)format.mFormatFlags,
@@ -482,14 +507,23 @@ static void apply(void) {
     BOOL on = SGSingOn() && !SGSingMissing();
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (on && !engine) {
-        engine = SGSingEngineCreate();
+        // Wait for Spotify's client format before selecting the immutable native engine rate.
+        // Do not infer it from the device's hardware sample rate.
+        if (compatibility48k() && !atomic_load(&sg_formatKnown)) {
+            watch();
+            return;
+        }
+        unsigned nativeRate = compatibility48k() && atomic_load(&sg_canonicalRate) == 48000 ? 48000 : kSGSingRate;
+        engine = SGSingEngineCreateForRate(nativeRate);
         if (!engine) {
             sg_setupError = @"Karaoke could not set aside memory for the song.";
             return;
         }
         SGSingEngineSetLevel(engine, SGSingLevel());
         applySpatialSound(engine);
+        sg_setupError = nil;
         atomic_store_explicit(&sg_engine, engine, memory_order_release);
+        atomic_store(&sg_formatTaken, atomic_load(&sg_canonicalRate) == nativeRate);
     }
     BOOL held = sg_hot && !SGHidden(SGKeySingIgnoreHeat) && !standIn();
     // Off, the model is kept a minute for a quick off and on. Held for the heat, it is let go at once, which frees
@@ -615,7 +649,10 @@ SGSingState SGSingCurrentState(void) {
     // Held for the heat, the model is let go: held, not loading.
     if (sg_hot && !SGHidden(SGKeySingIgnoreHeat)) return SGSingStateHot;
     SGSingEngine *engine = atomic_load(&sg_engine);
-    if (sg_stopped || sg_refused || SGSingLoaderError() || !engine || SGSingEngineError(engine)) return SGSingStateFailed;
+    if (sg_stopped || sg_refused || SGSingLoaderError() || sg_setupError || (engine && SGSingEngineError(engine))) return SGSingStateFailed;
+    if (!engine) return compatibility48k() && !atomic_load(&sg_formatKnown) ? SGSingStateWaiting : SGSingStateFailed;
+    if (atomic_load(&sg_outputStarted) && atomic_load(&sg_formatKnown) &&
+        atomic_load(&sg_canonicalRate) != SGSingEngineRate(engine)) return SGSingStateFailed;
     // Resting, ready for the level to move, whether the model is still kept or not.
     if (sg_resting) return SGSingStateWaiting;
     // Interrupted: held, nothing plays, nothing is behind.
@@ -623,7 +660,7 @@ SGSingState SGSingCurrentState(void) {
     if (!separatorNow()) return SGSingStatePreparing;
     // Spotify plays and Speed and pitch never took its output over: the stage, and so Sing, never runs.
     if (!atomic_load(&sg_staged) && atomic_load(&sg_outputStarted) && !SGPlayerSpeedAllowed()) return SGSingStateFailed;
-    if (!sg_outputReachable || (atomic_load(&sg_staged) && atomic_load(&sg_formatRefused) && !atomic_load(&sg_formatTaken))) return SGSingStateFailed;
+    if (!sg_outputReachable || (atomic_load(&sg_staged) && atomic_load(&sg_formatRefused))) return SGSingStateFailed;
     SGSingEngineStats stats = SGSingEngineReadStats(engine);
     if (!atomic_load(&sg_staged) || stats.lead < 0.05) return SGSingStateWaiting;
     if (stats.mixing) return SGSingStateSinging;
@@ -742,11 +779,80 @@ NSString *SGSingStatusDetail(void) {
             if (error) return error;
             if (!sg_outputReachable) return @"Spotify's output could not be reached.";
             if (!atomic_load(&sg_staged) && !SGPlayerSpeedAllowed()) return @"Spotify's output could not be taken over, so Karaoke cannot reach its sound.";
-            return @"Spotify's output is not 44.1 kHz stereo, which the voice model needs, so the song plays as it is.";
+            unsigned rate = atomic_load(&sg_observedRate);
+            unsigned canonical = atomic_load(&sg_canonicalRate);
+            if (canonical == 48000 && SGSingEngineRate(engine) != 48000)
+                return @"Spotify đang dùng 48 kHz stereo. Bật Tương thích 48 kHz (thử nghiệm) trong cài đặt Karaoke, đóng hẳn rồi mở lại Spotify.";
+            if (canonical && engine && canonical != SGSingEngineRate(engine))
+                return @"Định dạng đầu ra đã đổi. Hãy mở lại Spotify với thiết bị âm thanh đang chọn.";
+            if (atomic_load(&sg_formatKnown) && !canonical)
+                return [NSString stringWithFormat:@"Định dạng âm thanh %@ Hz không phù hợp với Karaoke. Sao chép báo cáo chẩn đoán trong cài đặt Karaoke.", @(rate)];
+            if (atomic_load(&sg_formatRefused))
+                return @"Bộ đệm âm thanh không đúng dạng stereo Float32 tách kênh. Sao chép báo cáo chẩn đoán Karaoke.";
+            return @"Không đọc được định dạng âm thanh Spotify. Sao chép báo cáo chẩn đoán Karaoke.";
         }
         default:
             return nil;
     }
+}
+
+NSString *SGSingDiagnosticReport(void) {
+    AudioStreamBasicDescription f = {0};
+    BOOL known = SGPlayerMusicClientFormat(&f);
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    SGSingEngineStats st = engine ? SGSingEngineReadStats(engine) : (SGSingEngineStats){0};
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSMutableArray *routes = [NSMutableArray array];
+    for (AVAudioSessionPortDescription *port in session.currentRoute.outputs) [routes addObject:port.portType ?: @"unknown"];
+    NSString *bundleVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown";
+    NSDictionary *report = @{
+        @"format": @"syna-karaoke-diagnostic-1",
+        @"build": @"Vitrine Beta 22 SYNA R9",
+        @"spotify_version": bundleVersion,
+        @"ios": UIDevice.currentDevice.systemVersion,
+        @"karaoke": @{
+            @"enabled": @(SGSingOn()), @"status": SGSingStatusText() ?: @"unknown",
+            @"compatibility_48k": @(compatibility48k()), @"engine_rate_hz": @(SGSingEngineRate(engine)),
+            @"model_rate_hz": @(kSGSingRate), @"model_kind": @(SGSingChosenModel()),
+            @"model_download_state": @(SGSingModelCurrentState()), @"loader_state": @(SGSingLoaderCurrentState()),
+            @"neural_state": @(SGSingLoaderFastState()), @"loader_error_present": @(SGSingLoaderError() != nil),
+            @"engine_error_present": @(engine && SGSingEngineError(engine) != nil),
+            @"thermal_state": @(NSProcessInfo.processInfo.thermalState),
+            @"playback_stopped": @(sg_stopped != nil), @"standing_aside": @(sg_refused != nil),
+        },
+        @"client_format": @{
+            @"known": @(known), @"rate_hz": @(f.mSampleRate), @"format_id": @(f.mFormatID),
+            @"pcm": @(f.mFormatID == kAudioFormatLinearPCM), @"flags": @(f.mFormatFlags),
+            @"float": @((f.mFormatFlags & kAudioFormatFlagIsFloat) != 0),
+            @"non_interleaved": @((f.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0),
+            @"channels": @(f.mChannelsPerFrame), @"bits": @(f.mBitsPerChannel),
+            @"bytes_per_frame": @(f.mBytesPerFrame), @"frames_per_packet": @(f.mFramesPerPacket),
+            @"bytes_per_packet": @(f.mBytesPerPacket), @"watcher_rate_hz": @(atomic_load(&sg_observedRate)),
+            @"watcher_canonical_rate": @(atomic_load(&sg_canonicalRate)),
+        },
+        @"audio_session": @{
+            @"rate_hz": @(session.sampleRate), @"preferred_rate_hz": @(session.preferredSampleRate),
+            @"output_channels": @(session.outputNumberOfChannels), @"route_types": routes,
+            @"io_buffer_seconds": @(session.IOBufferDuration),
+        },
+        @"render": @{
+            @"watcher_reachable": @(sg_outputReachable), @"output_started": @(atomic_load(&sg_outputStarted)),
+            @"speed_chain_allowed": @(SGPlayerSpeedAllowed()), @"stage_seen": @(atomic_load(&sg_staged)),
+            @"stage_calls": @(atomic_load(&sg_stageCalls)), @"refused_calls": @(atomic_load(&sg_bufferRefusals)),
+            @"last_refused": @(atomic_load(&sg_formatRefused)),
+            @"buffers": @(atomic_load(&sg_buffers)), @"frames": @(atomic_load(&sg_bufferFrames)),
+            @"channels_0": @(atomic_load(&sg_channels0)), @"channels_1": @(atomic_load(&sg_channels1)),
+            @"bytes_0": @(atomic_load(&sg_bytes0)), @"bytes_1": @(atomic_load(&sg_bytes1)),
+        },
+        @"engine": @{
+            @"windows": @(st.windows), @"failures": @(st.failures), @"mean_window_ms": @(st.averageMS),
+            @"lead_seconds": @(st.lead), @"target_lead_seconds": @(st.targetLead),
+            @"vocals_ready_seconds": @(st.ready), @"dry_frames": @(st.dryFrames),
+            @"mixing": @(st.mixing), @"budget_seconds": @(st.budgetSpent), @"budget_held": @(st.budgetHeld),
+        },
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:NULL];
+    return json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : @"Không thể tạo báo cáo Karaoke.";
 }
 
 NSString *SGSingSummary(void) {
@@ -872,8 +978,8 @@ static void logClock(SGSingEngine *engine) {
     NSMutableString *line = [NSMutableString stringWithFormat:@"sing: clock: lead %.2f s held, %.2f s dropped", stats.lead, stats.dropped];
     double elapsed = last ? now - last : 0;
     if (elapsed > 0) {
-        [line appendFormat:@"; over %.1f s Spotify's mixer gave %.2f s, %.2f s played", elapsed, (double)(stats.written - before.written) / kSGSingRate,
-                           (double)(stats.played - before.played) / kSGSingRate];
+        [line appendFormat:@"; over %.1f s Spotify's mixer gave %.2f s, %.2f s played", elapsed, (double)(stats.written - before.written) / SGSingEngineRate(engine),
+                           (double)(stats.played - before.played) / SGSingEngineRate(engine)];
     }
     SPTPlayerState *reported = SGPlayerState();
     id player = SGKaraokePlayer();
@@ -889,7 +995,7 @@ static void logClock(SGSingEngine *engine) {
         if (i == 0 && rawBefore >= 0 && elapsed > 0) [line appendFormat:@", moved %.2f s", raw - rawBefore];
         if (i == 0) rawBefore = raw;
         if (i == 0 && sg_seekTarget >= 0) {
-            double heard = sg_seekTarget + ((double)stats.played - (double)sg_seekWritten) / kSGSingRate;
+            double heard = sg_seekTarget + ((double)stats.played - (double)sg_seekWritten) / SGSingEngineRate(engine);
             [line appendFormat:@", heard by the last seek %.2f s (Spotify's position less that: %.2f s)", heard, raw - heard];
         }
     }
@@ -1028,6 +1134,7 @@ static void routeChanged(AVAudioSessionRouteChangeReason reason) {
 }
 
 static void tick(void) {
+    if (SGSingOn() && compatibility48k() && !atomic_load(&sg_engine) && atomic_load(&sg_formatKnown) && !sg_setupError) apply();
     // The Sing page gone a second ago: Sing may rest.
     updateRest();
     SGSingState state = SGSingCurrentState();
