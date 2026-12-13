@@ -23,11 +23,13 @@
 #import "Shared/LockScreenLyrics/SGLyricsClip.h"
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 
 // How far a clip's width over height may be from its key's and still be taken as it is.
 static const CGFloat kSameShape = 0.02;
 
 static NSString *sg_title;
+static BOOL sg_localTrack;
 static NSString *sg_picture;   // the picture the track names, for the cover's clip
 static NSUInteger sg_walk;   // counts the tracks walked, so a poster that comes late is told from the newest
 static SGLockArtwork sg_choice;
@@ -80,8 +82,27 @@ static void show(NSURL *file) {
             SGLog(@"lock motion: the system lists no key yet (%@)", MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys);
             return;
         }
-        BOOL fits = fabs(poster.size.width / poster.size.height - ratio) <= kSameShape;
+        BOOL fits = fabs(poster.size.width / poster.size.height - ratio) <= (sg_localTrack ? 0.00001 : kSameShape);
         NSURL *shaped = fits ? file : SGMotionMadeFile([NSString stringWithFormat:@"cut\n%@\n%g", file.lastPathComponent, ratio]);
+        if (sg_localTrack && !fits) {
+            NSURL *prepared=SGMotionMadeFile([NSString stringWithFormat:@"local-r11-cut\n%@\n%g",file.lastPathComponent,ratio]);
+            dispatch_async(sg_queue, ^{
+                BOOL ready=[NSFileManager.defaultManager fileExistsAtPath:prepared.path] || SGMotionClipShape(file,ratio,prepared);
+                SGLog(@"lock motion: local crop %@",ready?@"ready":@"failed");
+                if (!ready) return;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (walk!=sg_walk) return;
+                    SGMotionPoster(prepared, ^(UIImage *first) {
+                        if (!first || walk!=sg_walk) return;
+                        MPMediaItemAnimatedArtwork *artwork=[[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:prepared.lastPathComponent
+                            previewImageRequestHandler:^(CGSize wanted,void (^completion)(UIImage *)) { completion(filled(first,wanted)); }
+                            videoAssetFileURLRequestHandler:^(CGSize wanted,void (^completion)(NSURL *)) { completion(prepared); }];
+                        SGNowPlayingSetExtras(@"motion",@{key:artwork},title);
+                    });
+                });
+            });
+            return;
+        }
         MPMediaItemAnimatedArtwork *artwork = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:shaped.lastPathComponent
             previewImageRequestHandler:^(CGSize wanted, void (^completion)(UIImage *)) { completion(filled(poster, wanted)); }
             videoAssetFileURLRequestHandler:^(CGSize wanted, void (^completion)(NSURL *)) {
@@ -182,6 +203,7 @@ static void showCover(NSString *picture) {
             sg_plainShown = NO;
             NSDictionary *metadata = [state.track.metadata isKindOfClass:NSDictionary.class] ? state.track.metadata : nil;
             sg_title = state.track.trackTitle;
+            sg_localTrack=SGLocalFileIs(uri);
             sg_picture = pictureOf(state.track, metadata);
             sg_choice = SGLockScreenArtwork();
             return motionOn(sg_choice);

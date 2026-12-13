@@ -19,6 +19,7 @@
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 #import "LocalFiles.h"
+#import "SGLocalMetadata.h"
 
 static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
     NSDictionary *edit = SGLocalFileEditFor(uri);
@@ -49,7 +50,7 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
 // player's track and the file's own when it did not, so the artwork rides on either.
 - (void)show:(SPTPlayerState *)state {
     NSString *uri = SGURIString(state.track.URI);
-    NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(uri));
+    NSString *path = SGLocalFileStaticArtworkURL(uri).path ?: SGLocalFileCoverPath(SGLocalFileEditFor(uri));
     UIImage *cover = path ? [UIImage imageWithContentsOfFile:path] : nil;
     if (!cover) {
         SGNowPlayingSetExtras(@"localFiles", nil, nil);
@@ -103,6 +104,17 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
 - (void)loadLocalFileImage {
     NSString *path = SGLocalFileCoverInURL(self.URL.absoluteString);
     if (!path) {
+        NSString *prefix=@"spotify:localfileimage:";
+        NSString *address=self.URL.absoluteString;
+        if ([address hasPrefix:prefix]) {
+            NSString *audio=[address substringFromIndex:prefix.length].stringByRemovingPercentEncoding;
+            if ([audio hasPrefix:@"/"]) {
+                NSDictionary *tags=SGLocalReadMetadata([NSURL fileURLWithPath:audio]);
+                UIImage *image=tags[@"image"];
+                NSData *embedded=image?UIImageJPEGRepresentation(image,0.9):nil;
+                if (embedded.length) { [self dispatchSuccess:embedded]; return; }
+            }
+        }
         %orig;
         return;
     }

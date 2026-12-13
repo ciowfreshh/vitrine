@@ -1,3 +1,4 @@
+#import "Shared/LocalFiles/LocalFiles.h"
 // The redesign's Apple Music style lyrics, always on: the line being sung lights up word by word, the
 // rest dim and blur with distance. Lines two voices sing at once are lit together, an instrumental
 // break holds three dots, and a line can show its pronunciation and its translation under it. The
@@ -263,6 +264,7 @@ static BOOL hasWords(SGKaraokeLine *line);
     NSString *_chatGPTAutoTrack;
     NSArray<SGKaraokeLine *> *_translating;   // the lines a translator is translating, nil while it is not
     SGRSingButton *_sing;   // across from _extras
+    UILabel *_emptyNotice;
     CGFloat _builtWidth, _placedHeight;
     BOOL _showing;
     CAGradientLayer *_fade;
@@ -545,7 +547,8 @@ static BOOL hasWords(SGKaraokeLine *line);
         if (share && hasWords(view.line) && SGLyricsBareText(text).length) {
             UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
             [feedback selectionChanged];
-            SGRShareLyricsLine([@"spotify:track:" stringByAppendingString:_track], text, index.unsignedIntegerValue, _lines.count);
+            NSString *shareURI=SGLocalFileIs(_track)?SGURIString(SGPlayerState().track.URI):[@"spotify:track:" stringByAppendingString:_track];
+            SGRShareLyricsLine(shareURI, text, index.unsignedIntegerValue, _lines.count);
         } else [self explainLine:view];
         return;
     }
@@ -772,6 +775,11 @@ static BOOL hasWords(SGKaraokeLine *line);
     [super layoutSubviews];
     [self alignFade];
     _scroll.contentSize = self.bounds.size;
+    if (_emptyNotice) {
+        CGFloat width=MAX(0,self.bounds.size.width-2*_margin);
+        CGSize fit=[_emptyNotice sizeThatFits:CGSizeMake(width,CGFLOAT_MAX)];
+        _emptyNotice.frame=CGRectMake(_margin,MAX(0,(self.bounds.size.height-fit.height)/2),width,fit.height);
+    }
     _sing.frame = CGRectMake(self.bounds.size.width - _margin - kExtrasSide, self.bounds.size.height - kExtrasSide - kExtrasBottom, kExtrasSide, kExtrasSide);
     if (_extrasBox && !_extrasBox.hidden) {
         _extrasBox.frame = CGRectMake(_margin, self.bounds.size.height - kExtrasSide - kExtrasBottom, kExtrasSide, kExtrasSide);
@@ -1552,6 +1560,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 - (NSArray *)accessibilityElements {
     NSMutableArray *elements = [NSMutableArray array];
     for (NSNumber *key in [[_shown allKeys] sortedArrayUsingSelector:@selector(compare:)]) [elements addObject:_shown[key]];
+    if (_emptyNotice && !_emptyNotice.hidden) [elements addObject:_emptyNotice];
     if (_extrasBox && !_extrasBox.hidden) [elements addObject:_extrasBox];
     if (!_credit.hidden) [elements addObject:_credit];
     if (_sing && !_sing.hidden) [elements addObject:_sing];
@@ -1660,7 +1669,26 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         [self timeLines];
         [self setNeedsLayout];
     }
-    [self setShowing:_tops != nil];
+    BOOL empty=self.showsEmptyState && !_sample && track.length && !_lines.count;
+    if (empty && !_emptyNotice) {
+        _emptyNotice=[UILabel new];
+        _emptyNotice.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        _emptyNotice.textColor=UIColor.secondaryLabelColor;
+        _emptyNotice.textAlignment=NSTextAlignmentCenter;
+        _emptyNotice.numberOfLines=0;
+        _emptyNotice.adjustsFontForContentSizeCategory=YES;
+        _emptyNotice.userInteractionEnabled=NO;
+        [self insertSubview:_emptyNotice belowSubview:_sing];
+        [self setNeedsLayout];
+    }
+    if (_emptyNotice) {
+        NSString *notice=empty ? SGL(SGKaraokeLooking(track)?@"Looking for lyrics…":@"This song has no lyrics.") : nil;
+        if (![_emptyNotice.text isEqualToString:notice] && (_emptyNotice.text || notice)) {
+            _emptyNotice.text=notice; [self setNeedsLayout];
+        }
+        _emptyNotice.hidden=!empty;
+    }
+    [self setShowing:_tops != nil || empty];
     // The source is settled a moment after the lines are, so it is asked for until it answers.
     if (!_sample && _lines && !_creditSource) [self creditTo:SGLyricsCreditFor(track)];
     if (!_tops) return;

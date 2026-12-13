@@ -10,6 +10,9 @@
 // The lyrics engine asks for a local file's imported lines before any source (Shared/Lyrics/KaraokeSource.x).
 #import <UIKit/UIKit.h>
 #import "Shared/LyricsSources/LyricsSources.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Local file URI -> the name of the file linked to it.
 #define SGKeyImportedLRCLinks @"spotifyglass.localFiles.lrcLinks"
@@ -26,6 +29,10 @@ NSArray<NSString *> *SGImportedLRCFiles(void);
 // error to show), linked to `uri` when that is a local file's. The name it is kept under, nil on a refusal.
 // Main thread.
 NSString *SGImportLRC(NSURL *url, NSString *uri, NSError **error);
+typedef NS_ENUM(NSInteger, SGLocalLyricsPasteMode) { SGLocalLyricsPlain, SGLocalLyricsTimed, SGLocalLyricsHours };
+NSString *SGImportLocalLyricsText(NSString *text, NSString *uri, SGLocalLyricsPasteMode mode, NSError **error);
+void SGLocalFilePresentLyricsEditor(UIViewController *presenter, NSString *uri);
+NSURL *SGLocalLyricsLinkedURL(NSString *uri);
 // Removes the file and any link to it. Main thread.
 BOOL SGDeleteImportedLRC(NSString *name);
 // The file linked to a local file, by its URI or its lyrics key; nil for none. Safe from any thread.
@@ -38,3 +45,7 @@ SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *a
 extern NSNotificationName const SGImportedLRCDidChangeNotification;
 
 UIViewController *SGImportedLRCPage(void);
+
+#ifdef __cplusplus
+}
+#endif

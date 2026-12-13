@@ -16,6 +16,7 @@
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "LocalFiles.h"
+#import "LocalLyrics.h"
 #import "SGLocalMetadata.h"
 
 // The sheet's own measures, as Speed and pitch has them.
@@ -89,6 +90,7 @@ static NSString *trimmed(NSString *text) {
     _hasStoredCover = _cover != nil;
     if (url && path && _cover) _coverChange = SGCoverPicked; // migrate a saved R9 override into the real file
     _renameFile = [UISwitch new];
+    _renameFile.on = url && SGEnabled(SGKeyLocalFileRenameDefault);
     [_renameFile addTarget:self action:@selector(changed) forControlEvents:UIControlEventValueChanged];
 
     NSMutableArray *fields = [NSMutableArray array], *labels = [NSMutableArray array], *stacks = [NSMutableArray array], *widths = [NSMutableArray array];
@@ -181,7 +183,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (BOOL)isDirty {
-    if (_renameFile.isOn || _coverChange != SGCoverKept) return YES;
+    if ((_renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension ?: @""] isEqual:_directFile.lastPathComponent]) || _coverChange != SGCoverKept) return YES;
     for (NSUInteger i = 0; i < _fields.count; i++) {
         if (![[self effectiveName:i] isEqualToString:_shown[fieldKeys()[i]] ?: @""]) return YES;
     }
@@ -289,10 +291,14 @@ static NSString *trimmed(NSString *text) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSError *error = nil;
         NSURL *result = SGLocalWriteMetadata(file,names,cover,change,renameFile,&error);
+        NSString *newURI=result?SGLocalUniqueURIForFile(result,SGLocalReadMetadata(result)):nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_writing=NO; self.tableView.userInteractionEnabled=YES; self.navigationItem.leftBarButtonItem.enabled=YES;
             [self changed];
-            if (result && SGLocalFileIs(self->_uri)) {
+            if (result && newURI) {
+                NSString *root=self->_uri?:newURI;
+                if (SGLocalFileBindIdentity(root,newURI)) SGLocalFileSaveEdit(root,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
+            } else if (result && SGLocalFileIs(self->_uri)) {
                 SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
             }
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(result ? @"Audio file updated" : @"Could not edit audio file")
@@ -381,6 +387,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section==1 && SGLocalFileIs(_uri)) return 4;
     return section == 0 ? (NSInteger)_fields.count : 1;
 }
 
@@ -391,7 +398,13 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 1) return _coverCell;
+    if (indexPath.section == 1) {
+        if (indexPath.row==0) return _coverCell;
+        UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.textLabel.text=indexPath.row==2?@"Artwork ảnh tĩnh":SGL(indexPath.row==1?@"Personal video artwork":@"Add or import lyrics");
+        cell.detailTextLabel.text=indexPath.row==1?SGLocalFileVideoURL(_uri).lastPathComponent:indexPath.row==2?SGLocalFileStaticArtworkURL(_uri).lastPathComponent:SGImportedLRCLinkedTo(_uri);
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; return cell;
+    }
     if (indexPath.section == 2) return _restoreCell;
     if (indexPath.section == 3) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -418,6 +431,15 @@ static NSString *trimmed(NSString *text) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0) [_fields[(NSUInteger)indexPath.row] becomeFirstResponder];
+    if (indexPath.section == 1 && indexPath.row==1) {
+        __weak typeof(self) weakSelf=self;
+        SGLocalFilePickVideo(self,_uri,^{ [weakSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone]; });
+    }
+    if (indexPath.section == 1 && indexPath.row==2) {
+        __weak typeof(self) weakSelf=self;
+        SGLocalFilePickStaticArtwork(self,_uri,^{[weakSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];});
+    }
+    if (indexPath.section == 1 && indexPath.row==3) SGLocalFilePresentLyricsEditor(self,_uri);
     if (indexPath.section == 2) [self restore];
 }
 
@@ -439,19 +461,77 @@ static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, N
     sheet.prefersGrabberVisible = YES;
     [topOf(presenter) presentViewController:navigation animated:YES completion:nil];
 }
-@interface SGLocalAudioManager : UITableViewController
+static BOOL matchesFile(NSString *uri, NSURL *file, NSDictionary *tags) {
+    NSDictionary *old=SGLocalFileTags(uri);
+    NSString *oldTitle=old[@"title"], *stem=file.lastPathComponent.stringByDeletingPathExtension;
+    return tags && oldTitle.length && ([oldTitle isEqualToString:tags[@"title"]] || [oldTitle isEqualToString:stem]) &&
+        fabs([old[@"seconds"] doubleValue]-[tags[@"seconds"] doubleValue]) <= 1.5 &&
+        (![old[@"artist"] length] || [old[@"artist"] isEqualToString:tags[@"artist"]]) &&
+        (![old[@"album"] length] || [old[@"album"] isEqualToString:tags[@"album"]]);
+}
+
+@interface SGLocalAudioManager : UITableViewController <UISearchResultsUpdating>
 @property (nonatomic, copy) NSString *uri;
 @end
 @implementation SGLocalAudioManager {
-    NSArray<NSURL *> *_files;
+    NSArray<NSURL *> *_files, *_allFiles;
+    NSDictionary<NSURL *, NSDictionary *> *_metadata;
+    NSUInteger _scan;
+}
+- (void)updateSearchResultsForSearchController:(UISearchController *)controller {
+    NSString *query=trimmed(controller.searchBar.text);
+    if (!query.length) _files=_allFiles;
+    else {
+        NSMutableArray *matches=[NSMutableArray array];
+        for (NSURL *file in _allFiles) {
+            NSDictionary *tags=_metadata[file];
+            NSArray *values=@[file.lastPathComponent, tags[@"title"] ?: @"", tags[@"artist"] ?: @"", tags[@"album"] ?: @""];
+            for (NSString *value in values) {
+                if ([value rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location != NSNotFound) {
+                    [matches addObject:file]; break;
+                }
+            }
+        }
+        _files=matches;
+    }
+    [self.tableView reloadData];
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=SGL(@"Manage local music");
+    UISearchController *search=[[UISearchController alloc] initWithSearchResultsController:nil];
+    search.obscuresBackgroundDuringPresentation=NO;
+    search.searchResultsUpdater=self;
+    search.searchBar.placeholder=SGL(@"Search local music");
+    self.navigationItem.searchController=search;
+    self.navigationItem.hidesSearchBarWhenScrolling=NO;
+    self.definesPresentationContext=YES;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
 }
 - (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated]; _files=SGLocalOwnedAudioFiles(); [self.tableView reloadData];
+    [super viewWillAppear:animated];
+    NSUInteger scan=++_scan;
+    _allFiles=SGLocalOwnedAudioFiles();
+    _metadata=@{};
+    [self updateSearchResultsForSearchController:self.navigationItem.searchController];
+    NSArray<NSURL *> *files=_allFiles;
+    __weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSMutableDictionary *metadata=[NSMutableDictionary dictionary];
+        for (NSURL *file in files) {
+            @autoreleasepool {
+                NSMutableDictionary *tags=[SGLocalReadMetadata(file) mutableCopy];
+                [tags removeObjectForKey:@"image"];
+                if (tags) metadata[file]=tags;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGLocalAudioManager *owner=weakSelf;
+            if (!owner || owner->_scan!=scan) return;
+            owner->_metadata=metadata;
+            [owner updateSearchResultsForSearchController:owner.navigationItem.searchController];
+        });
+    });
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return (NSInteger)_files.count; }
@@ -461,7 +541,10 @@ static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, N
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text=_files[path.row].lastPathComponent; cell.textLabel.numberOfLines=2;
-    cell.detailTextLabel.text=_files[path.row].pathExtension.uppercaseString; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    NSDictionary *tags=_metadata[_files[path.row]];
+    NSString *artist=tags[@"artist"];
+    cell.detailTextLabel.text=artist.length ? [NSString stringWithFormat:@"%@ · %@",artist,_files[path.row].pathExtension.uppercaseString] : _files[path.row].pathExtension.uppercaseString;
+    cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
@@ -469,20 +552,18 @@ static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, N
     NSURL *file=_files[path.row]; NSString *uri=self.uri;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSDictionary *tags=SGLocalReadMetadata(file);
+        NSString *candidate=SGLocalUniqueURIForFile(file,tags);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!self.view.window) return;
             if (!tags) {
                 UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file") message:SGL(@"The audio file could not be read.") preferredStyle:UIAlertControllerStyleAlert];
                 [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; return;
             }
-            NSDictionary *old=SGLocalFileTags(uri);
-            NSString *oldTitle=old[@"title"], *stem=file.lastPathComponent.stringByDeletingPathExtension;
-            BOOL same=oldTitle.length && ([oldTitle isEqualToString:tags[@"title"]] || [oldTitle isEqualToString:stem]) &&
-                fabs([old[@"seconds"] doubleValue]-[tags[@"seconds"] doubleValue]) <= 1.5 &&
-                (![old[@"artist"] length] || [old[@"artist"] isEqualToString:tags[@"artist"]]) &&
-                (![old[@"album"] length] || [old[@"album"] isEqualToString:tags[@"album"]]);
+            BOOL same=matchesFile(uri,file,tags);
             // User explicitly selected a real file. Only attach the previous URI's override when it matches.
-            openEditor(self,same?uri:nil,file,tags);
+            NSString *identity=candidate?(same?uri:candidate):nil;
+            if (identity && !SGLocalFileBindIdentity(identity,candidate)) identity=nil;
+            openEditor(self,identity,file,tags);
         });
     });
 }
@@ -497,8 +578,28 @@ void SGLocalFileManage(UIViewController *presenter) { if (presenter) openManager
 void SGLocalFilePresentEditor(UIViewController *presenter, NSString *uri) {
     if (!presenter || !SGLocalFileIs(uri)) return;
     NSArray *files=SGLocalOwnedAudioFiles();
-    if (files.count) openManager(presenter,uri);
-    else openEditor(presenter,uri,nil,nil);
+    if (!files.count) { openEditor(presenter,uri,nil,nil); return; }
+    if (!SGEnabled(SGKeyLocalFileDirectEditor)) { openManager(presenter,uri); return; }
+    __weak UIViewController *weakPresenter=presenter;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSURL *match=nil;
+        NSDictionary *metadata=nil;
+        BOOL ambiguous=NO;
+        for (NSURL *file in files) {
+            @autoreleasepool {
+                NSDictionary *tags=SGLocalReadMetadata(file);
+                if (!matchesFile(uri,file,tags)) continue;
+                if (match) { ambiguous=YES; break; }
+                match=file; metadata=tags;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *host=weakPresenter;
+            if (!host || !host.viewIfLoaded.window) return;
+            if (match && !ambiguous && SGLocalFileBindIdentity(uri,SGLocalFileCanonicalURI(metadata))) openEditor(host,uri,match,metadata);
+            else openManager(host,uri);
+        });
+    });
 }
 
 #pragma mark - the row

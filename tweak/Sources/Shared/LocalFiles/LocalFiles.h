@@ -14,9 +14,15 @@
 // Lyrics: Spotify never asks spclient for a local file's lyrics, so the lyrics engine keeps them under
 // SGLocalFileLyricsKey and asks the sources by the names here (Shared/Lyrics/KaraokeSource.x).
 #import <UIKit/UIKit.h>
+@class SPTPlayerTrack;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // URI -> {title, artist, album, cover (a file name in SGLocalFileCoversDirectory), number}.
 #define SGKeyLocalFileEdits @"spotifyglass.localFiles.edits"
+#define SGKeyLocalFileRenameDefault @"spotifyglass.localFiles.renameDefault"
+#define SGKeyLocalFileDirectEditor @"spotifyglass.localFiles.directEditor"
 
 // A local file's URI, or a lyrics key made from one.
 BOOL SGLocalFileIs(NSString *uri);
@@ -55,10 +61,26 @@ void SGLocalFileManage(UIViewController *presenter);
 // LocalCover.m: the file's own cover for a local track whose player shows Spotify's placeholder, from the
 // image fields of its metadata or the system's now playing artwork; nil for any other track, for one with a
 // cover picked in Edit info, and until one is found. Main thread.
-@class SPTPlayerTrack;
 UIImage *SGLocalFileFallbackCover(SPTPlayerTrack *track);
 
 // User-owned Files imports, stored locally, never uploaded.
 void SGLocalFileImportAudio(UIViewController *presenter);
 void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^changed)(void));
 NSURL *SGLocalFileVideoURL(NSString *uri);
+#define SGLocalFileVideoDidChangeNotification @"spotifyglass.localFiles.videoDidChange"
+
+NSString *SGLocalFileCanonicalURI(NSDictionary *tags);
+NSString *SGLocalFilePersistentURI(NSString *uri);
+BOOL SGLocalFileBindIdentity(NSString *currentURI, NSString *canonicalURI);
+BOOL SGLocalFileAttachVideo(NSString *uri,NSURL *source);
+void SGLocalFileArchiveExport(UIViewController *presenter);
+void SGLocalFileArchiveImport(UIViewController *presenter);
+NSURL *SGLocalFileStaticArtworkURL(NSString *uri);
+BOOL SGLocalFileAttachStaticArtwork(NSString *uri,UIImage *image);
+void SGLocalFilePickStaticArtwork(UIViewController *presenter,NSString *uri,void(^changed)(void));
+void SGLocalFileReuseVideo(NSString *uri,NSString *sourceURI);
+NSURL *SGLocalDefaultsApplyToAudio(NSURL *file,BOOL isNew);
+void SGLocalFileShowDefaults(UIViewController *presenter);
+#ifdef __cplusplus
+}
+#endif

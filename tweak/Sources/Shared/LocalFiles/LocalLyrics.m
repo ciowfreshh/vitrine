@@ -7,6 +7,7 @@
 #import "Headers/SPTPlayer.h"
 #import "LocalFiles.h"
 #import "LocalLyrics.h"
+#import "SGLRCStamp.h"
 
 NSString *const SGImportedLRCKey = @"importedLRC";
 NSNotificationName const SGImportedLRCDidChangeNotification = @"spotifyglass.localFiles.lrcDidChange";
@@ -68,8 +69,7 @@ static void storeLinks(NSDictionary<NSString *, NSString *> *links) {
 // link is to the file, so it holds through a rename.
 static NSString *bareURI(NSString *uri) {
     if (!SGLocalFileIs(uri)) return nil;
-    NSRange mark = [uri rangeOfString:@"#" options:NSBackwardsSearch];
-    return mark.location == NSNotFound ? uri : [uri substringToIndex:mark.location];
+    return SGLocalFilePersistentURI(uri);
 }
 
 NSString *SGImportedLRCLinkedTo(NSString *uri) {
@@ -106,6 +106,14 @@ static SGLRCSheet *sheetFrom(NSString *lrc) {
         tag = [NSRegularExpression regularExpressionWithPattern:@"^\\[(ti|ar|offset)\\s*:([^\\]]*)\\]" options:NSRegularExpressionCaseInsensitive error:nil];
     });
     SGLRCSheet *sheet = [SGLRCSheet new];
+    if ([lrc hasPrefix:@"[syna:plain]\n"]) {
+        NSString *body=[lrc substringFromIndex:[@"[syna:plain]\n" length]];
+        NSMutableArray<NSString *> *lines=[NSMutableArray array];
+        for (NSString *line in [body componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) if (line.length) [lines addObject:line];
+        sheet.lines=SGKaraokeStaticLines(lines); sheet.texts=lines;
+        NSMutableArray *zeros=[NSMutableArray array]; for (NSUInteger i=0;i<lines.count;i++) [zeros addObject:@0];
+        sheet.starts=zeros; return sheet;
+    }
     NSInteger offset = 0;
     NSMutableArray<NSArray *> *stamped = [NSMutableArray array];   // [ms, text]
     NSMutableArray<NSString *> *plain = [NSMutableArray array];
@@ -320,6 +328,63 @@ static NSString *freeName(NSString *given) {
     return name;
 }
 
+static NSString *storeLyrics(NSString *text,NSString *givenName,NSString *uri,NSError **error) {
+    BOOL first = SGImportedLRCFiles().count == 0;
+    NSString *name = freeName(givenName);
+    NSError *writeError = nil;
+    [NSFileManager.defaultManager createDirectoryAtPath:directory() withIntermediateDirectories:YES attributes:nil error:&writeError];
+    if (![text writeToFile:[directory() stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&writeError]) {
+        SGLog(@"lrc: %@ not written: %@", name, writeError);
+        if (error) *error = writeError;
+        return nil;
+    }
+    NSString *bare = bareURI(uri);
+    if (bare) {
+        NSMutableDictionary *links = [allLinks() mutableCopy];
+        links[bare] = name;
+        storeLinks(links);
+    }
+    if (first || bare) moveToTop();
+    SGLog(@"lrc: imported %@%@", name, bare ? [@" for " stringByAppendingString:bare] : @"");
+    changed();
+    return name;
+}
+NSURL *SGLocalLyricsLinkedURL(NSString *uri) {
+    NSString *name=SGImportedLRCLinkedTo(uri);
+    if (!name.length || ![name isEqual:name.lastPathComponent] || [name hasPrefix:@"."]) return nil;
+    return [NSURL fileURLWithPath:[directory() stringByAppendingPathComponent:name]];
+}
+NSString *SGImportLocalLyricsText(NSString *text, NSString *uri, SGLocalLyricsPasteMode mode, NSError **error) {
+    if (mode<SGLocalLyricsPlain || mode>SGLocalLyricsHours || !SGLocalFileIs(uri) || ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ||
+        [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>kMostBytes-32) {
+        if (error) *error=refusal(@"The lyrics are empty, too large, or not linked to a local track.");
+        return nil;
+    }
+    if (mode==SGLocalLyricsPlain) text=[@"[syna:plain]\n" stringByAppendingString:text];
+    else if (mode==SGLocalLyricsHours) {
+        NSMutableArray *rows=[NSMutableArray array];
+        for (NSString *raw in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+            NSString *row=trimmed(raw); if (!row.length) continue;
+            if (row.length>=10 && [row hasPrefix:@"["] && [row characterAtIndex:9]==']') {
+                NSString *stamp=[row substringWithRange:NSMakeRange(1,8)];
+                if ([stamp componentsSeparatedByString:@":"].count==3) {
+                    uint32_t sec=0;
+                    if (!SGLRCHourStamp(stamp.UTF8String,[stamp lengthOfBytesUsingEncoding:NSUTF8StringEncoding],&sec)) {
+                        if (error) *error=refusal(@"Invalid HH:MM:SS timestamp."); return nil;
+                    }
+                    row=[NSString stringWithFormat:@"[%02u:%02u]%@",sec/60,sec%60,[row substringFromIndex:10]];
+                }
+            }
+            [rows addObject:row];
+        }
+        text=[rows componentsJoinedByString:@"\n"];
+    }
+    SGLRCSheet *sheet=sheetFrom(text);
+    if (!sheet.lines.count || (mode!=SGLocalLyricsPlain && !sheet.synced)) {
+        if (error) *error=refusal(@"No valid lyric lines or timestamps were found."); return nil;
+    }
+    return storeLyrics(text,[NSString stringWithFormat:@"SYNA-%@.lrc",NSUUID.UUID.UUIDString],uri,error);
+}
 NSString *SGImportLRC(NSURL *url, NSString *uri, NSError **error) {
     BOOL scoped = [url startAccessingSecurityScopedResource];
     NSError *readError = nil;
@@ -339,25 +404,7 @@ NSString *SGImportLRC(NSURL *url, NSString *uri, NSError **error) {
         if (error) *error = refusal(reason);
         return nil;
     }
-    BOOL first = SGImportedLRCFiles().count == 0;
-    NSString *name = freeName(url.lastPathComponent);
-    NSError *writeError = nil;
-    [NSFileManager.defaultManager createDirectoryAtPath:directory() withIntermediateDirectories:YES attributes:nil error:&writeError];
-    if (![text writeToFile:[directory() stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&writeError]) {
-        SGLog(@"lrc: %@ not written: %@", name, writeError);
-        if (error) *error = writeError;
-        return nil;
-    }
-    NSString *bare = bareURI(uri);
-    if (bare) {
-        NSMutableDictionary *links = [allLinks() mutableCopy];
-        links[bare] = name;
-        storeLinks(links);
-    }
-    if (first || bare) moveToTop();
-    SGLog(@"lrc: imported %@%@", name, bare ? [@" for " stringByAppendingString:bare] : @"");
-    changed();
-    return name;
+    return storeLyrics(text,url.lastPathComponent,uri,error);
 }
 
 BOOL SGDeleteImportedLRC(NSString *name) {

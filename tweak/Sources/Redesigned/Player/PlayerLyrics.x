@@ -171,6 +171,7 @@ static BOOL keepsTitle(void) {
         _lyrics.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         // Sing's mic stays while the lines are on their own, moving down with them (setAlone).
         _lyrics.keepsSing = YES;
+        _lyrics.showsEmptyState=YES;
     }
     if (_lyrics.superview != _stage) [_stage addSubview:_lyrics];
     _lyrics.frame = _stage.bounds;
@@ -310,6 +311,10 @@ BOOL SGRPlayerLyricsAvailable(void) {
     return track != nil && SGKaraokeLinesForTrack(track) != nil;
 }
 
+BOOL SGRPlayerLyricsCanOpen(void) {
+    NSString *uri=SGURIString(SGPlayerState().track.URI);
+    return SGRPlayerLyricsAvailable() || SGLocalFileIs(uri) || [uri hasPrefix:@"spotify:track:"];
+}
 BOOL SGRPlayerLyricsOpen(void) {
     return sg_open;
 }
@@ -774,7 +779,7 @@ static void setOpen(BOOL open, BOOL animated) {
 }
 
 void SGRPlayerToggleLyrics(void) {
-    if (!sg_open && !SGRPlayerLyricsAvailable()) return;
+    if (!sg_open && !SGRPlayerLyricsCanOpen()) return;
     setOpen(!sg_open, YES);
 }
 
@@ -961,7 +966,7 @@ static void durationUnitLaidOut(UIViewController *unit) {
 
 // The lines go once the grace is over and nothing is looking for the track's own any more.
 - (void)closeIfNone {
-    if (!_graceOver || !sg_open || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    if (!_graceOver || !sg_open || SGRPlayerLyricsCanOpen() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
     SGLog(@"redesign player: no lyrics for the track that came on, the cover is back");
     setOpen(NO, YES);
 }

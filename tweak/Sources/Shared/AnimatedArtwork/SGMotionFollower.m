@@ -5,6 +5,7 @@
 #import "Shared/Player/PlayerState.h"
 #import "AnimatedArtwork.h"
 #import "SGMotionClip.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 
 @interface SGMotionFollower () <SGPlayerStateObserver>
 @end
@@ -25,9 +26,14 @@
     _begin = [begin copy];
     _found = [found copy];
     SGAddPlayerStateObserver(self);
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(localVideoChanged:) name:SGLocalFileVideoDidChangeNotification object:nil];
     return self;
 }
 
+- (void)localVideoChanged:(NSNotification *)note {
+    if ([note.object isEqualToString:_track]) [self restart];
+    if ([note.object isEqualToString:_ahead]) _ahead=nil;
+}
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     NSString *uri = SGURIString(state.track.URI);
     if (!uri) return;

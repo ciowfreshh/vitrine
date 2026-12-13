@@ -96,6 +96,7 @@ void SGRPlayerSetCoverHidden(BOOL hidden);
 #pragma mark - the lyrics in the player (PlayerLyrics.x)
 
 BOOL SGRPlayerLyricsAvailable(void);
+BOOL SGRPlayerLyricsCanOpen(void);
 // Whether the playing track has none: its grace is over and nothing is looking for them any more.
 BOOL SGRPlayerLyricsNone(void);
 BOOL SGRPlayerLyricsOpen(void);

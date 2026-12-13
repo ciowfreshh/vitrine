@@ -42,6 +42,7 @@
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SGLastTrack.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 #import "Player.h"
 
 // Where the clip starts dissolving into its foot, as a share of its height.
@@ -287,6 +288,10 @@ static UIBlurEffect *blurEffect(void) {
     _aspect = poster.size.height / poster.size.width;
     _foot.backgroundColor = footColor(poster.CGImage).CGColor;
     _still.contents = (__bridge id)poster.CGImage;
+    if (!file) {
+        _looper=nil;_player=nil;_clip.player=nil;
+        [self setNeedsLayout];[self measure:nil poster:poster];return;
+    }
     _player = [AVQueuePlayer new];
     _player.muted = YES;
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
@@ -306,6 +311,7 @@ static UIBlurEffect *blurEffect(void) {
     [CATransaction setDisableActions:YES];
     [self updateDim];
     [CATransaction commit];
+    if (!file) return;
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset assetWithURL:file]];
     _generator = generator;
     generator.appliesPreferredTrackTransform = YES;
@@ -801,8 +807,16 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
     sg_follower = [[SGMotionFollower alloc] initWithBegin:^BOOL(NSString *uri, SPTPlayerState *state) {
         return beginTrack(uri);
     } found:^(NSString *uri, NSURL *file) {
-        if (file) show(uri, file);
-        else clear(YES);
+        if (file) show(uri,file);
+        else {
+            NSURL *still=SGLocalFileStaticArtworkURL(uri);
+            UIImage *image=still?[UIImage imageWithContentsOfFile:still.path]:nil;
+            if (!image.CGImage || ![uri isEqual:sg_track]) {clear(YES);return;}
+            clear(YES);sg_motion=[[SGRPlayerMotionView alloc]initWithFrame:CGRectZero];sg_shown=uri;
+            [sg_motion playFile:nil poster:image];sg_motionPoster=image;layOut();holdField();
+            [sg_motion setBlurred:SGRPlayerLyricsOpen() animated:NO];
+            [sg_motion appear:NO then:^{cover(YES);}];setCoverShown(NO,NO);
+        }
     }];
     %init(SGRVideoSurfaces);
 }

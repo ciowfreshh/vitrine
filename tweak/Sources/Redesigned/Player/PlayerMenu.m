@@ -335,7 +335,7 @@ static UIMenuElement *downloadItem(void) {
 
 static UIAction *shareLyricsItem(void) {
     NSString *track = SGURIString(SGPlayerState().track.URI);
-    if (![track hasPrefix:@"spotify:track:"]) return nil;
+    if (![track hasPrefix:@"spotify:track:"] && !(SGLocalFileIs(track) && SGKaraokeLinesForTrack(SGKaraokePlayingTrack()).count)) return nil;
     return [UIAction actionWithTitle:SGL(@"Share lyrics") image:symbol(@"text.quote") identifier:nil
         handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyrics(track); });
@@ -443,11 +443,13 @@ static NSArray<UIMenuElement *> *playerItems(void) {
         [items addObject:[UIAction actionWithTitle:SGL(@"Edit local file info") image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentEditor(SGTopController(),localURI); });
         }]];
-        [items addObject:[UIAction actionWithTitle:SGL(@"Personal video artwork") image:symbol(@"film") identifier:nil handler:^(UIAction *action) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                SGLocalFilePickVideo(SGTopController(),localURI,^{ SGRPlayerMotionFollowBackground(); });
-            });
-        }]];
+        UIAction *direct=[UIAction actionWithTitle:SGL(@"Open matching file directly") image:symbol(@"arrow.up.forward.app") identifier:nil handler:^(__unused UIAction *action) {
+            NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+            [defaults setBool:!SGEnabled(SGKeyLocalFileDirectEditor) forKey:SGKeyLocalFileDirectEditor];
+        }];
+        direct.state=SGEnabled(SGKeyLocalFileDirectEditor) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [items addObject:direct];
+
     }
     UIMenuElement *download = downloadItem();
     if (download) [items addObject:download];
@@ -464,7 +466,7 @@ static NSDictionary *menuNames(void) {
         @"sound":SGL(@"Speed, Pitch & Reverb"), @"animated":SGL(@"Show Animated Artwork"), @"visualizer":SGL(@"Show Visualizer"),
         @"fluid":SGL(@"Show Fluid Artwork"), @"black":SGL(@"Show Black"), @"album":SGL(@"Go to album"),
         @"artist":SGL(@"Go to artist"), @"code":SGL(@"Show Spotify Code"), @"credits":SGL(@"View song credits"),
-        @"localinfo":SGL(@"Edit local file info"), @"localvideo":SGL(@"Personal video artwork")};
+        @"localinfo":SGL(@"Edit local file info"), @"localvideo":SGL(@"Personal video artwork"), @"localdirect":SGL(@"Open matching file directly")};
 }
 
 static NSString *menuKey(UIMenuElement *item, BOOL ours) {

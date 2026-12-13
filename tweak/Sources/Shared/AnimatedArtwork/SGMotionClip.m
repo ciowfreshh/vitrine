@@ -10,6 +10,10 @@ CGSize SGMotionClipCut(CGSize shown, CGFloat ratio) {
     if (shown.width <= 0 || shown.height <= 0 || ratio <= 0) return CGSizeZero;
     CGSize cut = shown.width / shown.height > ratio ? CGSizeMake(shown.height * ratio, shown.height)
                                                     : CGSizeMake(shown.width, shown.width / ratio);
+    if (fabs(ratio-0.75)<0.00001) {
+        CGFloat units=floor(MIN(cut.width/6.0,cut.height/8.0));
+        return CGSizeMake(units*6,units*8);
+    }
     // H.264 takes even sides; rounded down, so the cut stays inside the picture.
     return CGSizeMake(floor(cut.width / 2) * 2, floor(cut.height / 2) * 2);
 }

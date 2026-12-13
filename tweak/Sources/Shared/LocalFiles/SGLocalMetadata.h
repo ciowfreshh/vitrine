@@ -6,6 +6,7 @@ extern "C" {
 // Only regular audio files in this application's Documents root are writable.
 NSArray<NSURL *> *SGLocalOwnedAudioFiles(void);
 NSDictionary * _Nullable SGLocalReadMetadata(NSURL *url);
+NSString * _Nullable SGLocalUniqueURIForFile(NSURL *url,NSDictionary *tags);
 NSURL * _Nullable SGLocalWriteMetadata(NSURL *url, NSDictionary<NSString *,NSString *> *names,
     UIImage * _Nullable cover, NSInteger coverMode, BOOL renameFile, NSError **error);
 #ifdef __cplusplus

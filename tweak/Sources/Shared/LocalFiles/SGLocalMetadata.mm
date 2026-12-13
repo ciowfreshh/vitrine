@@ -1,8 +1,10 @@
 #import "SGLocalMetadata.h"
+#import "LocalFiles.h"
 #import "SGLocalTagIO.hpp"
 #import "Core/SGCore.h"
 #import <sys/stat.h>
 #import <stdio.h>
+#include <math.h>
 
 static NSURL *documents(void) {
     return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -39,6 +41,21 @@ NSDictionary *SGLocalReadMetadata(NSURL *url) {
         if (image) d[@"image"] = image;
     }
     return d;
+}
+NSString *SGLocalUniqueURIForFile(NSURL *url,NSDictionary *tags) {
+    NSString *candidate=SGLocalFileCanonicalURI(tags);
+    if (!candidate || !writableAudio(url)) return nil;
+    for (NSURL *other in SGLocalOwnedAudioFiles()) {
+        if ([other.path isEqual:url.path]) continue;
+        @autoreleasepool {
+            NSDictionary *o=SGLocalReadMetadata(other);
+            if (!o) continue;
+            BOOL same=YES;
+            for (NSString *key in @[@"title",@"artist",@"album"]) if (![(o[key]?:@"") isEqual:(tags[key]?:@"")]) {same=NO;break;}
+            if (same && fabs([o[@"seconds"] doubleValue]-[tags[@"seconds"] doubleValue])<=1.5) return nil;
+        }
+    }
+    return candidate;
 }
 static NSURL *fail(NSError **error, NSString *message) {
     if (error) *error = [NSError errorWithDomain:@"SYNA.LocalMetadata" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];

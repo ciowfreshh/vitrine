@@ -390,7 +390,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGRPlayerRefreshConnect();
     };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); })]),
+        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); }), SGSwitchRow(@"Rename file to song title", @"Default for the next edit", SGKeyLocalFileRenameDefault), SGSwitchRow(@"Open matching file directly", @"If exactly one file matches, skip the list", SGKeyLocalFileDirectEditor), SGActionRow(@"Cấu hình mặc định", @"Tên, ảnh, video dùng chung", ^{ SGLocalFileShowDefaults(SGTopController()); }), SGActionRow(@"Xuất nhạc ZIP", @"Chọn các bài nhạc cục bộ", ^{ SGLocalFileArchiveExport(SGTopController()); }), SGActionRow(@"Nhập nhạc ZIP", @"Khôi phục gói SYNA", ^{ SGLocalFileArchiveImport(SGTopController()); })]),
         SGSection(nil, @[SGPageRow(SGL(@"Customize song menu"), ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), choosePhoto, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),
