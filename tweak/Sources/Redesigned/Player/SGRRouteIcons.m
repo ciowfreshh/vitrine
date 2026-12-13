@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
+#import "Settings/SGPageStyle.h"
 #import "Player.h"
 #import "SGRRouteIcons.h"
 #import <AVFoundation/AVFoundation.h>

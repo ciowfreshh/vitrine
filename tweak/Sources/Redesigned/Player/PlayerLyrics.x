@@ -1029,7 +1029,7 @@ static void durationUnitLaidOut(UIViewController *unit) {
 - (void)linesKept:(NSNotification *)note {
     if (![note.object isEqual:SGKaraokePlayingTrack()]) return;
     SGRPlayerLyricsChanged();
-    else [self closeIfNone];
+    if (!SGRPlayerLyricsAvailable()) [self closeIfNone];
     SGRPlayerLandscapeLinesChanged();
 }
 

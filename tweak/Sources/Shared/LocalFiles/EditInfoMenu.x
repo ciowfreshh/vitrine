@@ -153,6 +153,8 @@ static NSString *trimmed(NSString *text) {
 
 - (void)dealloc {
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    NSString *draft=_artworkDraft;
+    if (draft) dispatch_async(dispatch_get_main_queue(),^{SGLocalFileArtworkFinish(draft,nil,NO);});
 }
 
 // The names' labels share one width so the fields line up; at the accessibility sizes each label goes
@@ -460,10 +462,6 @@ static NSString *trimmed(NSString *text) {
     if (indexPath.section == 2) [self restore];
 }
 
-- (void)dealloc {
-    NSString *draft=_artworkDraft;
-    if (draft) dispatch_async(dispatch_get_main_queue(),^{SGLocalFileArtworkFinish(draft,nil,NO);});
-}
 @end
 
 static UIViewController *topOf(UIViewController *presenter) {
