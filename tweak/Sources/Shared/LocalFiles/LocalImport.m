@@ -91,6 +91,7 @@ static void message(UIViewController *host, NSString *title, NSString *body) {
 @property (nonatomic, copy) NSString *uri;
 @property (nonatomic, copy) void (^changed)(void);
 @property (nonatomic, strong) NSURL *temporaryPhoto;
+- (void)importURLs:(NSArray<NSURL *> *)urls;
 @end
 static SGLocalImport *activeImport;
 
@@ -109,13 +110,14 @@ static SGLocalImport *activeImport;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!copy) { if (activeImport==self) activeImport=nil; message(self.host,SGL(@"Personal video artwork"),SGL(@"Could not import file. Check format, size and access.")); return; }
-            self.temporaryPhoto=copy; [self documentPicker:nil didPickDocumentsAtURLs:@[copy]];
+            self.temporaryPhoto=copy; [self importURLs:@[copy]];
         });
     }];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller { if (activeImport == self) activeImport = nil; }
 
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { [self importURLs:urls]; }
+- (void)importURLs:(NSArray<NSURL *> *)urls {
     NSString *uri = self.uri;
     if (!urls.count) { if (activeImport == self) activeImport = nil; return; }
     // A document picker opened as a copy provides ordinary local URLs. Security scope is

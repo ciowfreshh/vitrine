@@ -60,6 +60,10 @@ jobs:
           set -euo pipefail
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           mkdir -p "$RUNNER_TEMP/r11-preflight"
+          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+          test -n "$substrate"
+          frameworks="$(dirname "$substrate")"
+          echo "CydiaSubstrate framework search path: $frameworks"
           files=(
             tweak/Sources/Shared/LocalFiles/LocalFiles.m
             tweak/Sources/Shared/LocalFiles/LocalImport.m
@@ -95,7 +99,7 @@ jobs:
               compiler=clang++
               extra=(-std=c++17 -Wno-unused-command-line-argument)
             fi
-            if ! xcrun --sdk iphoneos "$compiler" -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk"               -Itweak/Sources -I"$(dirname "$path")" -Itheos/include -Itheos/vendor/include '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "${extra[@]}" "$source"; then
+            if ! xcrun --sdk iphoneos "$compiler" -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk"               -Itweak/Sources -I"$(dirname "$path")" -Itheos/include -Itheos/vendor/include -F"$frameworks" '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "${extra[@]}" "$source"; then
               failure=1
             fi
             echo "::endgroup::"
