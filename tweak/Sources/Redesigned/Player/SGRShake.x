@@ -45,9 +45,12 @@ static BOOL shakeAction(UIWindow *window) {
         case 1: if ([core respondsToSelector:@selector(skipToPreviousTrackWithOptions:)]) [core skipToPreviousTrackWithOptions:nil]; else done=NO; break;
         case 2: if (state.isPaused) [core resume:nil]; else [core pause:nil]; break;
         case 3: {
+            // Spotify owns this class; resolve it at runtime instead of linking a private class symbol.
+            Class trackClass=NSClassFromString(@"SPTPlayerTrack");
+            id future=[state respondsToSelector:@selector(future)] ? state.future : nil;
             NSMutableArray<SPTPlayerTrack *> *tracks=[NSMutableArray array];
-            if ([state respondsToSelector:@selector(future)]) for (id track in state.future)
-                if ([track isKindOfClass:SPTPlayerTrack.class]) [tracks addObject:track];
+            if (trackClass && [future isKindOfClass:NSArray.class]) for (id track in future)
+                if ([track isKindOfClass:trackClass]) [tracks addObject:track];
             if (tracks.count && [core respondsToSelector:@selector(skipToNextTrackWithOptions:track:)])
                 [core skipToNextTrackWithOptions:nil track:tracks[arc4random_uniform((uint32_t)tracks.count)]];
             else done=NO;

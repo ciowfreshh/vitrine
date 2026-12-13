@@ -136,6 +136,22 @@ jobs:
               exit 1
             fi
           done
+          # A syntax-only check cannot detect an unresolved class owned by Spotify.
+          # Compile the actual Logos output and verify the random-track branch uses runtime lookup.
+          shake="$RUNNER_TEMP/r12-preflight/shake.o"
+          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+          test -n "$substrate"
+          xcrun --sdk iphoneos clang -c -Os -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk" \
+            -Itweak/Sources -Itweak/Sources/Redesigned/Player -Itheos/include -Itheos/vendor/include -F"$(dirname "$substrate")" \
+            '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "$RUNNER_TEMP/r12-preflight/SGRShake.x.m" -o "$shake"
+          xcrun --sdk iphoneos nm -u "$shake" | awk '{print $NF}' > "$RUNNER_TEMP/r12-shake-refs"
+          strings -a "$shake" > "$RUNNER_TEMP/r12-shake-strings"
+          if grep -E '^_OBJC_(META)?CLASS_\$_SPT' "$RUNNER_TEMP/r12-shake-refs" ||
+             ! grep -Fx '_NSClassFromString' "$RUNNER_TEMP/r12-shake-refs" ||
+             ! grep -Fx 'SPTPlayerTrack' "$RUNNER_TEMP/r12-shake-strings"; then
+            echo '::error::R12 shake must resolve Spotify track classes at runtime without hard linkage'
+            exit 1
+          fi
 
       - name: Check R12 portable timestamp, lyrics lock and ZIP fixtures
         run: |
