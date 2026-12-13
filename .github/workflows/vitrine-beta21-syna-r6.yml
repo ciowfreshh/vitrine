@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -N install ffmpeg
           if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-host/lib/libtag.a || ! -f vendor/taglib-host/include/taglib/tag.h ]] ||
-             ! xcrun lipo -verify_arch "$(uname -m)" vendor/taglib-host/lib/libtag.a; then
+             ! xcrun lipo vendor/taglib-host/lib/libtag.a -verify_arch "$(uname -m)"; then
             echo "Building host TagLib from source"
             cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
             cmake --build /tmp/taglib-host --parallel 4
@@ -130,7 +130,7 @@ jobs:
           fi
           bash harness/local-metadata/check.sh "$PWD/vendor/taglib-host"
           if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-ios/lib/libtag.a || ! -f vendor/taglib-ios/include/taglib/tag.h ]] ||
-             ! xcrun lipo -verify_arch arm64 vendor/taglib-ios/lib/libtag.a; then
+             ! xcrun lipo vendor/taglib-ios/lib/libtag.a -verify_arch arm64; then
             echo "Building iPhone TagLib from source"
             cmake -S vendor/taglib-src -B /tmp/taglib-ios -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
             cmake --build /tmp/taglib-ios --parallel 4
@@ -139,8 +139,8 @@ jobs:
             echo "Reusing verified iPhone TagLib archive"
           fi
           test -s vendor/taglib-ios/lib/libtag.a
-          xcrun lipo -verify_arch "$(uname -m)" vendor/taglib-host/lib/libtag.a
-          xcrun lipo -verify_arch arm64 vendor/taglib-ios/lib/libtag.a
+          xcrun lipo vendor/taglib-host/lib/libtag.a -verify_arch "$(uname -m)"
+          xcrun lipo vendor/taglib-ios/lib/libtag.a -verify_arch arm64
           xcrun --sdk iphoneos clang++ -fsyntax-only -std=c++17 -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -Itweak/Sources -Ivendor/taglib-ios/include -DTAGLIB_STATIC tweak/Sources/Shared/LocalFiles/SGLocalMetadata.mm
 
       - name: Save verified TagLib build cache
