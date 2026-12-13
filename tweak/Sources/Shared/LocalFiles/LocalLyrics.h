@@ -42,6 +42,7 @@ NSString *SGImportedLRCLinkedTo(NSString *uri);
 // The lines for a track: its linked file, else the first file whose title and artist match the names
 // given (for a local file, nil names are read from the file's URI and the player's track). nil when no
 // file has it. Safe from any thread.
+SGLyricsResult *SGPersonalParse(NSString *text, NSString *name, NSString **format);
 SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *artist);
 // Posted on the main thread after an import or a delete.
 extern NSNotificationName const SGImportedLRCDidChangeNotification;

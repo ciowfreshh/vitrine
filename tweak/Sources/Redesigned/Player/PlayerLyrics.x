@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Player redesign: the lyrics come to the player itself, the way the Music app shows them. The player
 // is one screen and does not scroll (PlayerScroll.x), so the footer's lyrics glyph is the only way to
 // them: it shrinks the cover into a thumbnail at the top of the artwork band, lifts the track's title
@@ -322,7 +323,7 @@ static void placeTitleRow(SGRLyricsLayout l) {
 BOOL SGRPlayerLyricsAvailable(void) {
     if ([SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:media:"]) return NO;
     NSString *track = SGKaraokePlayingTrack();
-    return track != nil && SGKaraokeLinesForTrack(track) != nil;
+    return track != nil && SGPresentationLyrics(track) != nil;
 }
 
 BOOL SGRPlayerLyricsCanOpen(void) {

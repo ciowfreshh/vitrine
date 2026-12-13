@@ -274,7 +274,7 @@ UIViewController *SGSingSettingsPage(void) {
     units.choiceNotes = @[SGL(@"The Neural Engine, the fastest, with the CPU while it loads"), SGL(@"Slower and warmer, and a little less memory")];
     units.choiceFooter = @"Karaoke loads the voice model on the CPU first and starts with it. On Automatic a second copy then loads on "
                          @"the Neural Engine and takes over, in the background too. The iPhone prepares it the first time after Vitrine "
-                         @"is installed or updated, for a minute or so, and Karaoke runs on the CPU until then, unless Prepare after "
+                         @"or iOS updates, for a minute or so, and Karaoke runs on the CPU until then, unless Prepare after "
                          @"updates did it already. If it does not load, "
                          @"Karaoke stays on the CPU until Spotify is opened again.";
     units.chosen = ^(NSInteger index) { SGSingComputeUnitsChanged(); };

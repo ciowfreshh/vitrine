@@ -50,7 +50,9 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
 // player's track and the file's own when it did not, so the artwork rides on either.
 - (void)show:(SPTPlayerState *)state {
     NSString *uri = SGURIString(state.track.URI);
-    NSString *path = SGLocalFileStaticArtworkURL(uri).path ?: SGLocalFileCoverPath(SGLocalFileEditFor(uri));
+    // Only an edited cover belongs in the compact artwork slot. MotionSources handles
+    // both personal stills and videos in the separate animated-artwork channel.
+    NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(uri));
     UIImage *cover = path ? [UIImage imageWithContentsOfFile:path] : nil;
     if (!cover) {
         SGNowPlayingSetExtras(@"localFiles", nil, nil);

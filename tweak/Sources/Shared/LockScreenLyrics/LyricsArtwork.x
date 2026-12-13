@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // The lock screen's full-screen artwork as the lyrics, a clip per line (SGLyricsClip.h draws it). A timer
 // works out the line being sung and hands the lock screen a new artwork under a new ID each time it
 // changes. It wakes for the next time the line can change, and again for whatever else changes the
@@ -272,8 +273,8 @@ static NSTimeInterval update(void) {
                 [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil];
             });
         }
-        NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(trackID);
-        if (!lines) SGKaraokeRequestLyrics(trackID);
+        NSArray<SGKaraokeLine *> *lines = SGPresentationLyrics(trackID);
+        if (!lines) SGPresentationRequest(trackID);
         // Plain text has no line being sung, nor has a song whose lines are not in yet: the lock screen keeps the cover,
         // or under Moving artwork with lyrics shows the moving artwork plain (LockScreenMotion.x, which has it).
         if (!lines.count || SGKaraokeLinesTiming(lines) == SGKaraokeTimingNone) {

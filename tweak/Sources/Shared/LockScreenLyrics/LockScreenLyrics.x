@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Spotify's now playing info passes through with the artist swapped for the current line, and a timer
 // sends it again each time the line changes. Spotify itself only ever sees its own dictionary back.
 //
@@ -114,9 +115,9 @@ static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wai
         *wait = -1;
         return nil;
     }
-    NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(trackID);
+    NSArray<SGKaraokeLine *> *lines = SGPresentationLyrics(trackID);
     if (!lines) {
-        SGKaraokeRequestLyrics(trackID);
+        SGPresentationRequest(trackID);
         // A look that ends posts SGKaraokeLinesKeptNotification; a lost one is asked again after a pause that posts nothing.
         *wait = SGKaraokeLooking(trackID) ? -1 : kAskAgain;
         return nil;

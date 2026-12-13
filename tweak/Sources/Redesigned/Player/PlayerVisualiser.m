@@ -518,7 +518,8 @@ void SGRPlayerVisualiserUpdate(void) {
 
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
     SGRPlayerBackgroundKind current = SGRPlayerBackground();
-    if (!SGPlayerMenuOffersAnimatedArtwork() || kind < SGRPlayerBackgroundFluid || kind == current) return;
+    if (kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundPhoto || kind == current) return;
+    if (kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) SGRPlayerEnsureMotion();
     SGSetInt(SGRKeyPlayerBackground, kind);
     if (kind == SGRPlayerBackgroundAnimated || current == SGRPlayerBackgroundAnimated) SGRPlayerMotionFollowBackground();
     SGLog(@"redesign player: background switched to %@ from the menu", SGRPlayerBackgroundNames()[(NSUInteger)kind]);

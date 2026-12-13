@@ -41,6 +41,7 @@ SG_TAGLIB_CXXFLAGS := -std=c++17 -fexceptions -I$(SG_TAGLIB)/include -DTAGLIB_ST
 Sources/Shared/LocalFiles/SGLocalTagIO.cpp_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
 Sources/Shared/LocalFiles/SGLocalZIP.cpp_CFLAGS := -std=c++17
 Sources/Shared/LocalFiles/SGLocalArchive.mm_CFLAGS := -std=c++17
+Sources/Shared/LyricsSources/SGPersonalArchive.mm_CFLAGS := -std=c++17
 Sources/Shared/LocalFiles/SGLocalMetadata.mm_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
 # Logos hooks go through the Objective-C runtime, not Substrate. The dylib still links CydiaSubstrate,
 # for the MSHookMessageEx call in Redesigned/Player/PlayerFooter.x.

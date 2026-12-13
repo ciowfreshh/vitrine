@@ -9,6 +9,8 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Player.h"
+#import "Shared/LyricsSources/SGPersonal.h"
+#import "Shared/LocalFiles/LocalLyrics.h"
 #import "Shared/Player/PlayerState.h"
 #import "SGRShareLyrics.h"
 
@@ -307,6 +309,18 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
     NSUInteger request = ++shareRequest;
     clearShareReturn();
     UIViewController *origin = visibleController();
+    NSString *track = SGKaraokePlayingTrack();
+    NSString *key = SGLyricsChosenSource(track);
+    if (!SGPresentationLyrics(track).count || SGLyricsOff(track)) {
+        shareMessage(origin, @"Share lyrics", @"This song has no lyrics.");
+        return;
+    }
+    if (![trackURI hasPrefix:@"spotify:track:"] || SGMode(key) == SGSourcePersonal ||
+        [key isEqual:SGImportedLRCKey] || (!key && SGImportedLRCLinkedTo(track)) ||
+        [SGLyricsCreditFor(track) isEqual:@"Imported LRC"] || SGLyricsSpotifyHas(track) == 0) {
+        shareMessage(origin, @"Share lyrics", @"Spotify cannot share local or personal lyrics through its official picker.");
+        return;
+    }
     if (!nativeLyrics(origin.viewIfLoaded)) {
         NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
         if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone) {

@@ -51,7 +51,7 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
     SGRPlayerBackgroundBlack,      // plain black, nothing moving; last, so stored choices keep their meaning
     SGRPlayerBackgroundPhoto,      // a picture of the user's over black, nothing moving (PlayerPhoto.m)
 };
-// The player's ⋯ menu switches between Fluid, Animated, the Visualizer and Black, which share the field of the Fluid launch, without a restart.
+// The menu and settings both update the live player field.
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
 // The names of the choices, in order.
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
@@ -206,6 +206,7 @@ void SGRPlayerMotionCoverLaidOut(void);
 BOOL SGRPlayerMotionShowing(void);
 // Lets the playing track's clip go, and looks it up again when the background is now Animated. For the ⋯ menu's
 // switches, after they store the background.
+void SGRPlayerEnsureMotion(void);
 void SGRPlayerMotionFollowBackground(void);
 // A view of its own playing that clip, drawn as the player draws it (its foot, the blur under the controls),
 // for the Player page's showcase. It plays only in a window, like the player's. While the player has no clip
@@ -229,8 +230,7 @@ BOOL SGRPlayerVisualiserShowing(void);
 void SGRPlayerVisualiserUpdate(void);
 // A view of its own drawing the same hills, for the Player page's showcase. It moves only in a window.
 UIView *SGRPlayerVisualiserPreview(void);
-// Switches the background to `kind` from the ⋯ menu, at once: Fluid, Animated, Visualizer or Black, while it is
-// one of them (SGPlayerMenuOffersAnimatedArtwork); nothing otherwise.
+// Live field change. Install the motion follower when the selected mode needs it.
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind);
 
 #pragma mark - Mod Settings (PlayerSettings.m)

@@ -1,0 +1,382 @@
+name: Build Vitrine Beta 22 R13
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/syna-vitrine-beta22-r13]
+
+concurrency:
+  group: syna-r13-build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ANALYTICS: 1
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Check modified Objective-C files against the iPhone SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          changed='tweak/Sources/Shared/Sing/SGSingEngine.m
+          tweak/Sources/Shared/Sing/SingSettings.m
+          tweak/Sources/Native/Playlist/PlaylistSettings.m'
+          failure=0
+          while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            echo "::group::$path"
+            xcrun --sdk iphoneos clang -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 \
+              -isysroot "$sdk" -Itweak/Sources '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "$path" || failure=1
+            echo "::endgroup::"
+          done <<< "$changed"
+          exit "$failure"
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: R13 early SDK syntax and Logos checks
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          mkdir -p "$RUNNER_TEMP/r13-preflight"
+          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+          test -n "$substrate"
+          frameworks="$(dirname "$substrate")"
+          echo "CydiaSubstrate framework search path: $frameworks"
+          files=(
+            tweak/Sources/Redesigned/Player/PlayerVisualiser.m
+            tweak/Sources/Shared/Lyrics/LyricsSettings.m
+            tweak/Sources/Shared/LyricsSources/LyricsCache.m
+            tweak/Sources/Shared/AnimatedArtwork/LockScreenAddonLyrics.x
+            tweak/Sources/Shared/LockScreenLyrics/LyricsArtwork.x
+            tweak/Sources/Shared/LockScreenLyrics/LockScreenLyrics.x
+            tweak/Sources/Shared/LiveActivity/LiveActivity.x
+            tweak/Sources/Shared/LyricsSources/LyricsHook.x
+            tweak/Sources/Shared/LyricsSources/LyricsPick.m
+            tweak/Sources/Shared/LyricsSources/LyricsSources.m
+            tweak/Sources/Shared/LyricsSources/SGPersonalArchive.mm
+            tweak/Sources/Shared/LyricsSources/SGPersonalModel.m
+            tweak/Sources/Shared/LyricsSources/SGPersonalPages.m
+            tweak/Sources/Shared/LyricsSources/SGPersonalStore.m
+            tweak/Sources/Shared/LocalFiles/LocalFiles.m
+            tweak/Sources/Shared/LocalFiles/LocalImport.m
+            tweak/Sources/Shared/LocalFiles/LocalLyrics.m
+            tweak/Sources/Shared/LocalFiles/LocalLyricsEditor.m
+            tweak/Sources/Shared/LocalFiles/LocalDefaults.m
+            tweak/Sources/Shared/LocalFiles/SGLocalArchive.mm
+            tweak/Sources/Shared/LocalFiles/SGLocalR11Contract.m
+            tweak/Sources/Shared/LocalFiles/EditInfoMenu.x
+            tweak/Sources/Shared/LocalFiles/LocalFileInfo.x
+            tweak/Sources/Shared/AnimatedArtwork/LockScreenMotion.x
+            tweak/Sources/Shared/AnimatedArtwork/SGMotionFollower.m
+            tweak/Sources/Shared/AnimatedArtwork/SGMotionClip.m
+            tweak/Sources/Redesigned/Player/PlayerLyrics.x
+            tweak/Sources/Redesigned/Player/PlayerLandscape.x
+            tweak/Sources/Redesigned/Player/SGRLyricsControlsLock.m
+            tweak/Sources/Redesigned/Player/PlayerFooter.x
+            tweak/Sources/Redesigned/Player/PlayerMotion.x
+            tweak/Sources/Redesigned/Player/PlayerMenu.m
+            tweak/Sources/Redesigned/Player/PlayerSettings.m
+            tweak/Sources/Redesigned/Player/SGRShareLyrics.x
+            tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+            tweak/Sources/App/Pages.m
+            tweak/Sources/Redesigned/NowPlaying/SGRQueueTimer.x
+            tweak/Sources/Redesigned/Player/SGRRouteIcons.m
+            tweak/Sources/Redesigned/Player/SGRShake.x
+            tweak/Sources/Shared/AnimatedArtwork/SGStaticMotion.m
+            tweak/Sources/App/About/AboutSettings.m
+            tweak/Sources/Redesigned/Home/HomeHeader.x
+            tweak/Sources/Redesigned/Home/HomeSettings.m
+            tweak/Sources/Shared/AnimatedArtwork/MotionSources.m
+            tweak/Sources/Shared/LocalFiles/LocalLyricsPage.m
+            tweak/Sources/Shared/Lyrics/KaraokeSource.x
+            tweak/Sources/Shared/Sing/Sing.x
+          )
+          failure=0
+          for path in "${files[@]}"; do
+            echo "::group::$path"
+            source="$path"
+            compiler=clang
+            extra=(-Wno-unused-command-line-argument)
+            if [[ "$path" == *.x ]]; then
+              source="$RUNNER_TEMP/r13-preflight/$(basename "$path").m"
+              if ! perl theos/bin/logos.pl -c generator=internal "$path" > "$source"; then
+                failure=1; echo "::endgroup::"; continue
+              fi
+            elif [[ "$path" == *.mm ]]; then
+              compiler=clang++
+              extra=(-std=c++17 -Wno-unused-command-line-argument)
+            fi
+            if ! xcrun --sdk iphoneos "$compiler" -fsyntax-only -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk"               -Itweak/Sources -I"$(dirname "$path")" -Itheos/include -Itheos/vendor/include -F"$frameworks" '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "${extra[@]}" "$source"; then
+              failure=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failure"
+
+      - name: Check the R13 binary contract before the full link
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          proof="$RUNNER_TEMP/r13-preflight/local-contract.o"
+          xcrun --sdk iphoneos clang -c -Os -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk" \
+            -Itweak/Sources tweak/Sources/Shared/LocalFiles/SGLocalR11Contract.m -o "$proof"
+          xcrun --sdk iphoneos nm -u "$proof" | awk '{print $NF}' > "$RUNNER_TEMP/r13-contract-refs"
+          strings -a "$proof" > "$RUNNER_TEMP/r13-contract-strings"
+          for symbol in SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata; do
+            if ! grep -Fx "_$symbol" "$RUNNER_TEMP/r13-contract-refs" || ! grep -Fx "$symbol" "$RUNNER_TEMP/r13-contract-strings"; then
+              echo "::error::R13 contract is missing a real link reference and label for $symbol"
+              exit 1
+            fi
+          done
+          # A syntax-only check cannot detect an unresolved class owned by Spotify.
+          # Compile the actual Logos output and verify the random-track branch uses runtime lookup.
+          shake="$RUNNER_TEMP/r13-preflight/shake.o"
+          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+          test -n "$substrate"
+          xcrun --sdk iphoneos clang -c -Os -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk" \
+            -Itweak/Sources -Itweak/Sources/Redesigned/Player -Itheos/include -Itheos/vendor/include -F"$(dirname "$substrate")" \
+            '-DSG_VERSION="1.0.0-beta.22"' -DSG_DRIVER=0 "$RUNNER_TEMP/r13-preflight/SGRShake.x.m" -o "$shake"
+          xcrun --sdk iphoneos nm -u "$shake" | awk '{print $NF}' > "$RUNNER_TEMP/r13-shake-refs"
+          strings -a "$shake" > "$RUNNER_TEMP/r13-shake-strings"
+          if grep -E '^_OBJC_(META)?CLASS_\$_SPT' "$RUNNER_TEMP/r13-shake-refs" ||
+             ! grep -Fx '_NSClassFromString' "$RUNNER_TEMP/r13-shake-refs" ||
+             ! grep -Fx 'SPTPlayerTrack' "$RUNNER_TEMP/r13-shake-strings"; then
+            echo '::error::R13 shake must resolve Spotify track classes at runtime without hard linkage'
+            exit 1
+          fi
+
+      - name: Check R13 portable timestamp, lyrics lock and ZIP fixtures
+        run: |
+          bash scripts/check-layers.sh tweak/Sources
+          python3 scripts/check-languages.py tweak/Sources
+          bash harness/r11-local/check.sh
+          bash harness/r12/check.sh
+          bash harness/r13/check.sh
+
+      - name: Install tools
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          if [[ ! -x /opt/local/bin/port ]]; then
+            pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
+            curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
+            pkgutil --check-signature "$pkg"
+            sudo installer -pkg "$pkg" -target /
+          fi
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          sudo /opt/local/bin/port selfupdate
+          sudo /opt/local/bin/port -N install gmake dpkg ldid
+          command -v gmake
+          command -v dpkg-deb
+          command -v ldid
+          test -x "$(brew --prefix openssl@3)/bin/openssl"
+
+      - uses: actions/checkout@v5
+        with:
+          repository: taglib/taglib
+          ref: v2.1.1
+          path: vendor/taglib-src
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Fingerprint TagLib source and toolchain
+        id: taglib-key
+        run: |
+          set -euo pipefail
+          {
+            git -C vendor/taglib-src rev-parse HEAD
+            git -C vendor/taglib-src submodule status --recursive
+            uname -m
+            sw_vers -buildVersion
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-build-version
+            xcrun --sdk iphoneos --show-sdk-build-version
+            xcrun clang++ --version
+            cmake --version
+            shasum -a 256 .github/workflows/vitrine-beta21-syna-r6.yml
+          } > "$RUNNER_TEMP/taglib-cache-inputs"
+          key="syna-taglib-v1-$(shasum -a 256 "$RUNNER_TEMP/taglib-cache-inputs" | awk '{print $1}')"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore exact TagLib build cache
+        id: taglib-cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            vendor/taglib-host
+            vendor/taglib-ios
+          key: ${{ steps.taglib-key.outputs.key }}
+
+      - name: Build and test TagLib on macOS and iPhone
+        timeout-minutes: 45
+        env:
+          TAGLIB_CACHE_HIT: ${{ steps.taglib-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -N install ffmpeg
+          if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-host/lib/libtag.a || ! -f vendor/taglib-host/include/taglib/tag.h ]] ||
+             ! xcrun lipo vendor/taglib-host/lib/libtag.a -verify_arch "$(uname -m)"; then
+            echo "Building host TagLib from source"
+            cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
+            cmake --build /tmp/taglib-host --parallel 4
+            cmake --install /tmp/taglib-host
+          else
+            echo "Reusing verified host TagLib archive"
+          fi
+          bash harness/local-metadata/check.sh "$PWD/vendor/taglib-host"
+          if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-ios/lib/libtag.a || ! -f vendor/taglib-ios/include/taglib/tag.h ]] ||
+             ! xcrun lipo vendor/taglib-ios/lib/libtag.a -verify_arch arm64; then
+            echo "Building iPhone TagLib from source"
+            cmake -S vendor/taglib-src -B /tmp/taglib-ios -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
+            cmake --build /tmp/taglib-ios --parallel 4
+            cmake --install /tmp/taglib-ios
+          else
+            echo "Reusing verified iPhone TagLib archive"
+          fi
+          test -s vendor/taglib-ios/lib/libtag.a
+          xcrun lipo vendor/taglib-host/lib/libtag.a -verify_arch "$(uname -m)"
+          xcrun lipo vendor/taglib-ios/lib/libtag.a -verify_arch arm64
+          xcrun --sdk iphoneos clang++ -fsyntax-only -std=c++17 -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -Itweak/Sources -Ivendor/taglib-ios/include -DTAGLIB_STATIC tweak/Sources/Shared/LocalFiles/SGLocalMetadata.mm
+
+      - name: Save verified TagLib build cache
+        if: steps.taglib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            vendor/taglib-host
+            vendor/taglib-ios
+          key: ${{ steps.taglib-key.outputs.key }}
+
+      - name: Prepare the split-build flag resource loader and host metadata
+        run: |
+          cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
+          mkdir -p out
+          python3 - <<'PYTHON'
+          import plistlib
+          with open('out/host-info.plist', 'wb') as f:
+              plistlib.dump({'CFBundleIdentifier':'com.spotify.client','CFBundleShortVersionString':'9.2.4','CFBundleVersion':'920402656'}, f)
+          PYTHON
+
+      - name: Test ChatGPT request, prompt persistence, and OAuth fixtures
+        run: bash harness/chatgpt-translation/check.sh
+
+      - name: Test translation files and scan resume
+        run: bash harness/lyrics-library/check.sh
+
+      - name: Test lyrics translation providers
+        run: sh harness/lyrics-translation/build.sh
+
+      - name: Verify experimental Karaoke rate conversion
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Itweak/Sources/Shared/Sing harness/sing/compat-rate.c -lm -o /tmp/sing-rate
+          /tmp/sing-rate
+          python3 scripts/check-languages.py tweak/Sources
+
+      - name: Compile the audio handoff harness
+        run: VITRINE_HANDOFF_COMPILE_ONLY=1 bash harness/lossless/handoff-build.sh
+
+      - name: Compile and verify all R13 iPhone components
+        run: |
+          set -euo pipefail
+          test "$(cat version.txt)" = '1.0.0-beta.22'
+          env -u MAKELEVEL gmake -C tweak clean package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          mkdir -p out/components
+          cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
+          scripts/build-extension.sh out/host-info.plist out/components/extension
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security \
+            -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+          env -u MAKELEVEL gmake -C addons/haptics clean package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
+          cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
+          mkdir -p out/verify
+          dpkg-deb -x out/components/Vitrine.deb out/verify
+          dylib="$(find out/verify -name spotifyglass.dylib -print -quit)"
+          test -n "$dylib"
+          xcrun lipo "$dylib" -verify_arch arm64
+          xcrun nm -u "$dylib" > "$RUNNER_TEMP/r13-imports"
+          if grep -E '_OBJC_(META)?CLASS_\$_SPTPlayerTrack$' "$RUNNER_TEMP/r13-imports"; then
+            echo '::error::unexpected direct SPTPlayerTrack linkage'
+            exit 1
+          fi
+          strings -a "$dylib" > "$RUNNER_TEMP/r13-strings"
+          for marker in 'Vitrine Beta 22 SYNA R13' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2 SGRQueueTimerWatch "spotifyglass.redesign.player.shake" "spotifyglass.redesign.player.savedRouteIcons" "SYNA-static-motion-v1" SGPersonalLibrary SGPersonalEditor SGPersonalTimingPage "SYNA-personal-lyrics-v1" "syna.player.background" "syna.lyrics.off" "spotifyglass.lyrics.timingOrder"; do
+            if ! grep -F "$marker" "$RUNNER_TEMP/r13-strings"; then
+              echo "::error::R13 stripped binary is missing $marker"
+              exit 1
+            fi
+          done
+          test -f out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity
+          test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+          cp vendor/taglib-src/COPYING.MPL out/components/TagLib-LICENSE.txt || cp vendor/taglib-src/COPYING.LGPL out/components/TagLib-LICENSE.txt
+          shasum -a 256 "$dylib"
+          (cd out && zip -qr components.zip components)
+          unzip -tq out/components.zip
+          shasum -a 256 out/components.zip | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the compiled components for private delivery
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/vitrine-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEPTCCAqWgAwIBAgIUdwww8hvexPBXFLXqC1C26q5HwvIwDQYJKoZIhvcNAQEL
+          BQAwLjEsMCoGA1UEAwwjU1lOQSBSMTMgcHJpdmF0ZSBhcnRpZmFjdCByZWNpcGll
+          bnQwHhcNMjYxMjEzMjEyMTEyWhcNMjYxMjI3MjEyMTEyWjAuMSwwKgYDVQQDDCNT
+          WU5BIFIxMyBwcml2YXRlIGFydGlmYWN0IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcN
+          AQEBBQADggGPADCCAYoCggGBAJQ+QJ+fabZZBZ2WZiJsQELCPRAkd1n7IIsfImH3
+          txFCnm+cskLg3/5Y1nTnjZFjaS8EUB5fdRLngNnbltE3rrIpGRz2TxIk1TYRrC4t
+          9l9yYd/133z0l2SseCqd8TAOyI4q25u4pHwcJvJ7sSph9+buZaTAXt4wC/FNZsm+
+          o5TQugp8OHbF+haMxaRDKZpBM4yBgRzG+6gJva7Ec3KLjbFxDQEEgZk4F2mLCTtf
+          uePLeeQOs8p9O+zpEDOwvhwuIlRZ7NTf+0e/eq1tNwRuxDmYErsDQ29mBiNEgKtZ
+          X45eMPNF48OruI3w7hmZghGiFGAaNe8aPWzZ/IV8IJKi0DBeHiGgXdTvJpW4E1wu
+          Smi2zbaZue7mx18GImeCOAWGOMVHSp9Yf65tSHHY0+98x+TH/tv62mSS5vaWxn8O
+          wASOpi3L1QkSdASAZorUrFWPiepjwGTTI8UIK6KEK9nBIE0h3aAAKXZmsQn95+NB
+          rPabRRTO2IIVI//c7NvDJhDCOwIDAQABo1MwUTAdBgNVHQ4EFgQUEoty4Gsm6QaK
+          UJHphTWIeOeegd4wHwYDVR0jBBgwFoAUEoty4Gsm6QaKUJHphTWIeOeegd4wDwYD
+          VR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAHdw3q4gmwQPqUJXezRqa
+          yZsXF+OIPxTOnGVUC0zwpGBXHcykKCeYLwUoFDQsBjY8DWtjz1IaxKq5erluo2ua
+          O3w3+JByYbsDlxwk6dadu7IGIfCLWPGMhIgBGPYM9/V2ixsRXJIQ5MRVsZqGAHZG
+          5lJILFs3dIIGMBqpho+HvvfyxQzW0oN43ZjFM0Gx7R7Xhu5zm9RUnL3nvohXLDVg
+          RKIBNX1gxHHTld26ydOsccEOa1YkuRZ2AQAoU6/tMphAQZ8MXRTFQN7WD2YJYgI5
+          pcYvp41TJyehF5VNTCmOBcjchHwgFPr55RdruJ1uNWQH8iZoQHokngGLOs+UmDnr
+          zh1hG8hglD4UI6+4QCrMlsk0cnZpFsA5R03QpsC2ykj99ApggkDzFAiEx2BzhnT1
+          tk26IkRLWYRJWbSRgVK8Q3lwEt2h0lbw+cx5xaxg99Uj9BOikKcgu5kmw3J4+Kpg
+          4fE038SkcgJQkBmnRnDGk2siAmRGPpOXR2GkR9NPXc80
+          -----END CERTIFICATE-----
+          PEM
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/components.zip -out out/components.zip.cms "$RUNNER_TEMP/vitrine-recipient.pem"
+
+          shasum -a 256 out/components.zip.cms
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Vitrine_Beta22_SYNA_R13_components_encrypted
+          path: out/components.zip.cms
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

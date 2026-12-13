@@ -20,7 +20,7 @@
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsLibrary/SGLyricsLibrary.h"
-#import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsSources/SGPersonal.h"
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
@@ -96,7 +96,7 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
     NSString *current = SGLyricsChosenSource(track);
     SGRSourceRow *automatic = [SGRSourceRow new];
     automatic.title = SGL(@"Automatic");
-    automatic.subtitle = current ? @"As the order chooses" : SGLyricsCreditFor(track);
+    automatic.subtitle = current ? SGL(@"As the order chooses") : SGLyricsCreditFor(track);
     automatic.picked = !current;
     NSMutableArray<SGRSourceRow *> *rows = [NSMutableArray arrayWithObject:automatic];
     for (NSString *key in SGLyricsOrder()) {
@@ -111,9 +111,17 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
         row.picked = offer && [key isEqualToString:current];
         [rows addObject:row];
     }
-    if (rows.count == 1) {
+    for (NSDictionary *item in SGPersonalVersions(track)) {
+        SGRSourceRow *row = [SGRSourceRow new];
+        row.key = item[@"key"];
+        row.title = item[@"name"];
+        row.subtitle = [item[@"ext"] uppercaseString];
+        row.picked = [row.key isEqual:current];
+        [rows addObject:row];
+    }
+    if (rows.count == 1 && !SGLyricsOff(track)) {
         SGRSourceRow *none = [SGRSourceRow new];
-        none.title = SGL(@"No Source Has Lyrics");
+        none.title = SGL(SGLyricsRequestFailed(track) ? @"Lyrics unavailable. Try again later." : @"No Source Has Lyrics");
         none.note = YES;
         [rows addObject:none];
     }
@@ -121,12 +129,24 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
     again.title = SGL(@"Fetch Lyrics Again");
     again.subtitle = SGL(@"Forgets the saved lyrics and asks every source");
     again.again = YES;
-    [rows addObject:again];
+    if (!SGLyricsOff(track)) [rows addObject:again];
+    SGRSourceRow *off = [SGRSourceRow new];
+    off.key = SGLyricsOffKey;
+    off.title = SGL(@"No lyrics");
+    off.picked = [current isEqual:off.key];
+    [rows addObject:off];
+    SGRSourceRow *add = [SGRSourceRow new];
+    add.title = SGL(@"+ Add lyrics");
+    add.key = @"syna.add";
+    [rows addObject:add];
     return rows;
 }
 
 static void chooseRow(NSString *track, SGRSourceRow *row) {
-    if (row.again) SGLyricsFetchAgain(track);
+    if ([row.key isEqual:@"syna.add"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ SGPersonalOpen(track, YES); });
+    } else if (SGMode(row.key) == SGSourcePersonal || SGMode(row.key) == SGSourceDisabled) SGChoosePersonal(track, row.key);
+    else if (row.again) SGLyricsFetchAgain(track);
     else if (row.key) SGLyricsChooseSource(track, row.key);
     else SGLyricsChooseAutomatic(track);
 }
@@ -243,16 +263,21 @@ static const CGFloat kSourcePanelWidth = 300, kSourcePanelMaxHeight = 440;
 }
 
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
-    chooseRow(_track, _rows[path.row]);
-    if (self.presentingViewController) [self dismissViewControllerAnimated:YES completion:nil];
-    else SGRDropdownDismissHosted(self);
+    SGRSourceRow *row = _rows[path.row];
+    NSString *track = _track;
+    if (self.presentingViewController) {
+        [self dismissViewControllerAnimated:YES completion:^{ chooseRow(track,row); }];
+    } else {
+        SGRDropdownDismissHosted(self);
+        chooseRow(track,row);
+    }
 }
 @end
 
 // `anchor` is the button the menu opened from (the ⋯, or the lyrics button held), which the panel comes from.
 static UIAction *lyricsSourceItem(UIView *anchor) {
     NSString *track = SGKaraokePlayingTrack();
-    if (!SGLyricsEnabled() || !track.length || [sheetKind() isEqualToString:@"episode"]) return nil;
+    if (!track.length || [sheetKind() isEqualToString:@"episode"]) return nil;
     __weak UIView *from = anchor;
     UIAction *open = [UIAction actionWithTitle:SGL(@"Lyrics Source") image:symbol(@"quote.bubble") identifier:SGRDropdownLyricsAction handler:^(UIAction *action) {
         if (SGBelowiOS26() && SGUseLegacyGlass()) {
@@ -279,8 +304,8 @@ static UIMenuIdentifier const kTimingMenu = @"spotifyglass.lyricsTiming";
 // `hold` is the lyrics button's hold the menu opened from, nil for the ⋯'s.
 static UIMenu *lyricsTimingItem(UIContextMenuInteraction *hold) {
     NSString *track = SGKaraokePlayingTrack();
-    if (!SGLyricsEnabled() || !track.length || [sheetKind() isEqualToString:@"episode"]) return nil;
-    if (SGKaraokeLinesTiming(SGKaraokeLinesForTrack(track)) == SGKaraokeTimingNone) return nil;
+    if (!track.length || [sheetKind() isEqualToString:@"episode"]) return nil;
+    if (SGKaraokeLinesTiming(SGPresentationLyrics(track)) == SGKaraokeTimingNone) return nil;
     BOOL held = hold != nil;
     __weak UIContextMenuInteraction *weakHold = hold;
     // The menu is the song's it opened on: a change after the song has changed moves nothing. The menu stays up
@@ -336,7 +361,8 @@ static UIMenuElement *downloadItem(void) {
 
 static UIAction *shareLyricsItem(void) {
     NSString *track = SGURIString(SGPlayerState().track.URI);
-    if (![track hasPrefix:@"spotify:track:"] && !(SGLocalFileIs(track) && SGKaraokeLinesForTrack(SGKaraokePlayingTrack()).count)) return nil;
+    if ((!SGLocalFileIs(track) && ![track hasPrefix:@"spotify:track:"]) ||
+        !SGPresentationLyrics(SGKaraokePlayingTrack()).count) return nil;
     return [UIAction actionWithTitle:SGL(@"Share lyrics") image:symbol(@"text.quote") identifier:nil
         handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyrics(track); });
@@ -409,26 +435,31 @@ static UIMenu *customSleepTimerMenu(void) {
 
 static NSArray<UIMenuElement *> *playerItems(void) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu()];
-    if (SGPlayerMenuOffersAnimatedArtwork()) {
-        // Buttons named for what they do, not checkmarks: the HIG's changeable label for a toggled item.
-        NSArray<NSArray *> *backgrounds = @[
-            @[@(SGRPlayerBackgroundFluid), @"Show Fluid Artwork", @"drop"],
-            @[@(SGRPlayerBackgroundAnimated), @"Show Animated Artwork", @"play.rectangle.on.rectangle"],
-            @[@(SGRPlayerBackgroundVisualiser), @"Show Visualizer", @"waveform"],
-            @[@(SGRPlayerBackgroundBlack), @"Show Black", @"circle.fill"],
-        ];
-        SGRPlayerBackgroundKind current = SGRPlayerBackground();
-        for (NSArray *background in backgrounds) {
-            SGRPlayerBackgroundKind kind = [background[0] integerValue];
-            if (kind == current) continue;
-            [items addObject:[UIAction actionWithTitle:SGL(background[1]) image:symbol(background[2]) identifier:nil
-                                               handler:^(UIAction *action) { SGRPlayerMenuSetBackground(kind); }]];
-        }
+    NSArray *icons = @[@"photo", @"paintpalette", @"drop", @"play.rectangle.on.rectangle",
+                       @"waveform", @"circle.fill", @"photo.on.rectangle"];
+    NSMutableArray *modes = [NSMutableArray array];
+    SGRPlayerBackgroundKind current = SGRPlayerBackground();
+    for (NSInteger index = SGRPlayerBackgroundStill; index <= SGRPlayerBackgroundPhoto; index++) {
+        SGRPlayerBackgroundKind kind = (SGRPlayerBackgroundKind)index;
+        UIAction *mode = [UIAction actionWithTitle:SGL(SGRPlayerBackgroundNames()[index])
+            image:symbol(icons[index]) identifier:nil handler:^(__unused UIAction *action) {
+                if (kind == SGRPlayerBackgroundPhoto && (!SGRPlayerPhoto() || current == kind)) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        SGRPlayerPickPhoto(^{ SGRPlayerMenuSetBackground(kind); });
+                    });
+                } else SGRPlayerMenuSetBackground(kind);
+            }];
+        mode.state = kind == current ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [modes addObject:mode];
     }
+    UIMenu *background = [UIMenu menuWithTitle:SGL(@"Player background") image:symbol(@"photo.stack")
+        identifier:@"syna.player.background" options:UIMenuOptionsSingleSelection children:modes];
+    background.subtitle = SGL(SGRPlayerBackgroundNames()[current]);
+    [items addObject:background];
     UIAction *shareLyrics = shareLyricsItem();
     if (shareLyrics) [items addObject:shareLyrics];
     NSString *track = SGKaraokePlayingTrack();
-    if (SGKaraokeLinesForTrack(track).count) {
+    if (SGPresentationLyrics(track).count) {
         [items addObject:[UIAction actionWithTitle:SGL(@"Edit translation") image:symbol(@"pencil") identifier:nil
             handler:^(__unused UIAction *action) {
                 dispatch_async(dispatch_get_main_queue(), ^{ SGLibraryEditPlayingTranslation(track); });
@@ -440,9 +471,9 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (timing) [items addObject:timing];
     [items addObject:customSleepTimerMenu()];
     NSString *localURI = SGURIString(SGPlayerState().track.URI);
-    if ([localURI hasPrefix:@"spotify:track:"] && (!SGRPlayerLyricsAvailable() || SGImportedLRCLinkedTo(localURI))) {
-        [items addObject:[UIAction actionWithTitle:SGL(@"Add or import lyrics") image:symbol(@"text.badge.plus") identifier:nil handler:^(__unused UIAction *action) {
-            dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentLyricsEditor(SGTopController(),localURI); });
+    if (track.length && (SGLocalFileIs(localURI) || [localURI hasPrefix:@"spotify:track:"])) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Add or edit lyrics") image:symbol(@"text.badge.plus") identifier:nil handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ SGPersonalOpen(track, NO); });
         }]];
     }
     if (SGLocalFileIs(localURI)) {
@@ -469,8 +500,8 @@ static NSString *const kPlayerCatalog = @"spotifyglass.redesign.player.menuCatal
 static NSDictionary *menuNames(void) {
     return @{@"sleep":SGL(@"Sleep timer"), @"radio":@"Truy cập radio", @"sharelyrics":SGL(@"Share lyrics"),
         @"edittranslation":SGL(@"Edit translation"), @"lyricsource":SGL(@"Lyrics Source"), @"timing":@"Canh thời gian lời",
-        @"sound":SGL(@"Speed, Pitch & Reverb"), @"animated":SGL(@"Show Animated Artwork"), @"visualizer":SGL(@"Show Visualizer"),
-        @"fluid":SGL(@"Show Fluid Artwork"), @"black":SGL(@"Show Black"), @"album":SGL(@"Go to album"),
+        @"sound":SGL(@"Speed, Pitch & Reverb"), @"background":SGL(@"Player background"), @"personalLyrics":SGL(@"Add or edit lyrics"),
+        @"album":SGL(@"Go to album"),
         @"artist":SGL(@"Go to artist"), @"code":SGL(@"Show Spotify Code"), @"credits":SGL(@"View song credits"),
         @"localinfo":SGL(@"Edit local file info"), @"localvideo":SGL(@"Personal video artwork"), @"localdirect":SGL(@"Open matching file directly")};
 }
@@ -503,7 +534,7 @@ static NSArray<UIMenuElement *> *flattenMenu(NSArray<UIMenuElement *> *items) {
 
 static NSArray *defaultMenuLayout(void) {
     NSMutableArray *layout = [NSMutableArray array];
-    for (NSString *key in @[@"sleep",@"radio",@"sound",@"sharelyrics",@"edittranslation",@"lyricsource",@"timing",@"animated",@"visualizer",@"fluid",@"black",@"localinfo",@"localvideo"])
+    for (NSString *key in @[@"sleep",@"radio",@"sound",@"sharelyrics",@"edittranslation",@"lyricsource",@"timing",@"background",@"personalLyrics",@"localinfo",@"localvideo"])
         [layout addObject:@{@"id":key,@"group":@0}];
     for (NSString *key in @[@"album",@"artist",@"credits",@"code"])
         [layout addObject:@{@"id":key,@"group":@1}];
@@ -511,7 +542,22 @@ static NSArray *defaultMenuLayout(void) {
 }
 static NSArray *menuLayout(void) {
     NSArray *saved = [NSUserDefaults.standardUserDefaults arrayForKey:kPlayerLayout];
-    return saved ?: defaultMenuLayout();
+    if (!saved) return defaultMenuLayout();
+    NSArray *legacy = @[@"animated", @"visualizer", @"fluid", @"black"];
+    NSMutableArray *layout = [NSMutableArray array];
+    BOOL placed = NO;
+    // Take the first visible old slot and respect an explicitly hidden group.
+    NSDictionary *hidden = nil;
+    for (NSDictionary *item in saved) {
+        if (![legacy containsObject:item[@"id"]]) { [layout addObject:item]; continue; }
+        if (placed) continue;
+        NSDictionary *slot = @{@"id":@"background", @"group":item[@"group"] ?: @0};
+        if ([slot[@"group"] integerValue] == 2) { hidden = slot; continue; }
+        [layout addObject:slot];
+        placed = YES;
+    }
+    if (!placed && hidden) [layout addObject:hidden];
+    return layout;
 }
 
 // Menu actions are the original elements, including their live callbacks and enabled state.

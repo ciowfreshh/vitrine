@@ -1,12 +1,7 @@
-// A source picked for one track (issue #67). The walk stops at the first source with timed lyrics, so a source
-// lower in the order that has the song better timed is never asked; the redesigned player's ⋯ asks them all for
-// the track playing, lists the ones with lines, and keeps the one picked as the track's lyrics.
-//
-// A pick keeps the source's answer as the track's, marked picked, and records what the track showed before it.
-// A later walk asks the pick first: lines keep it, nothing drops it, a failed request leaves it and keeps the
-// walk's answer unmarked. A pick made while a walk runs stands, and the walk's answer is recorded as the
-// order's only when the walk ran the order as it is. Automatic puts the record back, or with the record gone
-// has the lyrics asked for again as on a first play.
+// One selection per stable track: absent = automatic, off, personal UUID, or provider.
+// The menu probes providers only on demand. A failed probe never changes the selection.
+#import "SGPersonal.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 #import "Core/SGCore.h"
 #import "LyricsSources.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -16,7 +11,7 @@ NSNotificationName const SGLyricsOffersDidChangeNotification = @"spotifyglass.ly
 
 // Each track's asks are kept for the menu opened on it again; the picks are kept for the replays, and what
 // Automatic puts back, which holds lines, for as many tracks as the walk keeps.
-static const NSUInteger kAskedTracks = 10, kChosenTracks = 200, kAutomaticTracks = 40;
+static const NSUInteger kAskedTracks = 10;
 
 // Every source asked for one track, and who waits for them all.
 @interface SGLyricsOfferAsk : NSObject
@@ -31,41 +26,57 @@ static const NSUInteger kAskedTracks = 10, kChosenTracks = 200, kAutomaticTracks
 @implementation SGLyricsOfferAsk
 @end
 
-// What a track showed before its first pick, the order's choice, for Automatic to put back.
-@interface SGLyricsAutomatic : NSObject
-@property (nonatomic, strong) id kept;   // the walk's kept answer, as SGLyricsKeptAnswer reads it
-@property (nonatomic, copy) NSString *credit;
-@property (nonatomic, copy) NSArray<SGKaraokeLine *> *lines;
-@end
-
-@implementation SGLyricsAutomatic
-@end
-
 static NSMutableDictionary<NSString *, SGLyricsOfferAsk *> *sg_asks;
 static NSMutableDictionary<NSString *, NSString *> *sg_chosen;
-static NSMutableDictionary<NSString *, SGLyricsAutomatic *> *sg_automatic;   // the last tracks in sg_chosen
-static NSMutableSet<NSString *> *sg_unavailable;
+static NSUInteger choiceRevision;
 static NSString *const sourceChoicesKey = @"spotifyglass.lyrics.sourceByTrack";
 
-static NSString *rememberedSource(NSString *trackID) {
-    if (!trackID || !SGFlag(SGKeyRememberLyricsSource, YES)) return nil;
-    NSString *key = [NSUserDefaults.standardUserDefaults dictionaryForKey:sourceChoicesKey][trackID];
-    return [key isKindOfClass:NSString.class] && SGLyricsProviderFor(key) ? key : nil;
+NSString *SGPersonalTrack(NSString *track) {
+    if (SGLocalFileIs(track)) return SGLocalFilePersistentURI(track);
+    return [track hasPrefix:@"spotify:track:"] ? [track substringFromIndex:14] : track;
 }
 
-static void rememberSource(NSString *trackID, NSString *key) {
-    if (!trackID.length || (key && !SGFlag(SGKeyRememberLyricsSource, YES))) return;
+static NSString *liveTrack(NSString *track) {
+    NSString *live = SGKaraokePlayingTrack();
+    return [SGPersonalTrack(live) isEqual:SGPersonalTrack(track)] ? live : track;
+}
+
+NSString *SGLyricsChosenSource(NSString *track) {
+    if (!track.length) return nil;
+    NSString *root = SGPersonalTrack(track);
+    NSString *session = sg_chosen[root];
+    if (session) return session;
+    NSDictionary *choices = [NSUserDefaults.standardUserDefaults dictionaryForKey:sourceChoicesKey];
+    NSString *key = choices[root] ?: choices[track];
+    if (!key && SGLocalFileIs(root) && choices.count) {
+        // R12 may have used the metadata revision as part of a local source preference.
+        for (NSString *old in choices) if ([SGPersonalTrack(old) isEqual:root]) { key = choices[old]; break; }
+    }
+    if (![key isKindOfClass:NSString.class]) return nil;
+    if (SGMode(key) == SGSourceDisabled || SGMode(key) == SGSourcePersonal) return key;
+    return SGFlag(SGKeyRememberLyricsSource, YES) && SGLyricsProviderFor(key) ? key : nil;
+}
+
+static void setChoice(NSString *track, NSString *key) {
+    NSString *root = SGPersonalTrack(track);
+    if (!root.length) return;
+    if (!sg_chosen) sg_chosen = [NSMutableDictionary dictionary];
+    sg_chosen[root] = key;
+    ++choiceRevision;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSMutableDictionary *choices = [[defaults dictionaryForKey:sourceChoicesKey] mutableCopy] ?: [NSMutableDictionary dictionary];
-    if (key) choices[trackID] = key;
-    else [choices removeObjectForKey:trackID];
-    [defaults setObject:choices forKey:sourceChoicesKey];
+    NSDictionary *old = [defaults dictionaryForKey:sourceChoicesKey];
+    NSMutableDictionary *choices = [old mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (SGLocalFileIs(root)) {
+        for (NSString *alias in old) if ([SGPersonalTrack(alias) isEqual:root]) [choices removeObjectForKey:alias];
+    }
+    BOOL persist = SGMode(key) != SGSourceProvider || SGFlag(SGKeyRememberLyricsSource, YES);
+    choices[root] = persist ? key : nil;
+    if (![old isEqual:choices]) [defaults setObject:choices forKey:sourceChoicesKey];
+    SGLyricsSetFailure(track, NO);
+    SGLyricsNotesEmptied();
 }
 
-NSString *SGLyricsChosenSource(NSString *trackID) {
-    if (!trackID || [sg_unavailable containsObject:trackID]) return nil;
-    return sg_chosen[trackID] ?: rememberedSource(trackID);
-}
+void SGLyricsResetOffers(void) { [sg_asks removeAllObjects]; }
 
 static NSDictionary<NSString *, SGLyricsResult *> *offersIn(SGLyricsOfferAsk *ask) {
     NSMutableDictionary<NSString *, SGLyricsResult *> *offers = [NSMutableDictionary dictionary];
@@ -100,6 +111,7 @@ static void askMissing(SGLyricsOfferAsk *ask) {
             BOOL failed = !result.karaokeLines.count && SGLyricsFailures() != failures;
             SGLog(@"lyrics: %@ offers %lu lines for %@%@", key, (unsigned long)result.karaokeLines.count, trackID,
                   failed ? @", a request failed on the way; not kept" : @"");
+            if (failed) SGLyricsSetFailure(trackID, YES);
             if (!failed) ask.answers[key] = result.karaokeLines.count ? result : NSNull.null;
             [ask.asking removeObject:key];
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -157,7 +169,7 @@ void SGLyricsOffers(NSString *trackID, NSTimeInterval wait, void (^done)(NSDicti
 static void show(NSString *trackID, NSString *credit, NSArray<SGKaraokeLine *> *lines) {
     // The credit before the lines, which the lyrics page asks for once it has them.
     SGLyricsSetCredit(trackID, credit);
-    SGKaraokeKeepLines(trackID, lines);
+    SGKaraokeKeepLines(trackID, lines ?: @[]);
     // Queued behind the keep above, so a page that drops its lines on this finds the new ones kept.
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsSourceChosenNotification object:trackID];
@@ -168,79 +180,79 @@ void SGLyricsChooseSource(NSString *trackID, NSString *key) {
     id result = sg_asks[trackID].answers[key];
     if (![result isKindOfClass:SGLyricsResult.class]) return;
     SGLyricsResult *lyrics = result;
-    if (!sg_chosen) {
-        sg_chosen = [NSMutableDictionary dictionary];
-        sg_automatic = [NSMutableDictionary dictionary];
-    }
-    if (sg_chosen.count >= kChosenTracks) [sg_chosen removeAllObjects];
-    if (sg_automatic.count >= kAutomaticTracks && !sg_automatic[trackID]) [sg_automatic removeAllObjects];
-    if (!SGLyricsChosenSource(trackID)) {
-        SGLyricsAutomatic *automatic = [SGLyricsAutomatic new];
-        automatic.kept = SGLyricsKeptAnswer(trackID);
-        automatic.credit = SGLyricsCreditFor(trackID);
-        automatic.lines = SGKaraokeLinesForTrack(trackID);
-        sg_automatic[trackID] = automatic;
-    }
-    sg_chosen[trackID] = key;
-    [sg_unavailable removeObject:trackID];
-    rememberSource(trackID, key);
-    SGLog(@"lyrics: %@ picked for %@, %lu lines", key, trackID, (unsigned long)lyrics.karaokeLines.count);
+    trackID = liveTrack(trackID);
+    setChoice(trackID, key);
     SGLyricsKeepChosen(trackID, lyrics);
     show(trackID, lyrics.provider, lyrics.karaokeLines);
 }
 
-void SGLyricsNoteOrderChoice(NSString *trackID, SGLyricsResult *lyrics) {
-    SGLyricsAutomatic *automatic = sg_automatic[trackID];
-    if (!automatic || automatic.kept) return;
-    automatic.kept = lyrics;
-    automatic.credit = lyrics.provider;
-    automatic.lines = lyrics.karaokeLines;
+void SGChoosePersonal(NSString *track, NSString *key) {
+    track = liveTrack(track);
+    if (!track.length) return;
+    BOOL off = [key isEqual:SGLyricsOffKey];
+    SGLyricsResult *lyrics = off ? nil : SGPersonalResult(track, key);
+    if (!off && !lyrics.karaokeLines.count) return;
+    setChoice(track, key);
+    if (off) {
+        SGLyricsRestoreKept(track, NSNull.null);
+        [sg_asks removeObjectForKey:track];
+    } else SGLyricsKeepChosen(track, lyrics);
+    show(track, off ? SGL(@"No lyrics") : lyrics.provider, lyrics.karaokeLines);
 }
 
-void SGLyricsDropChoice(NSString *trackID, NSString *key) {
-    if (!trackID || ![SGLyricsChosenSource(trackID) isEqualToString:key]) return;
-    if ([rememberedSource(trackID) isEqualToString:key]) {
-        if (!sg_unavailable || sg_unavailable.count >= kChosenTracks) sg_unavailable = [NSMutableSet set];
-        [sg_unavailable addObject:trackID];
-    }
-    SGLog(@"lyrics: %@ gave %@ nothing or is off, back to Automatic", key, trackID);
-    [sg_chosen removeObjectForKey:trackID];
-    [sg_automatic removeObjectForKey:trackID];
+void SGLyricsChooseAutomatic(NSString *track) {
+    track = liveTrack(track);
+    if (!track.length) return;
+    setChoice(track, nil);
+    SGLyricsRestoreKept(track, nil);
+    SGLyricsSetCredit(track, nil);
+    SGKaraokeAskAgain(track);
+    if ([SGKaraokePlayingTrack() isEqual:track]) SGLyricsPrefetch(track);
+    [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsSourceChosenNotification object:track];
 }
 
-void SGLyricsChooseAutomatic(NSString *trackID) {
-    if (!trackID || (!sg_chosen[trackID] && !rememberedSource(trackID))) return;
-    rememberSource(trackID, nil);
-    [sg_unavailable removeObject:trackID];
-    SGLyricsAutomatic *automatic = sg_automatic[trackID];
-    [sg_chosen removeObjectForKey:trackID];
-    [sg_automatic removeObjectForKey:trackID];
-    // The order's answer when it was learned, else nothing, so the next request walks the order again.
-    SGLyricsRestoreKept(trackID, automatic.kept);
-    if (!automatic.lines) {
-        // What the track showed is gone with its record, or was nothing while its walk ran: the lyrics are
-        // asked for as on a first play, the order's answer weighed against Spotify's own where that is done.
-        SGLog(@"lyrics: pick dropped for %@, asking again", trackID);
-        SGKaraokeAskAgain(trackID);
-        // The lyrics page drops the pick's lines on this and takes the answer as it comes.
-        [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsSourceChosenNotification object:trackID];
-        return;
-    }
-    SGLog(@"lyrics: pick dropped for %@, back to %@, %lu lines", trackID, automatic.credit, (unsigned long)automatic.lines.count);
-    show(trackID, automatic.credit, automatic.lines);
+void SGForgetPersonal(NSString *track, NSString *key) {
+    if ([SGLyricsChosenSource(track) isEqual:key]) SGLyricsChooseAutomatic(track);
 }
 
 void SGLyricsFetchAgain(NSString *trackID) {
     if (!trackID.length) return;
     SGLog(@"lyrics: %@ fetched again, everything kept for it forgotten", trackID);
-    [sg_chosen removeObjectForKey:trackID];
-    [sg_automatic removeObjectForKey:trackID];
+    if (SGLyricsOff(trackID)) return;
+    SGLyricsSetFailure(trackID, NO);
     [sg_asks removeObjectForKey:trackID];
-    [sg_unavailable removeObject:trackID];
     SGLyricsCacheDelete(trackID);
     SGLyricsRestoreKept(trackID, nil);
     SGMusixmatchForget(trackID);
     SGSpicyLyricsForget(trackID);
     SGKaraokeAskAgain(trackID);
     [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsSourceChosenNotification object:trackID];
+}
+
+// Read only the presentation model. A late cached translation cannot displace an explicit choice.
+NSArray<SGKaraokeLine *> *SGPresentationLyrics(NSString *track) {
+    if (!track.length) return nil;
+    static NSString *lastTrack, *lastKey;
+    static NSUInteger lastRevision;
+    static SGLyricsResult *personal;
+    if (lastRevision != choiceRevision || ![track isEqual:lastTrack]) {
+        lastTrack = [track copy];
+        lastRevision = choiceRevision;
+        lastKey = SGLyricsChosenSource(track);
+        personal = SGMode(lastKey) == SGSourcePersonal ? SGPersonalResult(track,lastKey) : nil;
+    }
+    if (!lastKey) {
+        NSArray *base = SGKaraokeLinesForTrack(track);
+        SGLyricsResult *answer = SGLyricsKeptAnswer(track);
+        if (!base.count && !answer.picked) return answer.karaokeLines;
+        return base.count ? base : nil;
+    }
+    if (SGMode(lastKey) == SGSourceDisabled) return nil;
+    if (personal) return personal.karaokeLines;
+    SGLyricsResult *selected = SGLyricsKeptAnswer(track);
+    return selected.picked ? selected.karaokeLines : nil;
+}
+
+void SGPresentationRequest(NSString *track) {
+    if (track.length && !SGLyricsOff(track)) SGKaraokeRequestLyrics(track);
 }

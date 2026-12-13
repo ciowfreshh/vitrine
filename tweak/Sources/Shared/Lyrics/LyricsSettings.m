@@ -4,7 +4,7 @@
 #import "Lyrics.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
 #import "Shared/LockScreenLyrics/LockScreenLyrics.h"
-#import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsSources/SGPersonal.h"
 
 SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
     SGModRow *sources = SGPageRow(@"Sources", ^UIViewController *{ return SGLyricsSourcesPage(); });
@@ -23,8 +23,9 @@ SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
         NSUInteger count = SGImportedLRCFiles().count;
         return count ? @(count).stringValue : @"None";
     };
-    SGModRow *words = SGOptionRow(@"Prefer word-by-word timing", @"Asks down the order past lines timed by the line", SGKeyLyricsPreferWordTiming);
-    NSMutableArray<SGModRow *> *rows = [NSMutableArray arrayWithObjects:sources, words, imported,
+    SGModRow *words = SGPageRow(@"Lyrics type priority", ^UIViewController *{ return SGTimingPage(); });
+    SGModRow *personal = SGPageRow(@"Personal lyrics library", ^UIViewController *{ return SGPersonalPage(); });
+    NSMutableArray<SGModRow *> *rows = [NSMutableArray arrayWithObjects:personal, sources, words, imported,
         SGSwitchRow(@"Lyrics for every track", @"Even where Spotify has none", SGKeyLyricsAllTracks), SGSpicyLyricsKeyRow(),
         SGSavedLyricsRow(), nil];
     // Spicy Lyrics' terms ask for its credit wherever its lines show (Shared/LyricsSources/SpicyLyrics.m), so the switch

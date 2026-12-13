@@ -246,8 +246,7 @@ SGLyricsResult *SGSpicyLyricsResult(id root);
 UIViewController *SGLyricsSourcesPage(void);   // the ordered list on the Lyrics page
 
 // LyricsPick.m. The source picked for a track from the redesigned player's ⋯, which may be lower in the order
-// than the one that answered (issue #67). The pick is a track's id against a source's key, kept until Spotify
-// quits; a track's walk asks its picked source first, the rest of the order after it. Main queue.
+// than the one that answered (issue #67). The pick is a track's id against a source's key, or a personal version key or off. Only Automatic walks other providers. Main queue.
 #define SGKeyRememberLyricsSource @"spotifyglass.lyrics.rememberSource"
 NSString *SGLyricsChosenSource(NSString *trackID);
 // Every source in the order is asked for the track at once, the answers kept for the last few tracks, and
@@ -264,11 +263,6 @@ extern NSNotificationName const SGLyricsOffersDidChangeNotification;
 void SGLyricsChooseSource(NSString *trackID, NSString *key);
 // Drops the track's pick and puts back what the order had chosen, shown before the first pick, the same way.
 void SGLyricsChooseAutomatic(NSString *trackID);
-// A walk under way at the track's first pick has ended with `lyrics`: that is what Automatic puts back.
-void SGLyricsNoteOrderChoice(NSString *trackID, SGLyricsResult *lyrics);
-// A walk found the track's pick `key` answering no lines, or switched off: the pick goes, so the menu shows
-// Automatic over the order's answer the walk goes on to. Nothing when the track's pick is another by now.
-void SGLyricsDropChoice(NSString *trackID, NSString *key);
 extern NSNotificationName const SGLyricsSourceChosenNotification;
 // LyricsSources.m, for LyricsPick.m: the query a walk would start with, and a picked answer kept as the walk's.
 SGLyricsQuery *SGLyricsQueryFor(NSString *trackID);

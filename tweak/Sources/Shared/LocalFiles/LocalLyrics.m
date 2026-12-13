@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Threading: the lyrics engine and the sources ask on the main queue, the native look's metadata hook
 // on whatever thread Spotify reads a track on, so the links are swapped whole under a lock and the read
 // files are kept under one; the files are written on the main thread.
@@ -283,6 +284,7 @@ static SGLyricsResult *resultOf(SGLRCSheet *sheet, NSString *title, NSString *ar
 }
 
 SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *artist) {
+    if (NSThread.isMainThread && SGLyricsOff(trackID)) return nil;
     NSString *linked = SGImportedLRCLinkedTo(trackID);
     NSMutableArray<NSString *> *artists = [NSMutableArray array];
     if (SGLocalFileIs(trackID) && !title.length) localNames(trackID, &title, artists);
@@ -466,4 +468,31 @@ NSString *SGImportedLRCDisplayName(NSString *name) {
         }
     }
     return name;
+}
+
+// R13 parses into the same display model, without creating or relinking an R12 LRC file.
+SGLyricsResult *SGPersonalParse(NSString *text, NSString *name, NSString **format) {
+    NSString *ext = nil;
+    NSString *normalized = SGPersonalNormalize(text, &ext);
+    if (!normalized) return nil;
+    SGLyricsResult *result;
+    if ([ext isEqual:@"ttml"]) {
+        NSArray *lines = SGTTMLLines(normalized);
+        if (!lines.count) return nil;
+        result = [SGLyricsResult new];
+        result.karaokeLines = lines;
+        result.wordTimed = SGKaraokeLinesTiming(lines) == SGKaraokeTimingWords;
+        result.synced = SGKaraokeLinesTiming(lines) != SGKaraokeTimingNone;
+        NSArray *starts, *texts;
+        SGLyricsPageLines(lines, &starts, &texts);
+        result.starts = starts;
+        result.texts = texts;
+    } else {
+        result = resultOf(sheetFrom(normalized), nil, nil);
+        if ([ext isEqual:@"lrc"] && !result.synced) return nil;
+    }
+    if (!result.karaokeLines.count) return nil;
+    result.provider = name;
+    if (format) *format = ext;
+    return result;
 }

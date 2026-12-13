@@ -807,7 +807,7 @@ NSString *SGSingDiagnosticReport(void) {
     NSString *bundleVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown";
     NSDictionary *report = @{
         @"format": @"syna-karaoke-diagnostic-1",
-        @"build": @"Vitrine Beta 22 SYNA R12",
+        @"build": @"Vitrine Beta 22 SYNA R13",
         @"spotify_version": bundleVersion,
         @"ios": UIDevice.currentDevice.systemVersion,
         @"karaoke": @{

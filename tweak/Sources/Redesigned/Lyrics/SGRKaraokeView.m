@@ -19,7 +19,7 @@
 #import "SGRSingButton.h"
 #import "Redesigned/Player/SGRShareLyrics.h"
 #import "Shared/Sing/Sing.h"
-#import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsSources/SGPersonal.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/LyricsTranslation/SGChatGPTAccount.h"
 #import "Shared/LyricsTranslation/SGChatGPTSettings.h"
@@ -428,12 +428,12 @@ static BOOL hasWords(SGKaraokeLine *line);
 
 - (NSArray<SGKaraokeLine *> *)linesFor:(NSString *)track {
     if (_sample) return _sample;
-    return _activeLibraryLines ?: SGKaraokeLinesForTrack(track);
+    return _activeLibraryLines ?: SGPresentationLyrics(track);
 }
 
 - (void)syncLibraryLines {
-    _libraryPlaybackBase = SGKaraokeLinesForTrack(_track);
-    if (!_libraryLines.count) {
+    _libraryPlaybackBase = SGPresentationLyrics(_track);
+    if (!_libraryLines.count || SGLyricsOff(_track) || (SGLyricsChosenSource(_track) && !_libraryPlaybackBase.count)) {
         _activeLibraryLines = nil;
         return;
     }
@@ -455,7 +455,7 @@ static BOOL hasWords(SGKaraokeLine *line);
 
 - (void)libraryPlaybackChanged:(NSNotification *)notification {
     if (!_libraryLines.count || ![notification.object isEqual:_track] ||
-        _libraryPlaybackBase == SGKaraokeLinesForTrack(_track)) return;
+        _libraryPlaybackBase == SGPresentationLyrics(_track)) return;
     [self syncLibraryLines];
     [self dropLines];
 }
@@ -1261,6 +1261,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 // through any later answer: they are dropped as on a change of track, and the next tick takes the new ones.
 - (void)sourceChosen:(NSNotification *)note {
     if (_sample || ![note.object isEqual:_track]) return;
+    [self syncLibraryLines];
     [self dropLines];
 }
 
@@ -1682,7 +1683,9 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         [self setNeedsLayout];
     }
     if (_emptyNotice) {
-        NSString *notice=empty ? SGL(SGKaraokeLooking(track)?@"Looking for lyrics…":@"This song has no lyrics.") : nil;
+        NSString *notice = empty ? SGL(SGLyricsOff(track) ? @"Lyrics are off for this song." :
+            SGKaraokeLooking(track) ? @"Looking for lyrics…" :
+            SGLyricsRequestFailed(track) ? @"Lyrics unavailable. Try again later." : @"This song has no lyrics.") : nil;
         if (![_emptyNotice.text isEqualToString:notice] && (_emptyNotice.text || notice)) {
             _emptyNotice.text=notice; [self setNeedsLayout];
         }

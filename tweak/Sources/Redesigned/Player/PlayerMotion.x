@@ -783,12 +783,9 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
 %end
 %end
 
-%ctor {
-    if (!SGRedesignedUI()) return;
-    // Fluid, the Visualizer and Black launch with the follower idle (beginTrack wants Animated), so the menu
-    // can switch to Animated later. Still, Colors and Photo are a field of another kind: nothing to follow.
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
-    if (background < SGRPlayerBackgroundFluid || background > SGRPlayerBackgroundBlack) return;
+// Main thread. A player launched on a still field installs the follower only on demand.
+void SGRPlayerEnsureMotion(void) {
+    if (sg_follower || !SGRedesignedUI()) return;
     sg_videos = [NSHashTable weakObjectsHashTable];
     // Here rather than on the clip's view, which is gone while they hold it off: the track is walked again
     // as either changes. The power state is reported off the main thread, which must not wait for main
@@ -819,4 +816,10 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
         }
     }];
     %init(SGRVideoSurfaces);
+}
+
+%ctor {
+    if (!SGRedesignedUI()) return;
+    SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+    if (kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) SGRPlayerEnsureMotion();
 }

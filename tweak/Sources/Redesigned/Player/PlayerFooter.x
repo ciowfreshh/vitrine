@@ -378,10 +378,8 @@ static BOOL isRemoteConnectTarget(void) {
 
 // What Connect's glyph shows: the device Spotify plays on while it is lit and elsewhere, else what the audio plays through.
 static NSString *connectTargetSymbol(BOOL lit) {
-    if (lit && isRemoteConnectTarget()) {
-        NSString *device = connectEntitySymbol();
-        if (device) return device;
-    }
+    // The mini bar may use neutral ink even while Connect plays remotely.
+    if (isRemoteConnectTarget()) return connectEntitySymbol() ?: kConnectSymbol;
     return sg_routeSymbol ?: kConnectSymbol;
 }
 
@@ -537,7 +535,7 @@ static void standInForConnect(UIImageView *drawn, NSString *connectName) {
     if (![sg_connectViews containsObject:drawn]) [sg_connectViews addObject:drawn];
     BOOL handled = takeConnectImage(drawn);
     if (!made) SGRObserveImage(drawn, ^(UIImageView *view) { takeConnectImage(view); });
-    if (!handled && (!made || nameChanged)) {
+    if (!handled && (!made || nameChanged || !connectName)) {
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
         UIColor *ink = objc_getAssociatedObject(drawn, &kConnectInkKey);
         applyConnectSymbol(drawn, glyph, lit, ink, made && nameChanged, nameChanged && lit && SGEnabled(SGRKeyPlayerLitDevice));
@@ -595,7 +593,7 @@ static UIView *connectGlyphIn(UIView *holder) {
 }
 
 void SGRPlayerAppleMiniConnectIn(UIView *bar) {
-    if (!bar || !SGBelowiOS26() || !SGUseLegacyGlass() || SGRPlayerSpotifyIcons()) return;
+    if (!bar || SGRPlayerSpotifyIcons()) return;
     static char kMiniConnectKey;
     UIView *connect = SGRFindByIdentifier(bar, @"Components.ConnectButtonOutputSwitcher", &kMiniConnectKey);
     if (!connect) return;
