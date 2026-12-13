@@ -217,3 +217,56 @@ void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^cha
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     SGPresentDark(a); [presenter presentViewController:a animated:YES completion:nil];
 }
+
+// A draft is a private map entry, not an audio track. Reusing names keeps the selected
+// original assets alive until the editor commits or discards; no duplicate video is made.
+static NSString *const kStillMap=@"spotifyglass.localFiles.staticArtwork";
+static void artworkMapCopy(NSString *target,NSString *source,NSString *key) {
+    NSString *to=SGLocalFilePersistentURI(target), *from=SGLocalFilePersistentURI(source);
+    if (!to.length) return;
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *map=[[defaults dictionaryForKey:key] mutableCopy]?:[NSMutableDictionary dictionary];
+    NSString *name=from?map[from]:nil, *old=map[to];
+    if ([name isEqual:old] || (!name && !old)) return;
+    if(name) map[to]=name; else [map removeObjectForKey:to];
+    [defaults setObject:map forKey:key];
+    if (old.length && [old isEqual:old.lastPathComponent] && ![old hasPrefix:@"."] && ![map.allValues containsObject:old]) {
+        [NSFileManager.defaultManager removeItemAtURL:[videoFolder() URLByAppendingPathComponent:old] error:nil];
+    }
+}
+NSString *SGLocalFileArtworkDraft(NSString *uri) {
+    if (!SGLocalFileIs(uri)) return nil;
+    NSString *draft=[NSString stringWithFormat:@"spotify:local:::SYNA-R12-DRAFT-%@:0",NSUUID.UUID.UUIDString];
+    artworkMapCopy(draft,uri,kVideoFiles); artworkMapCopy(draft,uri,kStillMap); return draft;
+}
+void SGLocalFileArtworkFinish(NSString *draft,NSString *uri,BOOL commit) {
+    if (![draft hasPrefix:@"spotify:local:::SYNA-R12-DRAFT-"]) return;
+    if (commit && SGLocalFileIs(uri)) {
+        artworkMapCopy(uri,draft,kVideoFiles); artworkMapCopy(uri,draft,kStillMap);
+        [NSNotificationCenter.defaultCenter postNotificationName:SGLocalFileVideoDidChangeNotification object:uri];
+        [NSNotificationCenter.defaultCenter postNotificationName:SGLocalFileEditsDidChangeNotification object:uri];
+    }
+    artworkMapCopy(draft,nil,kVideoFiles); artworkMapCopy(draft,nil,kStillMap);
+}
+void SGLocalFilePickArtwork(UIViewController *presenter,NSString *uri,void(^changed)(void)) {
+    if (!presenter || !SGLocalFileIs(uri)) return;
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Personal artwork") message:SGL(@"Choose a video or a photo, separate from the song cover.") preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Video artwork") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        dispatch_async(dispatch_get_main_queue(),^{SGLocalFilePickVideo(presenter,uri,^{
+            if(SGLocalFileVideoURL(uri)) artworkMapCopy(uri,nil,kStillMap);
+            if(changed)changed();
+        });});
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Photo artwork") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        dispatch_async(dispatch_get_main_queue(),^{SGLocalFilePickStaticArtwork(presenter,uri,^{
+            if(SGLocalFileStaticArtworkURL(uri)) artworkMapCopy(uri,nil,kVideoFiles);
+            if(changed)changed();
+        });});
+    }]];
+    if (SGLocalFileVideoURL(uri)||SGLocalFileStaticArtworkURL(uri)) [a addAction:[UIAlertAction actionWithTitle:SGL(@"Remove artwork") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){
+        artworkMapCopy(uri,nil,kVideoFiles);artworkMapCopy(uri,nil,kStillMap);
+        if(changed)changed();
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(a); [presenter presentViewController:a animated:YES completion:nil];
+}

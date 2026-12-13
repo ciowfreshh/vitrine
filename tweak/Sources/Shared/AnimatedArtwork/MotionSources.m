@@ -11,6 +11,7 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "AnimatedArtwork.h"
 #import "SGMotionClip.h"
+#import "SGStaticMotion.h"
 
 static NSString *const kCanvas = @"canvas", *const kAppleMusic = @"applemusic";
 
@@ -100,7 +101,12 @@ void SGMotionClipFor(NSString *uri, NSURL *canvas, NSString *artist, NSString *a
                      void (^done)(NSURL *file, NSString *source)) {
     NSURL *local = SGLocalFileVideoURL(uri);
     if (local) { done(local, @"Local artwork"); return; }
-    if (SGLocalFileIs(uri)) { done(nil, nil); return; }
+    if (SGLocalFileIs(uri)) {
+        NSURL *still=SGLocalFileStaticArtworkURL(uri);
+        if(still) SGStaticMotionFile(still,^(NSURL *file){done(file,file?@"Local artwork":nil);});
+        else done(nil,nil);
+        return;
+    }
     NSArray<NSString *> *order = SGMotionSourceOrder();
     // The walk holds itself until it ends, when it lets go.
     __block void (^ask)(NSUInteger) = nil;

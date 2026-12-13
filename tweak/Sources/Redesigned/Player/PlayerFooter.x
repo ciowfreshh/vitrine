@@ -39,6 +39,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Headers/SPTEncoreIconView.h"
 #import "Player.h"
+#import "SGRRouteIcons.h"
 #import "Shared/Navigation/TabIcons.h"
 #import "Shared/Navigation/Links.h"
 #import "Shared/Player/PlayerState.h"
@@ -72,6 +73,7 @@ static NSString *const kConnectSymbol = @"airplayaudio", *const kQueueSymbol = @
 // What the system shows for Shared Audio, a route split between two sets of headphones (MRUNowPlayingController).
 static NSString *const kSharedAudioSymbol = @"person.2.fill";
 
+static NSString *playingEpisode(void);
 static char kEncoreKey, kEncoreNameKey;
 static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueIconKey, kLyricsGlyphKey, kReachKey, kRowKey;
 static __weak SGRGlyphButton *sg_lyricsGlyph;
@@ -142,7 +144,7 @@ UIView *SGRPlayerEncoreGlyphIn(SGRGlyphButton *button, NSString *name) {
     if (encore.superview != button) [button addSubview:encore];
     encore.center = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     BOOL lyricsQuote = [name isEqualToString:@"quote"] || [name isEqualToString:@"quoteActive"];
-    encore.foregroundColor = lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
+    encore.foregroundColor = lyricsQuote && !playingEpisode() && !SGRPlayerLyricsAvailable() ? [SGRSecondary() colorWithAlphaComponent:.35] : lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
     // Encore's quote icon is 24pt; match the neighbouring footer glyphs
     // without resizing the button's hit target or the Apple fallback.
     CGAffineTransform scale = lyricsQuote ? CGAffineTransformMakeScale(kSpotifyQuoteVisualScale, kSpotifyQuoteVisualScale)
@@ -169,17 +171,20 @@ void SGRPlayerLyricsChanged(void) {
     BOOL episode = playingEpisode() != nil;
     glyph.accessibilityLabel = glyph.largeContentTitle = episode ? @"Transcript" : @"Lyrics";
     BOOL enabled = SGRPlayerLyricsCanOpen() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
+    BOOL available = episode || SGRPlayerLyricsAvailable();
+    BOOL active = open && available;
     BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
-    if (glyph.enabled == enabled && wasOpen == open) return;
+    UIColor *ink = available ? (active ? SGRPrimary() : SGRSecondary()) : [SGRSecondary() colorWithAlphaComponent:.35];
+    if (glyph.enabled == enabled && wasOpen == active && [glyph.glyph.tintColor isEqual:ink]) return;
     // Lyrics turn up once the player has fetched them, well after the footer laid out: a fade, not a pop.
     // While the player opens or closes the glyph and the lyrics come and go together, so nothing animates.
     BOOL animated = glyph.window && !SGRPlayerIsTransitioning();
-    [glyph.glyph setSymbol:open ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
+    [glyph.glyph setSymbol:active ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
     void (^mark)(void) = ^{
         glyph.enabled = enabled;
-        glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
+        glyph.glyph.tintColor = ink;
         if (SGRPlayerSpotifyIcons())
-            SGRPlayerEncoreGlyphIn(glyph, open ? @"quoteActive" : @"quote");
+            SGRPlayerEncoreGlyphIn(glyph, active ? @"quoteActive" : @"quote");
     };
     if (animated) SGRAnimate(SGRMotionFade, mark, nil);
     else mark();
@@ -201,7 +206,7 @@ SGRGlyphButton *SGRPlayerLyricsGlyphIn(UIView *host) {
     }
     if (glyph.superview != host) [host addSubview:glyph];
     if (SGRPlayerSpotifyIcons()) {
-        SGRPlayerEncoreGlyphIn(glyph, SGRPlayerLyricsOpen() ? @"quoteActive" : @"quote");
+        SGRPlayerEncoreGlyphIn(glyph, SGRPlayerLyricsOpen() && SGRPlayerLyricsAvailable() ? @"quoteActive" : @"quote");
     } else {
         UIView *encore = objc_getAssociatedObject(glyph, &kEncoreKey);
         if (encore) {
@@ -358,7 +363,11 @@ static void refreshRouteSymbol(void) {
     NSString *pt = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.portType;
     sg_routeIsLocalAccessory = pt && ![pt isEqualToString:AVAudioSessionPortBuiltInSpeaker] && ![pt isEqualToString:AVAudioSessionPortBuiltInReceiver];
     // The system's own name for the glyph outranks the port's; the phone's own speaker keeps AirPlay's glyph.
-    sg_routeSymbol = sg_appleRouteSymbol.length && sg_routeIsLocalAccessory ? sg_appleRouteSymbol : routeSymbolForPort(pt);
+    NSString *manual=SGRRouteIconOverride();
+    NSString *automatic=SGRRouteIconGuess();
+    sg_routeSymbol = manual.length && symbolDraws(manual) ? manual :
+        sg_appleRouteSymbol.length && sg_routeIsLocalAccessory && ![sg_appleRouteSymbol isEqual:kSpeakerSymbol] ? sg_appleRouteSymbol :
+        automatic.length && symbolDraws(automatic) ? automatic : routeSymbolForPort(pt);
 }
 
 // Whether Spotify plays on another device. Without the aggregator the glyph follows the route.
@@ -418,6 +427,7 @@ static void reapplyRouteSymbols(BOOL animated) {
 }
 
 void SGRPlayerRefreshConnect(void) {
+    refreshRouteSymbol();
     reapplyRouteSymbols(NO);
 }
 

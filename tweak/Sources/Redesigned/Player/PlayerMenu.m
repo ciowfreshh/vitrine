@@ -25,6 +25,7 @@
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
 #import "Shared/LocalFiles/LocalFiles.h"
+#import "Shared/LocalFiles/LocalLyrics.h"
 #import "Settings/SGModPage.h"
 
 static __weak UIView *sg_moreButton;   // the ⋯ the panels come from
@@ -368,7 +369,7 @@ static UIMenu *customSleepTimerMenu(void) {
                     NSString *value = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
                     NSScanner *scanner = [NSScanner scannerWithString:value ?: @""];
                     long long minutes = 0;
-                    if (![scanner scanLongLong:&minutes] || !scanner.isAtEnd || minutes < 1 || minutes > INT32_MAX / 60) {
+                    if (![scanner scanLongLong:&minutes] || !scanner.isAtEnd || minutes < 1 || minutes > 1440) {
                         UIAlertController *invalid = [UIAlertController alertControllerWithTitle:SGL(@"Invalid minutes")
                             message:SGL(@"Enter a positive whole number.") preferredStyle:UIAlertControllerStyleAlert];
                         [invalid addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
@@ -386,7 +387,7 @@ static UIMenu *customSleepTimerMenu(void) {
         }];
     NSDate *end = SGSleepTimerEnd();
     NSMutableArray *actions = [NSMutableArray array];
-    for (NSNumber *minutes in @[@5,@10,@15,@30,@45,@60]) {
+    for (NSNumber *minutes in @[@1,@5,@10,@15,@30,@45,@60]) {
         NSString *title = minutes.integerValue == 60 ? @"1 giờ" : [NSString stringWithFormat:SGL(@"%@ minutes"), minutes];
         [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerAtTime, minutes.doubleValue * 60); });
@@ -439,6 +440,11 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (timing) [items addObject:timing];
     [items addObject:customSleepTimerMenu()];
     NSString *localURI = SGURIString(SGPlayerState().track.URI);
+    if ([localURI hasPrefix:@"spotify:track:"] && (!SGRPlayerLyricsAvailable() || SGImportedLRCLinkedTo(localURI))) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Add or import lyrics") image:symbol(@"text.badge.plus") identifier:nil handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentLyricsEditor(SGTopController(),localURI); });
+        }]];
+    }
     if (SGLocalFileIs(localURI)) {
         [items addObject:[UIAction actionWithTitle:SGL(@"Edit local file info") image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentEditor(SGTopController(),localURI); });

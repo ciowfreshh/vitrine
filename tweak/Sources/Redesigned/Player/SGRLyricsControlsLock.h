@@ -4,6 +4,7 @@
 #define SGRKeyLyricsControlLock @"spotifyglass.redesign.lyrics.controlsLock"
 #define SGRKeyLyricsControlGesture @"spotifyglass.redesign.lyrics.controlsLockGesture"
 #define SGRKeyLyricsControlIndicator @"spotifyglass.redesign.lyrics.controlsLockIndicator"
+#define SGRKeyLyricsControlAutoHide @"spotifyglass.redesign.lyrics.controlsLockIconAutoHide"
 
 SGRLyricsControlMode SGRLyricsControlModeStored(void);
 SGRLyricsLockGesture SGRLyricsLockGestureStored(void);
@@ -21,4 +22,5 @@ CGRect SGRLyricsLockTargetRect(CGRect lyricsRect);
 @interface SGRLyricsControlsLockView : UIView
 @property (nonatomic, copy) void (^activated)(void);
 - (void)refresh;
+- (void)revealIndicator;
 @end

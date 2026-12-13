@@ -14,6 +14,7 @@ typedef enum {
     SGRLyricsLockDoubleTap = 0,
     SGRLyricsLockTripleTap = 1,
     SGRLyricsLockHold = 2,
+    SGRLyricsLockSingleTap = 3,
 } SGRLyricsLockGesture;
 
 static inline SGRLyricsControlMode SGRLyricsControlModeFrom(long value) {
@@ -22,7 +23,7 @@ static inline SGRLyricsControlMode SGRLyricsControlModeFrom(long value) {
 }
 
 static inline SGRLyricsLockGesture SGRLyricsLockGestureFrom(long value) {
-    return value == SGRLyricsLockDoubleTap || value == SGRLyricsLockHold
+    return value == SGRLyricsLockDoubleTap || value == SGRLyricsLockHold || value == SGRLyricsLockSingleTap
         ? (SGRLyricsLockGesture)value : SGRLyricsLockTripleTap;
 }
 
@@ -49,7 +50,7 @@ static inline SGRLyricsControlMode SGRLyricsControlsToggle(SGRLyricsControlMode 
 }
 
 static inline unsigned SGRLyricsLockTapCount(SGRLyricsLockGesture gesture) {
-    return gesture == SGRLyricsLockDoubleTap ? 2u : gesture == SGRLyricsLockTripleTap ? 3u : 0u;
+    return gesture == SGRLyricsLockSingleTap ? 1u : gesture == SGRLyricsLockDoubleTap ? 2u : gesture == SGRLyricsLockTripleTap ? 3u : 0u;
 }
 
 typedef struct { double x, y, width, height; } SGRLyricsLockRect;
@@ -60,11 +61,10 @@ typedef struct { SGRLyricsLockRect lines, target; } SGRLyricsLockLayout;
 static inline SGRLyricsLockLayout SGRLyricsLockLayoutFor(SGRLyricsLockRect panel) {
     double width = panel.width > 0 ? panel.width : 0;
     double height = panel.height > 0 ? panel.height : 0;
-    double targetWidth = width < 44 ? width : 44;
     double strip = height < 44 ? height : 44;
     SGRLyricsLockLayout layout = {
         { panel.x, panel.y + strip, width, height - strip },
-        { panel.x + width - targetWidth, panel.y, targetWidth, strip },
+        { panel.x, panel.y, width, strip },
     };
     return layout;
 }

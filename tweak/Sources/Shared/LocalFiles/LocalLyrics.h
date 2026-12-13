@@ -35,6 +35,8 @@ void SGLocalFilePresentLyricsEditor(UIViewController *presenter, NSString *uri);
 NSURL *SGLocalLyricsLinkedURL(NSString *uri);
 // Removes the file and any link to it. Main thread.
 BOOL SGDeleteImportedLRC(NSString *name);
+BOOL SGDeleteLinkedLyrics(NSString *uri);
+NSString *SGImportedLRCDisplayName(NSString *name);
 // The file linked to a local file, by its URI or its lyrics key; nil for none. Safe from any thread.
 NSString *SGImportedLRCLinkedTo(NSString *uri);
 // The lines for a track: its linked file, else the first file whose title and artist match the names

@@ -35,6 +35,8 @@
 #import "Shared/Player/SpeedPitch.h"
 #import "Player.h"
 #import "SGRLyricsControlsLock.h"
+#import "SGRShake.h"
+#import "SGRRouteIcons.h"
 
 // The card's height as a share of its width, kept between the two bounds.
 static const CGFloat kCardAspect = 0.5, kCardMinHeight = 168, kCardMaxHeight = 220;
@@ -347,13 +349,16 @@ SGModSection *SGRLyricsControlsLockSection(void) {
     SGModRow *mode = SGChoiceRow(@"Control visibility", nil, SGRKeyLyricsControlLock,
         @[@"Automatic", @"Always visible", @"Lyrics only"], SGRLyricsControlsAutomatic);
     SGModRow *gesture = SGChoiceRow(@"Lock gesture", nil, SGRKeyLyricsControlGesture,
-        @[@"Tap twice", @"Tap three times", @"Press and hold"], SGRLyricsLockTripleTap);
+        @[@"Tap twice", @"Tap three times", @"Press and hold", @"Tap once"], SGRLyricsLockTripleTap);
     SGModRow *indicator = SGSwitchRow(@"Show lock icon", @"The lock area remains active even when the icon is hidden.", SGRKeyLyricsControlIndicator);
     mode.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
     gesture.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
     indicator.changed = ^(__unused BOOL on) { SGRLyricsControlLockChanged(); };
-    return SGNotedSection(@"Lyrics control lock", @[mode, gesture, indicator],
-        @"Use the separate lock area at the top right of the lyrics. Seeking, scrolling and sharing lines still work. Landscape keeps its own always-visible options.");
+    SGModRow *fade=SGOptionRow(@"Auto-hide lock icon",nil,SGRKeyLyricsControlAutoHide);
+    fade.changed=^(__unused BOOL on){SGRLyricsControlLockChanged();};
+    fade.waitsOn=SGRKeyLyricsControlIndicator;
+    return SGNotedSection(@"Lyrics control lock", @[mode, gesture, indicator, fade],
+        @"Use the full strip above the lyrics. Seeking, scrolling and sharing lines still work. Landscape keeps its own always-visible options.");
 }
 
 NSString *const SGRKeyLandscapeCenteredCover = @"spotifyglass.redesign.landscape.centeredCover";
@@ -420,6 +425,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        @"Spotify's icons keeps Spotify's own glyphs in the row under the controls instead of the Music app's."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),
                        @"Apple Music style moves the now playing bar in between two tabs as you scroll down."), nil];
+    [sections addObject:SGRShakeSection()];
+    [sections addObject:SGSection(@"Audio devices",@[SGPageRow(@"Saved device icons", ^UIViewController *{ return SGRRouteIconsPage(); })])];
     [sections addObjectsFromArray:more];
     // Fluid, Animated and Visualizer share the field (PlayerMotion.x reads the choice on every track, PlayerVisualiser.m
     // on the field's layout); Still and Colors are a field of another kind, made once a launch (PlayerField.x).

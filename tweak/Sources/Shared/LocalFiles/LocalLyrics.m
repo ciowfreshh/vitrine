@@ -7,6 +7,7 @@
 #import "Headers/SPTPlayer.h"
 #import "LocalFiles.h"
 #import "LocalLyrics.h"
+#import "Shared/Player/PlayerState.h"
 #import "SGLRCStamp.h"
 
 NSString *const SGImportedLRCKey = @"importedLRC";
@@ -68,8 +69,12 @@ static void storeLinks(NSDictionary<NSString *, NSString *> *links) {
 // A lyrics key carries "#<number>" after the URI once the file's names are edited (LocalFiles.h); the
 // link is to the file, so it holds through a rename.
 static NSString *bareURI(NSString *uri) {
-    if (!SGLocalFileIs(uri)) return nil;
-    return SGLocalFilePersistentURI(uri);
+    if (SGLocalFileIs(uri)) return SGLocalFilePersistentURI(uri);
+    NSString *prefix=@"spotify:track:";
+    NSString *idText=[uri hasPrefix:prefix] ? [uri substringFromIndex:prefix.length] : uri;
+    if (idText.length != 22 || [idText rangeOfCharacterFromSet:
+        [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"] invertedSet]].location != NSNotFound) return nil;
+    return [prefix stringByAppendingString:idText];
 }
 
 NSString *SGImportedLRCLinkedTo(NSString *uri) {
@@ -286,7 +291,9 @@ SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *a
     NSString *wanted = folded(title);
     NSMutableArray<NSString *> *foldedArtists = [NSMutableArray arrayWithCapacity:artists.count];
     for (NSString *one in artists) [foldedArtists addObject:folded(one)];
+    NSSet *linkedNames=[NSSet setWithArray:allLinks().allValues];
     for (NSString *name in SGImportedLRCFiles()) {
+        if ([linkedNames containsObject:name]) continue;
         SGLRCSheet *sheet = sheetNamed(name);
         if (sheet.lines.count && sheetMatches(sheet, name, wanted, foldedArtists)) return resultOf(sheet, nil, nil);
     }
@@ -330,7 +337,13 @@ static NSString *freeName(NSString *given) {
 
 static NSString *storeLyrics(NSString *text,NSString *givenName,NSString *uri,NSError **error) {
     BOOL first = SGImportedLRCFiles().count == 0;
-    NSString *name = freeName(givenName);
+    NSString *bare=bareURI(uri);
+    NSString *old=bare ? allLinks()[bare] : nil;
+    NSString *name=freeName(givenName);
+    // Reuse an existing readable filename if this track alone owns it. Old R11 UUID names
+    // are replaced with a readable title only after the new content has been written.
+    if (old.length && [old isEqual:old.lastPathComponent] && ![old hasPrefix:@"."] &&
+        ![old hasPrefix:@"SYNA-"] && [allLinks() allKeysForObject:old].count==1) name=old;
     NSError *writeError = nil;
     [NSFileManager.defaultManager createDirectoryAtPath:directory() withIntermediateDirectories:YES attributes:nil error:&writeError];
     if (![text writeToFile:[directory() stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&writeError]) {
@@ -338,11 +351,13 @@ static NSString *storeLyrics(NSString *text,NSString *givenName,NSString *uri,NS
         if (error) *error = writeError;
         return nil;
     }
-    NSString *bare = bareURI(uri);
     if (bare) {
         NSMutableDictionary *links = [allLinks() mutableCopy];
         links[bare] = name;
         storeLinks(links);
+        if (old.length && ![old isEqual:name] && [old hasPrefix:@"SYNA-"] && [old isEqual:old.lastPathComponent] &&
+            ![links.allValues containsObject:old])
+            [NSFileManager.defaultManager removeItemAtPath:[directory() stringByAppendingPathComponent:old] error:nil];
     }
     if (first || bare) moveToTop();
     SGLog(@"lrc: imported %@%@", name, bare ? [@" for " stringByAppendingString:bare] : @"");
@@ -355,9 +370,9 @@ NSURL *SGLocalLyricsLinkedURL(NSString *uri) {
     return [NSURL fileURLWithPath:[directory() stringByAppendingPathComponent:name]];
 }
 NSString *SGImportLocalLyricsText(NSString *text, NSString *uri, SGLocalLyricsPasteMode mode, NSError **error) {
-    if (mode<SGLocalLyricsPlain || mode>SGLocalLyricsHours || !SGLocalFileIs(uri) || ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ||
+    if (mode<SGLocalLyricsPlain || mode>SGLocalLyricsHours || !bareURI(uri) || ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ||
         [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>kMostBytes-32) {
-        if (error) *error=refusal(@"The lyrics are empty, too large, or not linked to a local track.");
+        if (error) *error=refusal(SGL(@"The lyrics are empty, too large, or not linked to a track."));
         return nil;
     }
     if (mode==SGLocalLyricsPlain) text=[@"[syna:plain]\n" stringByAppendingString:text];
@@ -383,7 +398,18 @@ NSString *SGImportLocalLyricsText(NSString *text, NSString *uri, SGLocalLyricsPa
     if (!sheet.lines.count || (mode!=SGLocalLyricsPlain && !sheet.synced)) {
         if (error) *error=refusal(@"No valid lyric lines or timestamps were found."); return nil;
     }
-    return storeLyrics(text,[NSString stringWithFormat:@"SYNA-%@.lrc",NSUUID.UUID.UUIDString],uri,error);
+    NSDictionary *info=SGLocalFileInfo(uri);
+    SPTPlayerTrack *track=SGPlayerState().track;
+    BOOL same=[bareURI(SGURIString(track.URI)) isEqual:bareURI(uri)];
+    NSString *title=info[@"title"] ?: (same ? track.trackTitle : nil) ?: @"Lyrics";
+    NSString *artist=info[@"artist"] ?: (same ? track.artistName : nil);
+    NSString *stem=artist.length?[NSString stringWithFormat:@"%@ - %@",title,artist]:title;
+    stem=[[stem componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/\\:\n\r\t"]] componentsJoinedByString:@"-"];
+    while ([stem lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>180 && stem.length) {
+        NSRange last=[stem rangeOfComposedCharacterSequenceAtIndex:stem.length-1]; stem=[stem substringToIndex:last.location];
+    }
+    if (!stem.length) stem=@"Lyrics";
+    return storeLyrics(text,[stem stringByAppendingPathExtension:@"lrc"],uri,error);
 }
 NSString *SGImportLRC(NSURL *url, NSString *uri, NSError **error) {
     BOOL scoped = [url startAccessingSecurityScopedResource];
@@ -419,4 +445,25 @@ BOOL SGDeleteImportedLRC(NSString *name) {
     storeLinks(links);
     changed();
     return YES;
+}
+
+BOOL SGDeleteLinkedLyrics(NSString *uri) {
+    NSString *bare=bareURI(uri), *name=bare?allLinks()[bare]:nil;
+    if (!name.length || ![name isEqual:name.lastPathComponent] || [name hasPrefix:@"."]) return NO;
+    NSMutableDictionary *links=[allLinks() mutableCopy];
+    if ([links allKeysForObject:name].count==1 && [NSFileManager.defaultManager fileExistsAtPath:[directory() stringByAppendingPathComponent:name]]) {
+        if (![NSFileManager.defaultManager removeItemAtPath:[directory() stringByAppendingPathComponent:name] error:nil]) return NO;
+    }
+    [links removeObjectForKey:bare]; storeLinks(links); changed(); return YES;
+}
+
+NSString *SGImportedLRCDisplayName(NSString *name) {
+    if (![name hasPrefix:@"SYNA-"]) return name;
+    for (NSString *uri in [allLinks() allKeysForObject:name]) {
+        NSDictionary *tags=SGLocalFileInfo(uri);
+        if ([tags[@"title"] length]) {
+            return [tags[@"artist"] length]?[NSString stringWithFormat:@"%@ - %@",tags[@"title"],tags[@"artist"]]:tags[@"title"];
+        }
+    }
+    return name;
 }

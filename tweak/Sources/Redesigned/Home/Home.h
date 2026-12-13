@@ -46,6 +46,7 @@ BOOL SGRHomeFollowingFeed(UIView *view);
 #define SGRKeyHomeTopPicksHeading @"spotifyglass.redesign.home.topPicksHeading"
 // The title row stays where it is as the feed scrolls under it, over the feed's hard top edge shaped to the row
 // (HomeHeader.x), rather than rising and fading away. Off until switched on; read at launch.
+#define SGRKeyHomeCleanHeader @"spotifyglass.redesign.home.cleanHeader"
 #define SGRKeyHomeKeepTitle @"spotifyglass.redesign.home.keepTitle"
 // Parts of Home hidden when set (HomeSections.x): the shortcuts grid and the DJ.
 #define SGRKeyHomeHideShortcuts @"spotifyglass.redesign.home.hide.shortcuts"

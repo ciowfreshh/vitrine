@@ -87,6 +87,8 @@ static UIView *childNamed(UIView *host, NSString *marker) {
 }
 
 static NSString *tabName(UIWindow *window) {
+    NSString *language=[NSUserDefaults.standardUserDefaults stringForKey:SGKeyLanguage] ?: SGLanguageOfSpotify();
+    if ([language hasPrefix:@"vi"]) return @"Trang chủ";
     if (sg_tabName || !window) return sg_tabName ?: @"Home";
     static NSUInteger tries;
     if (tries >= kTitleTries) return @"Home";
@@ -1162,7 +1164,13 @@ static BOOL keepTitle(void) {
 }
 
 static void shapeEdge(UIScrollView *feed) {
-    SGRHardTopEdge(feed);
+    if (SGFlag(SGRKeyHomeCleanHeader,NO)) {
+        if (@available(iOS 26.0,*)) {
+            // The system's soft fading edge remains visible when content scrolls behind it.
+            feed.topEdgeEffect.hidden = feed.contentOffset.y <= -feed.adjustedContentInset.top + 2;
+            feed.topEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
+        }
+    } else SGRHardTopEdge(feed);
     if (@available(iOS 26.0, *)) {
         UIView *header = sg_header;
         if (!header) return;
@@ -1182,6 +1190,7 @@ static void followFeed(UIScrollView *feed) {
     insetFeed(feed);
     if (keepTitle()) {
         shapeEdge(feed);
+        if (SGFlag(SGRKeyHomeCleanHeader,NO)) SGRFollowOffset(feed,&kFollowerKey,^(UIScrollView *scroll){ shapeEdge(scroll); });
         return;
     }
     SGRFollowOffset(feed, &kFollowerKey, ^(UIScrollView *scroll) { followScroll(scroll); });
@@ -1228,7 +1237,7 @@ static void insetFeed(UIScrollView *feed) {
     inside = YES;
     // Legacy already restores Spotify's original first-content position.
     // Do not add a second spacer above the first cards.
-    CGFloat gap = SGBelowiOS26() && SGUseLegacyGlass() ? 0 : kFeedGap;
+    CGFloat gap = SGBelowiOS26() && SGUseLegacyGlass() ? 0 : kFeedGap + (SGFlag(SGRKeyHomeCleanHeader,NO)?8:0);
     CGFloat extra = MAX(0, sg_firstTop - feed.safeAreaInsets.top) + gap;
     CGFloat added = [objc_getAssociatedObject(feed, &kExtraKey) doubleValue];
     NSNumber *written = objc_getAssociatedObject(feed, &kWrittenKey);

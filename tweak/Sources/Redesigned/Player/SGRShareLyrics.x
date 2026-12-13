@@ -343,42 +343,8 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
     });
 }
 
-static void shareLocal(NSString *trackURI,NSString *single) {
-    if (![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
-    NSString *key=SGKaraokePlayingTrack();
-    NSMutableArray *texts=[NSMutableArray array];
-    if(single.length)[texts addObject:single];
-    else for(SGKaraokeLine *line in SGKaraokeLinesForTrack(key)){
-        NSString *text=SGLyricsBareText(SGKaraokeLineText(line));if(text.length)[texts addObject:text];
-        if(texts.count>=5)break;
-    }
-    if(!texts.count)return;
-    NSString *words=[texts componentsJoinedByString:@"\n"];
-    if(words.length>600)words=[words substringToIndex:600];
-    NSDictionary *info=SGLocalFileInfo(trackURI);
-    UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat preferredFormat];format.scale=1;format.opaque=YES;
-    UIImage *card=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(1080,1080) format:format] imageWithActions:^(UIGraphicsImageRendererContext *context){
-        [[UIColor colorWithWhite:.09 alpha:1] setFill];UIRectFill(CGRectMake(0,0,1080,1080));
-        NSString *path=SGLocalFileCoverPath(SGLocalFileEditFor(trackURI));
-        UIImage *cover=path?[UIImage imageWithContentsOfFile:path]:nil;
-        if(cover)[cover drawInRect:CGRectMake(88,88,136,136)];
-        NSDictionary *titleAttrs=@{NSFontAttributeName:[UIFont systemFontOfSize:48 weight:UIFontWeightBold],NSForegroundColorAttributeName:UIColor.whiteColor};
-        [(info[@"title"]?:@"") drawInRect:CGRectMake(252,88,740,100) withAttributes:titleAttrs];
-        [(info[@"artist"]?:@"") drawInRect:CGRectMake(252,190,740,56) withAttributes:@{NSFontAttributeName:[UIFont systemFontOfSize:34],NSForegroundColorAttributeName:UIColor.lightGrayColor}];
-        CGFloat size=words.length>250?36:words.length>120?48:60;
-        NSDictionary *attrs=@{NSFontAttributeName:[UIFont systemFontOfSize:size weight:UIFontWeightSemibold],NSForegroundColorAttributeName:UIColor.whiteColor};
-        [words drawWithRect:CGRectMake(88,310,904,650) options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading attributes:attrs context:nil];
-        [@"SYNA · Local music" drawAtPoint:CGPointMake(88,995) withAttributes:@{NSFontAttributeName:[UIFont systemFontOfSize:28 weight:UIFontWeightMedium],NSForegroundColorAttributeName:UIColor.lightGrayColor}];
-    }];
-    UIViewController *host=visibleController();
-    if(!host.viewIfLoaded.window || host.presentedViewController)return;
-    UIActivityViewController *share=[[UIActivityViewController alloc]initWithActivityItems:@[card] applicationActivities:nil];
-    share.popoverPresentationController.sourceView=host.view;share.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(host.view.bounds),CGRectGetMidY(host.view.bounds),1,1);
-    [host presentViewController:share animated:YES completion:nil];
-}
 void SGRShareLyrics(NSString *trackURI) {
-    if(SGLocalFileIs(trackURI))shareLocal(trackURI,nil);
-    else shareLyrics(trackURI, nil);
+    shareLyrics(trackURI, nil);
 }
 
 void SGRShareLyricsLine(NSString *trackURI, NSString *text, NSUInteger index, NSUInteger count) {
@@ -389,7 +355,7 @@ void SGRShareLyricsLine(NSString *trackURI, NSString *text, NSUInteger index, NS
     line.index = index;
     line.count = count;
     SGRPlayerAfterLandscape(^{
-        if(SGLocalFileIs(trackURI))shareLocal(trackURI,folded);else shareLyrics(trackURI, line);
+        shareLyrics(trackURI, line);
     });
 }
 

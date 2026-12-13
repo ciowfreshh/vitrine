@@ -778,7 +778,9 @@ static void setOpen(BOOL open, BOOL animated) {
         overlay.stage.transform = entering;
         // Once a drag, as it starts: the lines resize then and not again under the finger. Scrolling on hides,
         // not under VoiceOver, which keeps the controls up, nor under a sheet; scrolling back brings them back.
+        __weak SGRLyricsControlsLockView *target = overlay.lockTarget;
         overlay.lyrics.browsingBegan = ^(BOOL onward) {
+            [target revealIndicator];
             if (!SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) return;
             if (!onward) setAlone(NO, YES);
             else if (!UIAccessibilityIsVoiceOverRunning() && !coveredBySheet()) setAlone(YES, YES);
@@ -841,6 +843,10 @@ static void setOpen(BOOL open, BOOL animated) {
     SGLog(@"redesign player: lyrics %@, thumbnail %.0fx%.0f at %.0f,%.0f, title row up %.0f and right %.0f, lines %.0fx%.0f",
           open ? @"up" : @"away", l.thumb.size.width, l.thumb.size.height, l.thumb.origin.x, l.thumb.origin.y,
           -l.lift, l.shift, l.stage.size.width, l.stage.size.height);
+}
+
+void SGRPlayerToggleLyricsLock(void) {
+    if (sg_open && !sg_moving && sg_host.window && !coveredBySheet()) SGRLyricsControlToggle(sg_alone);
 }
 
 void SGRPlayerToggleLyrics(void) {
@@ -1022,7 +1028,7 @@ static void durationUnitLaidOut(UIViewController *unit) {
 // are here, since SGRPlayerLyricsChanged sets the animated artwork's blur each time.
 - (void)linesKept:(NSNotification *)note {
     if (![note.object isEqual:SGKaraokePlayingTrack()]) return;
-    if (SGRPlayerLyricsAvailable()) SGRPlayerLyricsChanged();
+    SGRPlayerLyricsChanged();
     else [self closeIfNone];
     SGRPlayerLandscapeLinesChanged();
 }

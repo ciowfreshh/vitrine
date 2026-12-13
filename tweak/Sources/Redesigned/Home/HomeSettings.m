@@ -36,6 +36,7 @@ UIViewController *SGRHomeSettingsPage(void) {
                        @"A shelf Home does not show today leaves Top picks off until it is back."),
         SGSection(@"On Home", @[
             playing,
+            SGOptionRow(@"Seamless Home header",@"Soft edge appears only when you scroll",SGRKeyHomeCleanHeader),
             SGShownRow(@"Shortcuts", nil, SGRKeyHomeHideShortcuts),
             SGOptionRow(@"Title stays on scroll", @"The title, the avatar and the pill stay at the top as Home scrolls under them", SGRKeyHomeKeepTitle),
             SGOptionRow(@"Song suggestions", @"Spotify's carousel of songs to try, when Home offers one", SGRKeyHomeSongSuggestions),

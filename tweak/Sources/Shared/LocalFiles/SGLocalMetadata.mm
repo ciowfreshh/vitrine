@@ -80,8 +80,24 @@ NSURL *SGLocalWriteMetadata(NSURL *url, NSDictionary<NSString *,NSString *> *nam
         if ([stem hasPrefix:@"."] || stem.length>180 || !stem.length)
             return fail(error,SGL(@"The new file name is not valid."));
         target = [documents() URLByAppendingPathComponent:[stem stringByAppendingPathExtension:url.pathExtension]];
-        if (![target.path isEqualToString:url.path] && [fs fileExistsAtPath:target.path])
-            return fail(error,SGL(@"A file with this name already exists."));
+        // APFS may resolve different Unicode/case spellings to the same physical file.
+        // Do not mistake it for a different track, nor replace another track.
+        struct stat destination = {};
+        if (lstat(target.fileSystemRepresentation, &destination) == 0) {
+            if (destination.st_dev == original.st_dev && destination.st_ino == original.st_ino) target = url;
+            else {
+                // A genuine collision: choose a new name without touching the existing audio.
+                for (NSUInteger n = 2; n <= 10000; n++) {
+                    NSURL *candidate = [documents() URLByAppendingPathComponent:
+                        [[NSString stringWithFormat:@"%@ (%lu)",stem,(unsigned long)n] stringByAppendingPathExtension:url.pathExtension]];
+                    if (![fs fileExistsAtPath:candidate.path] && lstat(candidate.fileSystemRepresentation,&destination) != 0) {
+                        target = candidate; break;
+                    }
+                }
+                if (lstat(target.fileSystemRepresentation,&destination) == 0)
+                    return fail(error,SGL(@"A file with this name already exists."));
+            }
+        }
     }
     // Backup is outside Spotify's scanner. Work only on a separate copy until verified.
     NSURL *support = [fs URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;

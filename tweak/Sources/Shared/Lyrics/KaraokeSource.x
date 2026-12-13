@@ -174,6 +174,11 @@ static void saveOffline(NSString *track, NSArray<SGKaraokeLine *> *lines) {
 // Main queue only. A full cache is emptied but for the track playing, the one up next and those still
 // being asked for; what goes can be asked for again.
 static void keep(NSString *track, NSArray<SGKaraokeLine *> *lines) {
+    BOOL custom = SGImportedLRCLinkedTo(track) != nil;
+    if (custom) {
+        SGLyricsResult *manual=SGImportedLRCFor(track,nil,nil);
+        if (manual.karaokeLines.count) { lines=manual.karaokeLines; SGLyricsSetCredit(track,manual.provider); }
+    }
     if (sg_lyrics.count >= kKeptTracks && !sg_lyrics[track]) {
         NSMutableSet<NSString *> *spared = [sg_asking mutableCopy];
         SPTPlayerState *state = playerState();
@@ -188,7 +193,7 @@ static void keep(NSString *track, NSArray<SGKaraokeLine *> *lines) {
     }
     sg_lyrics[track] = SGKaraokeInTimeOrder(lines);
     if (lines.count) {
-        if (SGRedesignedUI()) saveOffline(track, sg_lyrics[track]);
+        if (SGRedesignedUI() && !custom) saveOffline(track, sg_lyrics[track]);
         translate(track);
     }
     announce(track);
@@ -442,6 +447,10 @@ static void requestLyricsFromSources(NSString *trackID) {
 
 void SGKaraokeRequestLyrics(NSString *trackID) {
     if (!trackID || sg_lyrics[trackID] || [sg_requested containsObject:trackID]) return;
+    if (SGImportedLRCLinkedTo(trackID)) {
+        SGLyricsResult *manual=SGImportedLRCFor(trackID,nil,nil);
+        if (manual.karaokeLines.count) { SGLyricsSetCredit(trackID,manual.provider); keep(trackID,manual.karaokeLines); return; }
+    }
     if (!SGRedesignedUI() || !SGLibraryTrackID(trackID)) {
         requestLyricsFromSources(trackID);
         return;
@@ -652,8 +661,8 @@ static void seen(SPTPlayerState *state) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!SGRedesignedUI() || !SGLibraryTrackID(trackID) || !SGLyricsEnabled()) return;
         NSArray *cached = SGKaraokeLinesForTrack(trackID);
-        if (cached.count) saveOffline(trackID, cached);
-        else SGKaraokeRequestLyrics(trackID);
+        if (cached.count && !SGImportedLRCLinkedTo(trackID)) saveOffline(trackID, cached);
+        else if (!cached.count) SGKaraokeRequestLyrics(trackID);
     });
 }
 
@@ -762,14 +771,14 @@ static void askForPlaying(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:SGImportedLRCDidChangeNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {
         for (NSString *track in [sg_requested setByAddingObjectsFromArray:sg_lyrics.allKeys]) {
-            if (!SGLocalFileIs(track) || [sg_looking containsObject:track]) continue;
+            if (!SGLocalFileIs(track) && ![track isEqual:SGKaraokePlayingTrack()]) continue;
             [sg_lyrics removeObjectForKey:track];
             [sg_requested removeObject:track];
             [sg_asking removeObject:track];
             [sg_losses removeObjectForKey:track];
         }
         NSString *playing = SGKaraokePlayingTrack();
-        if (!SGLocalFileIs(playing)) return;
+        if (!playing.length) return;
         SGKaraokeRequestLyrics(playing);
         announce(playing);
     }];

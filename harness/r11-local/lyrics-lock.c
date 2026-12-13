@@ -4,14 +4,14 @@
 
 static void checkLayout(SGRLyricsLockRect panel) {
     SGRLyricsLockLayout layout = SGRLyricsLockLayoutFor(panel);
-    assert(layout.target.width >= 0 && layout.target.width <= 44);
+    assert(layout.target.width >= 0 && layout.target.width == panel.width);
     assert(layout.target.height >= 0 && layout.target.height <= 44);
     assert(layout.target.x >= panel.x && layout.target.y == panel.y);
     assert(layout.target.x + layout.target.width == panel.x + panel.width);
     assert(layout.target.y + layout.target.height == layout.lines.y);
     assert(layout.lines.height >= 0 && layout.lines.y + layout.lines.height == panel.y + panel.height);
     assert(layout.lines.width == panel.width && layout.lines.x == panel.x);
-    if (panel.width >= 44 && panel.height >= 44) assert(layout.target.width == 44 && layout.target.height == 44);
+    if (panel.width >= 44 && panel.height >= 44) assert(layout.target.width == panel.width && layout.target.height == 44);
 }
 
 int main(void) {
@@ -25,6 +25,7 @@ int main(void) {
     assert(SGRLyricsLockTapCount(SGRLyricsLockGestureFrom(0)) == 2);
     assert(SGRLyricsLockTapCount(SGRLyricsLockGestureFrom(1)) == 3);
     assert(SGRLyricsLockTapCount(SGRLyricsLockGestureFrom(2)) == 0);
+    assert(SGRLyricsLockTapCount(SGRLyricsLockGestureFrom(3)) == 1);
     checkLayout((SGRLyricsLockRect){0, 220, 402, 330}); // portrait, controls visible
     checkLayout((SGRLyricsLockRect){0, 59, 402, 749}); // portrait, only lyrics
     checkLayout((SGRLyricsLockRect){340, 0, 464, 390}); // landscape column

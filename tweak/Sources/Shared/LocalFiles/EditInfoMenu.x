@@ -58,7 +58,8 @@ static NSString *trimmed(NSString *text) {
 @end
 
 @implementation SGLocalFileEditor {
-    NSString *_uri;
+    NSString *_uri, *_artworkDraft;
+    BOOL _artworkDirty;
     NSURL *_directFile;
     UISwitch *_renameFile;
     BOOL _writing;
@@ -79,6 +80,7 @@ static NSString *trimmed(NSString *text) {
 - (instancetype)initWithURI:(NSString *)uri file:(NSURL *)url metadata:(NSDictionary *)metadata {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
     _uri = [uri copy];
+    _artworkDraft=SGLocalFileArtworkDraft(uri);
     _directFile = url;
     _tags = metadata ?: SGLocalFileTags(uri) ?: @{};
     NSMutableDictionary *shown = [_tags mutableCopy];
@@ -183,6 +185,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (BOOL)isDirty {
+    if (_artworkDirty) return YES;
     if ((_renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension ?: @""] isEqual:_directFile.lastPathComponent]) || _coverChange != SGCoverKept) return YES;
     for (NSUInteger i = 0; i < _fields.count; i++) {
         if (![[self effectiveName:i] isEqualToString:_shown[fieldKeys()[i]] ?: @""]) return YES;
@@ -257,6 +260,9 @@ static NSString *trimmed(NSString *text) {
 #pragma mark - the actions
 
 - (void)restore {
+    SGLocalFileArtworkFinish(_artworkDraft,nil,NO);
+    _artworkDraft=SGLocalFileArtworkDraft(_uri); _artworkDirty=NO;
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
     for (NSUInteger i = 0; i < _fields.count; i++) _fields[i].text = _tags[fieldKeys()[i]];
     [self.view endEditing:YES];
     if (_directFile) {
@@ -268,10 +274,18 @@ static NSString *trimmed(NSString *text) {
 - (void)save {
     [self.view endEditing:YES];
     if (!_directFile) {
+        if (_artworkDirty) SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
         SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? _cover : nil, _coverChange != SGCoverRemoved);
         [self dismissViewControllerAnimated:YES completion:nil]; return;
     }
     if (_writing) return;
+    BOOL onlyArtwork=_artworkDirty && _coverChange==SGCoverKept;
+    for (NSUInteger i=0;i<_fields.count;i++) if (![[self effectiveName:i] isEqual:(_shown[fieldKeys()[i]]?:@"")]) onlyArtwork=NO;
+    if (_renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension?:@""] isEqual:_directFile.lastPathComponent]) onlyArtwork=NO;
+    if (onlyArtwork) {
+        SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
+        [self dismissViewControllerAnimated:YES completion:nil];return;
+    }
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:SGL(@"Write directly to audio file?")
         message:[NSString stringWithFormat:SGL(@"%@ will be backed up before writing. Spotify may treat edited tags as a new track; its playlist links may need updating."),_directFile.lastPathComponent]
         preferredStyle:UIAlertControllerStyleAlert];
@@ -301,6 +315,7 @@ static NSString *trimmed(NSString *text) {
             } else if (result && SGLocalFileIs(self->_uri)) {
                 SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
             }
+            if (result && self->_artworkDirty) SGLocalFileArtworkFinish(self->_artworkDraft,self->_uri?:newURI,YES);
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(result ? @"Audio file updated" : @"Could not edit audio file")
                 message:result ? SGL(@"The tags have been written and verified. Close and reopen Spotify so it scans the file again. The original backup is kept on this device.") : (error.localizedDescription ?: SGL(@"The original was not changed."))
                 preferredStyle:UIAlertControllerStyleAlert];
@@ -387,7 +402,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section==1 && SGLocalFileIs(_uri)) return 4;
+    if (section==1 && SGLocalFileIs(_uri)) return 3;
     return section == 0 ? (NSInteger)_fields.count : 1;
 }
 
@@ -401,8 +416,8 @@ static NSString *trimmed(NSString *text) {
     if (indexPath.section == 1) {
         if (indexPath.row==0) return _coverCell;
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        cell.textLabel.text=indexPath.row==2?@"Artwork ảnh tĩnh":SGL(indexPath.row==1?@"Personal video artwork":@"Add or import lyrics");
-        cell.detailTextLabel.text=indexPath.row==1?SGLocalFileVideoURL(_uri).lastPathComponent:indexPath.row==2?SGLocalFileStaticArtworkURL(_uri).lastPathComponent:SGImportedLRCLinkedTo(_uri);
+        cell.textLabel.text=SGL(indexPath.row==1?@"Personal artwork":@"Add or import lyrics");
+        cell.detailTextLabel.text=indexPath.row==1?(SGLocalFileVideoURL(_artworkDraft)?SGL(@"Video artwork"):SGLocalFileStaticArtworkURL(_artworkDraft)?SGL(@"Photo artwork"):nil):SGImportedLRCLinkedTo(_uri);
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; return cell;
     }
     if (indexPath.section == 2) return _restoreCell;
@@ -433,16 +448,22 @@ static NSString *trimmed(NSString *text) {
     if (indexPath.section == 0) [_fields[(NSUInteger)indexPath.row] becomeFirstResponder];
     if (indexPath.section == 1 && indexPath.row==1) {
         __weak typeof(self) weakSelf=self;
-        SGLocalFilePickVideo(self,_uri,^{ [weakSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone]; });
+        SGLocalFilePickArtwork(self,_artworkDraft,^{
+            typeof(self) strongSelf=weakSelf;
+            if(!strongSelf)return;
+            strongSelf->_artworkDirty=YES;
+            [strongSelf changed];
+            [strongSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
+        });
     }
-    if (indexPath.section == 1 && indexPath.row==2) {
-        __weak typeof(self) weakSelf=self;
-        SGLocalFilePickStaticArtwork(self,_uri,^{[weakSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];});
-    }
-    if (indexPath.section == 1 && indexPath.row==3) SGLocalFilePresentLyricsEditor(self,_uri);
+    if (indexPath.section == 1 && indexPath.row==2) SGLocalFilePresentLyricsEditor(self,_uri);
     if (indexPath.section == 2) [self restore];
 }
 
+- (void)dealloc {
+    NSString *draft=_artworkDraft;
+    if (draft) dispatch_async(dispatch_get_main_queue(),^{SGLocalFileArtworkFinish(draft,nil,NO);});
+}
 @end
 
 static UIViewController *topOf(UIViewController *presenter) {

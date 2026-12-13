@@ -53,7 +53,8 @@ CGRect SGRLyricsLockTargetRect(CGRect lyricsRect) {
     UILongPressGestureRecognizer *_hold;
     SGRLyricsControlMode _mode;
     SGRLyricsLockGesture _gesture;
-    BOOL _indicator, _configured;
+    BOOL _indicator, _configured, _autoHide;
+    NSUInteger _hideGeneration;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -68,8 +69,8 @@ CGRect SGRLyricsLockTargetRect(CGRect lyricsRect) {
     _glyph.contentMode = UIViewContentModeCenter;
     _glyph.tintColor = UIColor.whiteColor;
     _glyph.userInteractionEnabled = NO;
-    _glyph.frame = self.bounds;
-    _glyph.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _glyph.frame = CGRectMake(MAX(0,self.bounds.size.width-44),0,MIN(44,self.bounds.size.width),self.bounds.size.height);
+    _glyph.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleHeight;
     [self addSubview:_glyph];
     _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)];
     _hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)];
@@ -81,6 +82,24 @@ CGRect SGRLyricsLockTargetRect(CGRect lyricsRect) {
     [self addGestureRecognizer:_hold];
     [self refresh];
     return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _glyph.frame = CGRectMake(MAX(0,self.bounds.size.width-44),0,MIN(44,self.bounds.size.width),self.bounds.size.height);
+}
+
+- (void)revealIndicator {
+    NSUInteger generation = ++_hideGeneration;
+    BOOL shown = SGFlag(SGRKeyLyricsControlIndicator,YES);
+    _glyph.alpha = shown ? .7 : 0;
+    if (!shown || !SGFlag(SGRKeyLyricsControlAutoHide,NO)) return;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_hideGeneration != generation) return;
+        [UIView animateWithDuration:.2 animations:^{ strongSelf->_glyph.alpha=0; }];
+    });
 }
 
 - (void)refresh {
@@ -106,13 +125,16 @@ CGRect SGRLyricsLockTargetRect(CGRect lyricsRect) {
         self.accessibilityValue = SGL(mode == SGRLyricsControlsAutomatic ? @"Automatic" :
             mode == SGRLyricsControlsHidden ? @"Lyrics only" : @"Always visible");
     }
-    if (!_configured || indicator != _indicator) _glyph.alpha = indicator ? 0.7 : 0;
+    BOOL autoHide = SGFlag(SGRKeyLyricsControlAutoHide,NO);
+    if (!_configured || indicator != _indicator || autoHide != _autoHide || mode != _mode) [self revealIndicator];
+    _autoHide = autoHide;
     // Only the glyph is transparent. The dedicated touch target still exists.
     _gesture = gesture; _mode = mode; _indicator = indicator; _configured = YES;
 }
 
 - (void)trigger {
     if (!self.window || self.hidden || !self.activated) return;
+    [self revealIndicator];
     self.activated();
     [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
 }

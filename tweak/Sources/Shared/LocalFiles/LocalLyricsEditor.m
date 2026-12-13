@@ -21,7 +21,11 @@
     else if (saved.length) { _text.text=saved; _mode.selectedSegmentIndex=1; }
     UIButton *files=[UIButton buttonWithType:UIButtonTypeSystem];[files setTitle:SGL(@"Choose from Files") forState:UIControlStateNormal];[files addTarget:self action:@selector(pick) forControlEvents:UIControlEventTouchUpInside];
     UILabel *help=[UILabel new];help.text=SGL(@"Paste lyrics, or import a TXT or LRC file. Select the timestamp format before saving.");help.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];help.numberOfLines=0;help.textColor=UIColor.secondaryLabelColor;
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[_mode,help,files,_text]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:stack];
+    UIButton *remove=[UIButton buttonWithType:UIButtonTypeSystem];
+    [remove setTitle:SGL(@"Delete custom lyrics") forState:UIControlStateNormal];
+    [remove setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
+    [remove addTarget:self action:@selector(removeLyrics) forControlEvents:UIControlEventTouchUpInside]; remove.hidden=!existing;
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[_mode,help,files,_text,remove]];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:stack];
     UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[[stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:16],[stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],[stack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-16]]];
 }
@@ -30,7 +34,17 @@
     UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not import the file") message:message preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];
 }
+- (void)removeLyrics {
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Delete custom lyrics") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Delete") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        if (SGDeleteLinkedLyrics(self->_uri)) [self dismissViewControllerAnimated:YES completion:nil];
+        else [self alert:SGL(@"Could not delete custom lyrics")];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
 - (void)save {
+    if (![_text.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length && SGLocalLyricsLinkedURL(_uri)) { [self removeLyrics]; return; }
     NSError *error=nil;
     if (SGImportLocalLyricsText(_text.text,_uri,(SGLocalLyricsPasteMode)_mode.selectedSegmentIndex,&error)) [self dismissViewControllerAnimated:YES completion:nil];
     else [self alert:error.localizedDescription];
@@ -50,7 +64,7 @@
 }
 @end
 void SGLocalFilePresentLyricsEditor(UIViewController *presenter,NSString *uri) {
-    if (!presenter || !SGLocalFileIs(uri))return;
+    if (!presenter || !(SGLocalFileIs(uri) || [uri hasPrefix:@"spotify:track:"]))return;
     UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:[[SGLocalLyricsEditor alloc]initWithURI:uri]];
     nav.modalPresentationStyle=UIModalPresentationFormSheet;SGPresentDark(nav);[presenter presentViewController:nav animated:YES completion:nil];
 }
