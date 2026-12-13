@@ -36,7 +36,8 @@ jobs:
         run: |
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           changed='tweak/Sources/Shared/Sing/SGSingEngine.m
-          tweak/Sources/Shared/Sing/SingSettings.m'
+          tweak/Sources/Shared/Sing/SingSettings.m
+          tweak/Sources/Native/Playlist/PlaylistSettings.m'
           failure=0
           while IFS= read -r path; do
             [[ -n "$path" ]] || continue
@@ -82,20 +83,75 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Fingerprint TagLib source and toolchain
+        id: taglib-key
+        run: |
+          set -euo pipefail
+          {
+            git -C vendor/taglib-src rev-parse HEAD
+            git -C vendor/taglib-src submodule status --recursive
+            uname -m
+            sw_vers -buildVersion
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-build-version
+            xcrun --sdk iphoneos --show-sdk-build-version
+            xcrun clang++ --version
+            cmake --version
+            shasum -a 256 .github/workflows/vitrine-beta21-syna-r6.yml
+          } > "$RUNNER_TEMP/taglib-cache-inputs"
+          key="syna-taglib-v1-$(shasum -a 256 "$RUNNER_TEMP/taglib-cache-inputs" | awk '{print $1}')"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore exact TagLib build cache
+        id: taglib-cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            vendor/taglib-host
+            vendor/taglib-ios
+          key: ${{ steps.taglib-key.outputs.key }}
+
       - name: Build and test TagLib on macOS and iPhone
         timeout-minutes: 45
+        env:
+          TAGLIB_CACHE_HIT: ${{ steps.taglib-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           command -v ffmpeg >/dev/null || sudo /opt/local/bin/port -N install ffmpeg
-          cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
-          cmake --build /tmp/taglib-host --parallel 4
-          cmake --install /tmp/taglib-host
+          if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-host/lib/libtag.a || ! -f vendor/taglib-host/include/taglib/tag.h ]] ||
+             ! xcrun lipo -verify_arch "$(uname -m)" vendor/taglib-host/lib/libtag.a; then
+            echo "Building host TagLib from source"
+            cmake -S vendor/taglib-src -B /tmp/taglib-host -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-host"
+            cmake --build /tmp/taglib-host --parallel 4
+            cmake --install /tmp/taglib-host
+          else
+            echo "Reusing verified host TagLib archive"
+          fi
           bash harness/local-metadata/check.sh "$PWD/vendor/taglib-host"
-          cmake -S vendor/taglib-src -B /tmp/taglib-ios -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
-          cmake --build /tmp/taglib-ios --parallel 4
-          cmake --install /tmp/taglib-ios
+          if [[ "$TAGLIB_CACHE_HIT" != true || ! -s vendor/taglib-ios/lib/libtag.a || ! -f vendor/taglib-ios/include/taglib/tag.h ]] ||
+             ! xcrun lipo -verify_arch arm64 vendor/taglib-ios/lib/libtag.a; then
+            echo "Building iPhone TagLib from source"
+            cmake -S vendor/taglib-src -B /tmp/taglib-ios -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
+            cmake --build /tmp/taglib-ios --parallel 4
+            cmake --install /tmp/taglib-ios
+          else
+            echo "Reusing verified iPhone TagLib archive"
+          fi
           test -s vendor/taglib-ios/lib/libtag.a
+          xcrun lipo -verify_arch "$(uname -m)" vendor/taglib-host/lib/libtag.a
+          xcrun lipo -verify_arch arm64 vendor/taglib-ios/lib/libtag.a
           xcrun --sdk iphoneos clang++ -fsyntax-only -std=c++17 -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -Itweak/Sources -Ivendor/taglib-ios/include -DTAGLIB_STATIC tweak/Sources/Shared/LocalFiles/SGLocalMetadata.mm
+
+      - name: Save verified TagLib build cache
+        if: steps.taglib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            vendor/taglib-host
+            vendor/taglib-ios
+          key: ${{ steps.taglib-key.outputs.key }}
 
       - name: Prepare the split-build flag resource loader and host metadata
         run: |

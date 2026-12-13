@@ -1,4 +1,5 @@
 #import "Settings/SGModPage.h"
+#import "Core/SGLanguage.h"
 #import "Playlist.h"
 
 UIViewController *SGPlaylistSettingsPage(void) {
