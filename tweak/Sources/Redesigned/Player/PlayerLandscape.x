@@ -18,6 +18,7 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
 #import "Player.h"
+#import "SGRLyricsControlsLock.h"
 
 static const CGFloat kSide = 32, kCoverGap = 16, kControlSide = 44, kColumnShare = 0.38;
 // The title and the controls beside the cover of a track without lines.
@@ -36,7 +37,7 @@ static void coverWith(UIWindow *window) {
 
 #pragma mark - the screen
 
-@interface SGRLandscapeLyricsController : UIViewController <SGPlayerStateObserver>
+@interface SGRLandscapeLyricsController : UIViewController <SGPlayerStateObserver, UIGestureRecognizerDelegate>
 @end
 
 // Leave kept controls and their interactive descendants reachable while the background wakes the rest.
@@ -62,11 +63,13 @@ static void coverWith(UIWindow *window) {
     UIButton *_play, *_close;
     UIView *_stage;   // the lines' own view: the karaoke view dims every sibling it has
     SGRKaraokeView *_lyrics;
+    SGRLyricsControlsLockView *_lockTarget;
     NSTimer *_rest;
     UITapGestureRecognizer *_hide;   // only while the controls are up
     SGRLandscapeWakeView *_shield;                 // only while they are not: the touch that brings them back
     BOOL _controlsResting;
     BOOL _bare;                      // the track playing has no lines: the cover takes the screen
+    SGRLyricsControlMode _appliedControlMode;
 }
 
 // Portrait once the screen is on its way out, or the scene could not turn back while it fades.
@@ -161,8 +164,16 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     [_stage addSubview:_lyrics];
     __weak SGRLandscapeLyricsController *weakSelf = self;
     _lyrics.browsingBegan = ^(BOOL onward) { [weakSelf rest]; };
+    _lockTarget = [[SGRLyricsControlsLockView alloc] initWithFrame:CGRectZero];
+    _lockTarget.activated = ^{
+        SGRLandscapeLyricsController *page = weakSelf;
+        if (!page || page->_bare) return;
+        SGRLyricsControlToggle(page->_controlsResting);
+    };
+    [self.view addSubview:_lockTarget];
 
     _hide = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(rest)];
+    _hide.delegate = self;
     [self.view addGestureRecognizer:_hide];
     _shield = [[SGRLandscapeWakeView alloc] initWithFrame:self.view.bounds];
     _shield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -175,8 +186,14 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(artworkChanged)
                                                name:SGRNowPlayingArtworkDidChangeNotification object:nil];
     // The shield is hidden from VoiceOver, so turning it on brings the controls back and keeps them.
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(wake)
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lockChanged:)
                                                name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lockChanged:)
+                                               name:SGRLyricsControlLockDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lockChanged:)
+                                               name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lockChanged:)
+                                               name:UIApplicationDidBecomeActiveNotification object:nil];
 }
 
 - (void)dealloc {
@@ -215,7 +232,11 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     _artist.frame = CGRectMake(left, CGRectGetMaxY(_title.frame), infoWidth - kControlSide, artistHeight);
     _controls.frame = CGRectMake(left + infoWidth * 0.1, textTop + textReserve, infoWidth * 0.8, controlsHeight);
     CGFloat linesLeft = left + infoWidth + kSide;
-    _stage.frame = CGRectMake(linesLeft, CGRectGetMinY(safe), CGRectGetMaxX(safe) - linesLeft, safe.size.height);
+    CGRect lines = CGRectMake(linesLeft, CGRectGetMinY(safe), MAX(0, CGRectGetMaxX(safe) - linesLeft), safe.size.height);
+    _stage.frame = SGRLyricsLockContentRect(lines);
+    CGRect target = SGRLyricsLockTargetRect(lines);
+    if (!CGRectEqualToRect(_lockTarget.frame, target)) _lockTarget.frame = target;
+    if (_lockTarget.hidden != _bare) _lockTarget.hidden = _bare;
     _lyrics.frame = _stage.bounds;
     if (!_bare) return;
 
@@ -235,7 +256,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    [self restartRest];
+    [self applyControlLock];
 }
 
 // The window comes up clear and fades in as the scene turns, so the screen is never seen laid out upright.
@@ -288,8 +309,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
         done(YES);
     }
     // Without lines there is nothing to read past the controls, so they stay.
-    if (bare) [self wake];
-    else [self restartRest];
+    [self applyControlLock];
 }
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
@@ -303,8 +323,10 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
     _field.motionHeld = state.isPaused;
     // A pause brings the controls back and keeps them; playing again, from here or anywhere, starts the
     // clock. The tap on the play button cannot: the state saying so arrives a beat after it.
-    if (state.isPaused) [self setControlsShown:YES];
-    else if (!_rest && !_shield.superview) [self restartRest];
+    if (SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) {
+        if (state.isPaused) [self setControlsShown:YES];
+        else if (!_rest && !_shield.superview) [self restartRest];
+    }
 }
 
 #pragma mark - controls
@@ -344,19 +366,55 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
 
 // The lines on their own, unless VoiceOver needs the controls to be there.
 - (void)rest {
-    if (!_bare && !UIAccessibilityIsVoiceOverRunning()) [self setControlsShown:NO];
+    if (SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored()) && !_bare && !UIAccessibilityIsVoiceOverRunning())
+        [self setControlsShown:NO];
 }
 
 - (void)wake {
-    [self setControlsShown:YES];
+    if (SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) [self setControlsShown:YES];
+}
+
+// The root's automatic single tap must not fire on the first tap of a double
+// or triple tap in the separate lock target.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    if (recognizer != _hide) return YES;
+    if (!SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) return NO;
+    for (UIView *view = touch.view; view; view = view.superview) if (view == _lockTarget) return NO;
+    return YES;
+}
+
+- (void)lockChanged:(NSNotification *)note {
+    // A resign-active or VoiceOver event is a temporary safety override, not a
+    // change to the saved lock. Reapply it when the screen is usable again.
+    if ([note.name isEqualToString:UIApplicationWillResignActiveNotification]) {
+        [self setControlsShown:YES];
+        [_rest invalidate];
+        _rest = nil;
+    } else [self applyControlLock];
+}
+
+- (void)applyControlLock {
+    SGRLyricsControlMode mode = SGRLyricsControlModeStored();
+    BOOL automatic = SGRLyricsControlsUseAutomatic(mode);
+    BOOL forceVisible = _bare || UIAccessibilityIsVoiceOverRunning() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+        (automatic && SGPlayerState().isPaused);
+    BOOL changed = mode != _appliedControlMode;
+    BOOL hidden = SGRLyricsControlsShouldHide(mode, changed && automatic ? NO : _controlsResting, forceVisible);
+    _appliedControlMode = mode;
+    [_lockTarget refresh];
+    [self setControlsShown:!hidden];
 }
 
 - (void)setControlsShown:(BOOL)shown {
     [_rest invalidate];
     _rest = nil;
     _controlsResting = !shown;
-    _hide.enabled = shown;
-    if (shown) [_shield removeFromSuperview];
+    BOOL automatic = SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored());
+    _hide.enabled = shown && automatic && !_bare;
+    // In a manually hidden layout, a scroll/tap must reach the actual lines.
+    // Only the automatic mode needs the full-screen wake shield.
+    if (shown || !automatic) [_shield removeFromSuperview];
     else if (!_shield.superview) {
         _shield.frame = self.view.bounds;
         [self.view addSubview:_shield];
@@ -373,6 +431,7 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
         self->_close.alpha = shown || keepClose;
         self->_lyrics.extrasHidden = !shown && !keepExtras;
         NSMutableArray *reachable = [NSMutableArray array];
+        [reachable addObject:self->_lockTarget];
         if (keepPlayback) [reachable addObject:self->_controls];
         if (keepClose) [reachable addObject:self->_close];
         if (keepExtras) [reachable addObjectsFromArray:self->_lyrics.extraControlViews];
@@ -386,7 +445,9 @@ static UIButton *controlButton(NSString *symbol, CGFloat size, NSString *label, 
 - (void)restartRest {
     [_rest invalidate];
     _rest = nil;
-    if (_bare || SGRLyricsHideMode() == SGRLyricsHideOff || SGPlayerState().isPaused || UIAccessibilityIsVoiceOverRunning()) return;
+    if (!SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored()) || _bare || SGRLyricsHideMode() == SGRLyricsHideOff ||
+        SGPlayerState().isPaused || UIAccessibilityIsVoiceOverRunning() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     __weak SGRLandscapeLyricsController *weakSelf = self;
     _rest = [NSTimer scheduledTimerWithTimeInterval:kLandscapeRest repeats:NO block:^(NSTimer *timer) {
         // A sheet over the lines (a line's meanings) keeps them up, and the clock runs again behind it.

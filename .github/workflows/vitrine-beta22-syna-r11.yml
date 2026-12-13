@@ -71,18 +71,22 @@ jobs:
             tweak/Sources/Shared/LocalFiles/LocalLyricsEditor.m
             tweak/Sources/Shared/LocalFiles/LocalDefaults.m
             tweak/Sources/Shared/LocalFiles/SGLocalArchive.mm
+            tweak/Sources/Shared/LocalFiles/SGLocalR11Contract.m
             tweak/Sources/Shared/LocalFiles/EditInfoMenu.x
             tweak/Sources/Shared/LocalFiles/LocalFileInfo.x
             tweak/Sources/Shared/AnimatedArtwork/LockScreenMotion.x
             tweak/Sources/Shared/AnimatedArtwork/SGMotionFollower.m
             tweak/Sources/Shared/AnimatedArtwork/SGMotionClip.m
             tweak/Sources/Redesigned/Player/PlayerLyrics.x
+            tweak/Sources/Redesigned/Player/PlayerLandscape.x
+            tweak/Sources/Redesigned/Player/SGRLyricsControlsLock.m
             tweak/Sources/Redesigned/Player/PlayerFooter.x
             tweak/Sources/Redesigned/Player/PlayerMotion.x
             tweak/Sources/Redesigned/Player/PlayerMenu.m
             tweak/Sources/Redesigned/Player/PlayerSettings.m
             tweak/Sources/Redesigned/Player/SGRShareLyrics.x
             tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+            tweak/Sources/App/Pages.m
           )
           failure=0
           for path in "${files[@]}"; do
@@ -106,8 +110,27 @@ jobs:
           done
           exit "$failure"
 
-      - name: Check R11 portable timestamp and ZIP fixtures
-        run: bash harness/r11-local/check.sh
+      - name: Check the R11 binary contract before the full link
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          proof="$RUNNER_TEMP/r11-preflight/local-contract.o"
+          xcrun --sdk iphoneos clang -c -Os -fobjc-arc -target arm64-apple-ios16.0 -isysroot "$sdk" \
+            -Itweak/Sources tweak/Sources/Shared/LocalFiles/SGLocalR11Contract.m -o "$proof"
+          xcrun --sdk iphoneos nm -u "$proof" | awk '{print $NF}' > "$RUNNER_TEMP/r11-contract-refs"
+          strings -a "$proof" > "$RUNNER_TEMP/r11-contract-strings"
+          for symbol in SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata; do
+            if ! grep -Fx "_$symbol" "$RUNNER_TEMP/r11-contract-refs" || ! grep -Fx "$symbol" "$RUNNER_TEMP/r11-contract-strings"; then
+              echo "::error::R11 contract is missing a real link reference and label for $symbol"
+              exit 1
+            fi
+          done
+
+      - name: Check R11 portable timestamp, lyrics lock and ZIP fixtures
+        run: |
+          bash scripts/check-layers.sh tweak/Sources
+          python3 scripts/check-languages.py tweak/Sources
+          bash harness/r11-local/check.sh
 
       - name: Install tools
         timeout-minutes: 35
@@ -251,10 +274,13 @@ jobs:
           dpkg-deb -x out/components/Vitrine.deb out/verify
           dylib="$(find out/verify -name spotifyglass.dylib -print -quit)"
           test -n "$dylib"
-          strings "$dylib" > "$RUNNER_TEMP/r11-strings"
-          grep -F 'Vitrine Beta 22 SYNA R11' "$RUNNER_TEMP/r11-strings"
-          grep -F 'SGLocalFileArchiveExport' "$RUNNER_TEMP/r11-strings"
-          grep -F 'SGLocalFileShowDefaults' "$RUNNER_TEMP/r11-strings"
+          strings -a "$dylib" > "$RUNNER_TEMP/r11-strings"
+          for marker in 'Vitrine Beta 22 SYNA R11' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2; do
+            if ! grep -F "$marker" "$RUNNER_TEMP/r11-strings"; then
+              echo "::error::R11 stripped binary is missing $marker"
+              exit 1
+            fi
+          done
           test -f out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity
           test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
           cp vendor/taglib-src/COPYING.MPL out/components/TagLib-LICENSE.txt || cp vendor/taglib-src/COPYING.LGPL out/components/TagLib-LICENSE.txt

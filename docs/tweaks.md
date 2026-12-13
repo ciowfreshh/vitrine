@@ -712,7 +712,19 @@ Redesigned:
                   fades a few seconds after the last touch and the lines take the whole safe area until a tap where
                   the rest was or a scroll back; set
                   to Keep the title, only the controls under the title row and the lyrics' own button fade and the
-                  lines grow down into their room): lines sung over each other lit together, the stack moving on
+                  lines grow down into their room). SYNA R11 adds a separate lyrics control lock in the Lyrics
+                  settings: Automatic keeps the old timer and scroll behaviour; Always visible and Lyrics only
+                  pin the controls until explicitly changed. A 44pt target in a reserved strip at the top right
+                  of the lyrics panel toggles the two locked modes using the selected two-tap, three-tap (default)
+                  or hold gesture. Only the target's glyph can be hidden, so its touch area always stays reachable.
+                  It is outside the lyrics view and the artwork's gesture grid: a tap or hold on a line still seeks
+                  or shares it. Manual modes don't run the auto-hide clock or wake on a scroll; a pause doesn't
+                  undo a lock. VoiceOver and application lifecycle can temporarily bring controls back without
+                  changing the saved lock. Landscape has the same lock and honours its existing individual Always
+                  visible options; there is no wake shield covering the lines while manually hidden. The portable
+                  lock decisions and gesture preferences are checked in harness/r11-local/lyrics-lock.c. The
+                  iPhone SDK preflight compiles both screens, but live touch and orientation checks need a device.
+                  The lyrics themselves: lines sung over each other lit together, the stack moving on
                   once the first is sung out; an instrumental break of 7 s or more held by three dots
                   that breathe and fill over its length on a Core Animation timeline laid against the song's clock; and
                   a line's pronunciation (under the words it spells) and translation, switched on from a glass button in

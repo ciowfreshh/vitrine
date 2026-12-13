@@ -34,6 +34,7 @@
 #import "Shared/Player/SGLastTrack.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Player.h"
+#import "SGRLyricsControlsLock.h"
 
 // The card's height as a share of its width, kept between the two bounds.
 static const CGFloat kCardAspect = 0.5, kCardMinHeight = 168, kCardMaxHeight = 220;
@@ -338,7 +339,21 @@ SGModRow *SGRLyricsHideRow(void) {
     SGModRow *row = SGChoiceRow(@"Hide the controls", @"A few seconds after the last touch, the lyrics take the room",
                                 SGRKeyLyricsAutoHide, @[@"Off", @"Everything", @"Keep the title"], SGRLyricsHideMode());
     row.choiceNotes = @[SGL(@"The controls stay"), SGL(@"The lyrics take the whole player"), SGL(@"The cover, the title and the top row stay; in landscape, the title")];
+    row.visible = ^BOOL { return SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored()); };
     return row;
+}
+
+SGModSection *SGRLyricsControlsLockSection(void) {
+    SGModRow *mode = SGChoiceRow(@"Control visibility", nil, SGRKeyLyricsControlLock,
+        @[@"Automatic", @"Always visible", @"Lyrics only"], SGRLyricsControlsAutomatic);
+    SGModRow *gesture = SGChoiceRow(@"Lock gesture", nil, SGRKeyLyricsControlGesture,
+        @[@"Tap twice", @"Tap three times", @"Press and hold"], SGRLyricsLockTripleTap);
+    SGModRow *indicator = SGSwitchRow(@"Show lock icon", @"The lock area remains active even when the icon is hidden.", SGRKeyLyricsControlIndicator);
+    mode.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
+    gesture.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
+    indicator.changed = ^(__unused BOOL on) { SGRLyricsControlLockChanged(); };
+    return SGNotedSection(@"Lyrics control lock", @[mode, gesture, indicator],
+        @"Use the separate lock area at the top right of the lyrics. Seeking, scrolling and sharing lines still work. Landscape keeps its own always-visible options.");
 }
 
 NSString *const SGRKeyLandscapeCenteredCover = @"spotifyglass.redesign.landscape.centeredCover";

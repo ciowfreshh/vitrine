@@ -129,6 +129,7 @@ SGRLyricsHide SGRLyricsHideMode(void);
 @class SGModRow, SGModSection;
 // The Lyrics page's choice of it (PlayerSettings.m).
 SGModRow *SGRLyricsHideRow(void);
+SGModSection *SGRLyricsControlsLockSection(void);
 SGModSection *SGRLandscapeLyricsSection(void);
 extern NSString *const SGRKeyLandscapeCenteredCover, *const SGRKeyLandscapeKeepTitle,
     *const SGRKeyLandscapeKeepArtist, *const SGRKeyLandscapeKeepClose, *const SGRKeyLandscapeKeepPlayback,
