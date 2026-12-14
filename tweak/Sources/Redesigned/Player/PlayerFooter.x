@@ -521,7 +521,7 @@ static BOOL takeConnectImage(UIImageView *drawn) {
 // tells the stand-in; the clear image set back in reports too, and stops there. Each pass looks too, at the cost of a
 // compare, for a view the image cannot be watched on. The glyph is worked out again only when Spotify's image, the route
 // (reapplyRouteSymbols) or the device's name changes; the name is a change key only, so a pass costs one compare.
-static void standInForConnect(UIImageView *drawn, NSString *connectName) {
+static void standInForConnect(UIImageView *drawn, NSString *connectName, UIView *miniBar) {
     if (SGRPlayerSpotifyIcons()) return;
     ensureRouteObserver();
     BOOL made = objc_getAssociatedObject(drawn, &kStandInKey) != nil;
@@ -534,8 +534,14 @@ static void standInForConnect(UIImageView *drawn, NSString *connectName) {
     if (!glyph) return;
     if (![sg_connectViews containsObject:drawn]) [sg_connectViews addObject:drawn];
     BOOL handled = takeConnectImage(drawn);
-    if (!made) SGRObserveImage(drawn, ^(UIImageView *view) { takeConnectImage(view); });
-    if (!handled && (!made || nameChanged || !connectName)) {
+    if (!made && miniBar) {
+        __weak UIView *weakBar = miniBar;
+        SGRObserveImage(drawn, ^(UIImageView *view) {
+            if (view.image != objc_getAssociatedObject(view, &kClearKey))
+                SGRPlayerAppleMiniConnectIn(weakBar);
+        });
+    } else if (!made) SGRObserveImage(drawn, ^(UIImageView *view) { takeConnectImage(view); });
+    if (!handled && (!made || nameChanged || (!miniBar && !connectName))) {
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
         UIColor *ink = objc_getAssociatedObject(drawn, &kConnectInkKey);
         applyConnectSymbol(drawn, glyph, lit, ink, made && nameChanged, nameChanged && lit && SGEnabled(SGRKeyPlayerLitDevice));
@@ -592,13 +598,25 @@ static UIView *connectGlyphIn(UIView *holder) {
     });
 }
 
+// Spotify lays out the compact player while building its tab hierarchy. Query
+// the route and change the glyph only after UIKit has returned from that pass.
 void SGRPlayerAppleMiniConnectIn(UIView *bar) {
-    if (!bar || SGRPlayerSpotifyIcons()) return;
-    static char kMiniConnectKey;
-    UIView *connect = SGRFindByIdentifier(bar, @"Components.ConnectButtonOutputSwitcher", &kMiniConnectKey);
-    if (!connect) return;
-    UIImageView *image = (UIImageView *)connectGlyphIn(connect);
-    if ([image isKindOfClass:UIImageView.class]) standInForConnect(image, nil);
+    static char kMiniConnectKey, kPending;
+    if (!bar.window || SGRPlayerSpotifyIcons() || objc_getAssociatedObject(bar, &kPending)) return;
+    objc_setAssociatedObject(bar, &kPending, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakBar = bar;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *live = weakBar;
+        if (!live) return;
+        UIWindowScene *scene = live.window.windowScene;
+        if (scene && scene.activationState == UISceneActivationStateForegroundActive && !live.hidden) {
+            UIView *connect = SGRFindByIdentifier(live, @"Components.ConnectButtonOutputSwitcher", &kMiniConnectKey);
+            UIImageView *image = connect ? (UIImageView *)connectGlyphIn(connect) : nil;
+            if ([image isKindOfClass:UIImageView.class] && image.window == live.window &&
+                !CGRectIsEmpty(image.bounds)) standInForConnect(image, connect.accessibilityLabel, live);
+        }
+        objc_setAssociatedObject(live, &kPending, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
 }
 
 // Connect is Spotify's control as wide as the device's name, with the glyph near its leading edge. With the
@@ -661,7 +679,7 @@ UIView *SGRPlayerConnectGlyphIn(UIView *host, UIView *connect) {
         }
     });
     if (!connectName && connect.accessibilityLabel.length > 0) connectName = connect.accessibilityLabel;
-    if (glyph) standInForConnect((UIImageView *)glyph, connectName);
+    if (glyph) standInForConnect((UIImageView *)glyph, connectName, nil);
     return glyph;
 }
 

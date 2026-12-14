@@ -766,7 +766,7 @@ static CGRect trackFrame(UIView *bar, UIView *card, UIView *strip, CGRect stripF
     return frame.size.height < 30 || frame.size.width < 100 ? CGRectNull : frame;
 }
 
-static void styleNowPlayingBar(UIViewController *container) {
+static void applyBarStyle(UIViewController *container) {
     if (inPresented(container) || (container.isViewLoaded && inSheet(container.view))) {
         UIVisualEffectView *pane = objc_getAssociatedObject(container.view, &kGlassKey);
         if (pane) [pane removeFromSuperview];
@@ -824,9 +824,9 @@ static void styleNowPlayingBar(UIViewController *container) {
     // frame stands for it, as before, since that box is padded.
     sg_trackFrame = card || strip ? trackFrame(bar, card, strip, stripFrame, container.view, &stripAbove) : CGRectNull;
     placeInline(container);
-    SGRPlayerAppleMiniConnectIn(bar);
     CGRect frame = trackFrame(bar, card, strip, stripFrame, container.view, &stripAbove);
     if (CGRectIsNull(frame)) return;
+    SGRPlayerAppleMiniConnectIn(bar);
 
     BOOL compactGlass = SGRLegacyTabBarOn() && sg_inline != nil;
     // Preserve artwork and glyph size; the visible pane, film and dim use
@@ -881,6 +881,24 @@ static void styleNowPlayingBar(UIViewController *container) {
         SGLog(@"now playing card in a Jam: %@ at %@, strip %@ at %@ (bar %@)", card.class, NSStringFromCGRect(frame), strip.class,
               NSStringFromCGRect(SGFrameIn(strip, container.view)), NSStringFromCGRect(bar.frame));
     });
+}
+
+// The compact bar can lay out inside its parent's viewDidLoad, before the first
+// active scene. Never force a parent view to load, or style the same bar recursively.
+static __weak UIViewController *sg_pendingBar;
+static BOOL sg_stylingBar;
+static void styleNowPlayingBar(UIViewController *container) {
+    if (sg_stylingBar || !container) return;
+    UIView *host = container.viewIfLoaded;
+    UIWindowScene *scene = host.window.windowScene;
+    if (!scene || scene.activationState != UISceneActivationStateForegroundActive) {
+        if (!inPresented(container)) sg_pendingBar = container;
+        return;
+    }
+    if (sg_pendingBar == container) sg_pendingBar = nil;
+    sg_stylingBar = YES;
+    applyBarStyle(container);
+    sg_stylingBar = NO;
 }
 
 // The interactive opening may hold Spotify's transition snapshot over the
@@ -997,6 +1015,16 @@ static void restyleAfterPlayer(void) {
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:nil
+                                               usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *pending = sg_pendingBar;
+            if (pending && pending.viewIfLoaded.window.windowScene == note.object) {
+                sg_pendingBar = nil;
+                [pending.viewIfLoaded setNeedsLayout];
+            }
+        });
+    }];
     if (SGBelowiOS26()) {
         Class duration = NSClassFromString(@"NowPlaying_BarImpl.DurationViewController");
         if (duration) %init(SGRLegacyDuration, _TtC18NowPlaying_BarImpl22DurationViewController = duration);

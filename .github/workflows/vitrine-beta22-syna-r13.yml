@@ -94,6 +94,7 @@ jobs:
             tweak/Sources/Redesigned/Player/PlayerLyrics.x
             tweak/Sources/Redesigned/Player/PlayerLandscape.x
             tweak/Sources/Redesigned/Player/SGRLyricsControlsLock.m
+            tweak/Sources/Redesigned/NowPlayingBar/NowPlayingBar.x
             tweak/Sources/Redesigned/Player/PlayerFooter.x
             tweak/Sources/Redesigned/Player/PlayerMotion.x
             tweak/Sources/Redesigned/Player/PlayerMenu.m
@@ -324,7 +325,7 @@ jobs:
             exit 1
           fi
           strings -a "$dylib" > "$RUNNER_TEMP/r13-strings"
-          for marker in 'Vitrine Beta 22 SYNA R13' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2 SGRQueueTimerWatch "spotifyglass.redesign.player.shake" "spotifyglass.redesign.player.savedRouteIcons" "SYNA-static-motion-v1" SGPersonalLibrary SGPersonalEditor SGPersonalTimingPage "SYNA-personal-lyrics-v1" "syna.player.background" "syna.lyrics.off" "spotifyglass.lyrics.timingOrder"; do
+          for marker in 'Vitrine Beta 22 SYNA R13' 'Vitrine Beta 22 SYNA R13 HF1' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2 SGRQueueTimerWatch "spotifyglass.redesign.player.shake" "spotifyglass.redesign.player.savedRouteIcons" "SYNA-static-motion-v1" SGPersonalLibrary SGPersonalEditor SGPersonalTimingPage "SYNA-personal-lyrics-v1" "syna.player.background" "syna.lyrics.off" "spotifyglass.lyrics.timingOrder"; do
             if ! grep -F "$marker" "$RUNNER_TEMP/r13-strings"; then
               echo "::error::R13 stripped binary is missing $marker"
               exit 1

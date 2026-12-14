@@ -22,3 +22,14 @@ sing=src('Shared/Sing/SingSettings.m').split('units.choiceFooter = ')[1].split('
 text=''.join(re.findall(r'@"([^"]+)"',sing))
 assert len(text)>200 and '"'+text+'", "Karaoke ' in src('Core/Languages/vi.m')
 print("PASS R13 cover/motion, player submenu, share guard, route, cache, identity and Vietnamese footer contracts")
+
+bar=src('Redesigned/NowPlayingBar/NowPlayingBar.x')
+gate=bar.split('static void styleNowPlayingBar(')[1].split('// The interactive opening')[0]
+assert 'container.viewIfLoaded' in gate and 'container.view;' not in gate
+assert gate.index('sg_stylingBar ||') < gate.index('UISceneActivationStateForegroundActive') < gate.index('sg_stylingBar = YES') < gate.index('applyBarStyle(container)') < gate.index('sg_stylingBar = NO')
+assert 'UISceneDidActivateNotification object:nil queue:nil' in bar
+assert bar.index('if (CGRectIsNull(frame)) return;',bar.index('static void applyBarStyle(')) < bar.index('SGRPlayerAppleMiniConnectIn(bar);')
+assert mini.index('objc_getAssociatedObject(bar, &kPending)') < mini.index('dispatch_async(dispatch_get_main_queue()') < mini.index('UISceneActivationStateForegroundActive') < mini.index('standInForConnect')
+assert 'objc_setAssociatedObject(live, &kPending, nil' in footer
+assert 'SGRPlayerAppleMiniConnectIn(weakBar)' in footer
+print("PASS R13 HF1 visible scene, no forced parent load, re-entry and deferred glyph contracts")
