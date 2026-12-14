@@ -18,6 +18,7 @@ UIViewController *SGRPlayerMenuLayoutSettings(void);
 // `kind` may be nil. Called on every layout of the ⋯'s row: it keeps the mod's button on top and over the whole
 // ⋯, and replaces `items` and `kind`. The pinned ⋯ of the entity pages needs no call: the Kit records its taps
 // (SGRPinnedMoreRecentButton).
+void SGRRefreshPlayerDropdown(void);
 void SGRSystemMenuWatch(UIView *button, SGRMenuItems items, SGRMenuKind kind);
 
 // The mod's button over `button`, which takes the ⋯'s touches once SGRSystemMenuWatch has been called; nil before.

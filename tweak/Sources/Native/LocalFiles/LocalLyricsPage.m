@@ -62,7 +62,7 @@ static UILabel *label(UIFontTextStyle style, UIFontWeight weight, CGFloat size, 
     [_close setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold]]
             forState:UIControlStateNormal];
     _close.tintColor = UIColor.whiteColor;
-    _close.accessibilityLabel = @"Close";
+    _close.accessibilityLabel = SGL(@"Close");
     _close.translatesAutoresizingMaskIntoConstraints = NO;
     [_close addTarget:self action:@selector(dismiss) forControlEvents:UIControlEventTouchUpInside];
 
@@ -151,7 +151,7 @@ static UILabel *label(UIFontTextStyle style, UIFontWeight weight, CGFloat size, 
     NSString *title = state.track.trackTitle, *artist = state.track.artistName;
     _title.text = title;
     _artist.text = artist;
-    _status.text = @"Loading lyrics…";
+    _status.text = SGL(@"Loading lyrics…");
     _status.hidden = NO;
     // The file is read off the main thread the first time; after that it is kept.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

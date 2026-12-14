@@ -136,7 +136,7 @@ static BOOL writePlan(NSDictionary *plan) {
 }
 
 - (void)suspendForBackground {
-    if (_running) [self stop:@"Dịch hàng loạt đang chờ. Vitrine sẽ tiếp tục từ bài đang làm."];
+    if (_running) [self stop:SGL(@"Batch translation paused. Synatify will resume at the current song.")];
 }
 
 - (void)stop:(NSString *)reason {

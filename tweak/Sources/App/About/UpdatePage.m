@@ -137,8 +137,8 @@ static NSArray<SGUpdateRelease *> *releasesToShow(void) {
         [top addObject:linkRow([NSString stringWithFormat:SGL(@"Get %@"), newest.version],
                                SGL(newest.prerelease ? @"A beta, on GitHub with its .deb" : @"The release on GitHub, where its .deb is"),
                                @"arrow.down.circle", newest.url)];
-    if (SGRepoURL) [top addObject:linkRow(SGL(@"All releases"), SGL(@"Every version, this one and the ones before it"),
-                           @"clock.arrow.circlepath", [SGRepoURL stringByAppendingString:@"/releases"])];
+    if (SGRepoURL) [top addObject:linkRow(SGL(@"Contact via Telegram"), @"@tuanphamvan",
+                           @"clock.arrow.circlepath", SGRepoURL)];
     [groups addObject:group(nil, top)];
 
     SGUpdateRow *notice = [SGUpdateRow new];

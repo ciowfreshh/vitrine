@@ -71,21 +71,28 @@ UIViewController *SGAboutPage(void) {
     betas.defaultOn = SGBuildIsBeta();
     betas.changed = ^(BOOL on) { SGCheckForUpdate(YES); };
     NSMutableArray<SGModRow *> *links = [NSMutableArray array];
-    if (SGRepoURL) [links addObject:withSymbol(SGLinkRow(@"GitHub", nil, SGRepoURL), @"chevron.left.forwardslash.chevron.right")];
+    NSArray *contacts = @[
+        SGStatRow(@"Synatify developer", ^NSString *{ return @"Tuan Pham Van"; }),
+        withSymbol(SGLinkRow(@"Discord", @"synalol", @"https://discord.gg/synalol"), @"bubble.left.and.bubble.right"),
+        withSymbol(SGLinkRow(@"Instagram", @"@sexybabymoney", @"https://www.instagram.com/sexybabymoney?lqvp=NGVtNHhuZ3oxb3Yw&utm_source=qr"), @"camera"),
+        withSymbol(SGLinkRow(@"Telegram", @"@tuanphamvan", SGRepoURL), @"paperplane")
+    ];
     [links addObjectsFromArray:@[
-        withSymbol(SGPageRow(@"Licenses", ^UIViewController *{ return SGLicensesPage(); }), @"doc.text"),
+        withSymbol(SGPageRow(@"Credits and licenses", ^UIViewController *{ return SGLicensesPage(); }), @"doc.text"),
         withSymbol(SGActionRow(@"Welcome tour", nil, ^{ SGShowOnboarding(); }), @"map"),
     ]];
     if (SGWhatsNewChanges().count) [links insertObject:withSymbol(SGActionRow(@"What's New", nil, ^{ SGShowWhatsNew(); }), @"sparkles") atIndex:links.count - 1];
-    NSMutableArray<SGModRow *> *build = [NSMutableArray arrayWithObjects:updates, betas,
+    NSMutableArray<SGModRow *> *build = [NSMutableArray arrayWithObjects:
         SGStatRow(@"Version", ^NSString *{ return @(SG_VERSION); }),
-        SGStatRow(@"SYNA", ^NSString *{ return @"Vitrine Beta 22 SYNA R13 HF1"; }),
+        SGStatRow(@"Synatify", ^NSString *{ return @"Synatify R14"; }),
         SGStatRow(@"Spotify", ^NSString *{ return spotify; }), nil];
     SGModRow *signedUntil = SGSigningExpiryRow();
     if (signedUntil) [build addObject:signedUntil];
-    return [[SGModPage alloc] initWithTitle:SGL(@"Mod") intro:nil sections:@[
+    return [[SGModPage alloc] initWithTitle:SGL(@"Information") intro:nil sections:@[
         SGSection(nil, build),
+        SGSection(nil, contacts),
         SGSection(nil, links),
+        SGSection(@"Base version", @[updates, betas]),
         SGSection(nil, @[
             withSymbol(SGActionRow(@"Export settings", nil, ^{ SGExportSettings(); }), @"square.and.arrow.up"),
             withSymbol(SGActionRow(@"Import settings", nil, ^{ SGImportSettings(); }), @"square.and.arrow.down"),

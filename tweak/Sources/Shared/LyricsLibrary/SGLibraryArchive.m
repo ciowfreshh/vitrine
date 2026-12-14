@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "SGLyricsLibrary.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryOriginal.h"
@@ -83,7 +84,7 @@ BOOL SGLibraryExportOfflineArchive(NSURL *url, NSError **error) {
         [translationEntries addObject:name];
     }
     if (!trackEntries.count && !translationEntries.count) {
-        SGLibraryError(error, @"Chưa có lời hoặc bản dịch trên máy để xuất.");
+        SGLibraryError(error, SGL(@"There are no saved lyrics or translations to export."));
         return NO;
     }
     NSDictionary *manifest = @{@"format": offlineFormat, @"version": @1,
@@ -106,27 +107,27 @@ NSDictionary *SGLibraryImportOfflineArchive(NSURL *url, BOOL *recognized, NSErro
     NSArray *tracks = manifest[@"tracks"], *translations = manifest[@"translations"];
     if (![manifest[@"version"] isEqual:@1] || ![tracks isKindOfClass:NSArray.class] ||
         ![translations isKindOfClass:NSArray.class] || tracks.count + translations.count > 40000) {
-        SGLibraryError(error, @"Gói lời offline sai định dạng hoặc phiên bản.");
+        SGLibraryError(error, SGL(@"Invalid offline lyrics archive format or version."));
         return nil;
     }
 
     NSMutableSet *files = [NSMutableSet setWithObject:@"manifest.json"];
     for (id track in tracks) {
         if (!SGLibraryTrackID(track)) {
-            SGLibraryError(error, @"Gói lời offline có mã bài không hợp lệ.");
+            SGLibraryError(error, SGL(@"Invalid track ID in the lyrics archive."));
             return nil;
         }
         [files addObject:[NSString stringWithFormat:@"tracks/%@.json", track]];
     }
     for (id name in translations) {
         if (![name isKindOfClass:NSString.class] || !SGLibraryTranslationFileName(name)) {
-            SGLibraryError(error, @"Gói lời offline có tên tệp bản dịch không hợp lệ.");
+            SGLibraryError(error, SGL(@"Invalid translation filename in the lyrics archive."));
             return nil;
         }
         [files addObject:[@"translations/" stringByAppendingString:name]];
     }
     if (files.count != tracks.count + translations.count + 1 || ![files isEqualToSet:[NSSet setWithArray:zip.names]]) {
-        SGLibraryError(error, @"Danh sách tệp không khớp với gói lời offline.");
+        SGLibraryError(error, SGL(@"File list does not match the offline lyrics archive."));
         return nil;
     }
 
@@ -143,7 +144,7 @@ NSDictionary *SGLibraryImportOfflineArchive(NSURL *url, BOOL *recognized, NSErro
         else {
             errors++;
             if (details.count < 20) [details addObject:[NSString stringWithFormat:@"%@ · %@", track,
-                problem.localizedDescription ?: @"Lời đã lưu không khớp."]];
+                problem.localizedDescription ?: SGL(@"Saved lyrics do not match.")]];
         }
     }
     for (NSString *name in translations) @autoreleasepool {
@@ -153,7 +154,7 @@ NSDictionary *SGLibraryImportOfflineArchive(NSURL *url, BOOL *recognized, NSErro
         else {
             errors++;
             if (details.count < 20) [details addObject:[NSString stringWithFormat:@"%@ · %@", name,
-                problem.localizedDescription ?: @"Không thể đọc bản dịch."]];
+                problem.localizedDescription ?: SGL(@"Cannot read the translation.")]];
         }
     }
     return @{@"imported": @(imported), @"translated": @(translated), @"errors": @(errors), @"details": details};

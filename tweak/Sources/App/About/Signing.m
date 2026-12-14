@@ -68,8 +68,8 @@ static void showFix(void) {
     [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Copy the bundle id") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIPasteboard.generalPasteboard.string = appID;
     }]];
-    if (SGRepoURL) [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Read more") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        SGOpenURL([SGRepoURL stringByAppendingString:@"#signing"]);
+    if (SGRepoURL) [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Contact via Telegram") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        SGOpenURL(SGRepoURL);
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
     [top presentViewController:sheet animated:YES completion:nil];

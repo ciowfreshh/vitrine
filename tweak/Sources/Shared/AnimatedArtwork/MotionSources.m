@@ -154,3 +154,25 @@ SGModRow *SGMotionSourcesRow(void) {
     };
     return SGWithSymbol(row, @"square.stack.3d.down.right");
 }
+
+// Missing means every enabled provider returned an explicit negative answer.
+// No movie is fetched solely to decide whether a menu option is useful.
+BOOL SGMotionConfirmedMissing(NSString *uri, NSString *artist, NSDictionary *metadata) {
+    if (!uri.length || SGLocalFileVideoURL(uri)) return NO;
+    if (SGLocalFileIs(uri)) return !SGLocalFileStaticArtworkURL(uri);
+    if (![uri hasPrefix:@"spotify:track:"]) return NO;
+    NSArray *order = SGMotionSourceOrder();
+    if ([order containsObject:kCanvas] && (SGMotionCanvasIn(metadata) || sg_answers[uri] != NSNull.null)) return NO;
+    if ([order containsObject:kAppleMusic] && !SGMotionAlbumMissing(artist, metadata[@"album_title"], SGMotionTall)) return NO;
+    return YES;
+}
+void SGMotionProbe(NSString *uri, NSString *artist, NSDictionary *metadata) {
+    if (![uri hasPrefix:@"spotify:track:"] || NSProcessInfo.processInfo.lowPowerModeEnabled || SGLocalFileVideoURL(uri)) return;
+    NSArray *order = SGMotionSourceOrder();
+    void (^album)(void) = ^{
+        if ([order containsObject:kAppleMusic]) SGMotionAlbumProbe(artist, metadata[@"album_title"], SGMotionTall, SGMotionPixels());
+    };
+    if ([order containsObject:kCanvas]) {
+        if (!SGMotionCanvasIn(metadata)) canvasFromService(uri, ^(NSURL *url) { if (!url && sg_answers[uri] == NSNull.null) album(); });
+    } else album();
+}

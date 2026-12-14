@@ -9,6 +9,7 @@
 #import "Core/SGRuntime.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "SGRDropdownController.h"
+#import "ContextMenu.h"
 #import "SGRDropdownDeferred.h"
 
 static const CGFloat kWidth = 250, kRadius = 30, kInset = 10;
@@ -2918,6 +2919,15 @@ static UIImage *dropdownRenderAnchor(UIView *view) {
         if (self.embedded || self.liveRowsBuilder) return;
         [self dismiss:nil]; // action already fired; never fire it twice
         return;
+    }
+    if ([element isKindOfClass:UIAction.class] && (dropdownAttributes(element) & UIMenuElementAttributesKeepsMenuPresented)) {
+        UIAction *item = (UIAction *)element;
+        if ([item.identifier hasPrefix:@"synatify."]) {
+            SGRDropdownPerformAction(item);
+            if (self.liveRowsBuilder) [self refreshLiveRows];
+            else SGRRefreshPlayerDropdown();
+            return;
+        }
     }
     [self dismiss:element];
 }

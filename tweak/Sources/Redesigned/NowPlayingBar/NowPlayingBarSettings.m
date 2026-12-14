@@ -21,6 +21,13 @@ NSArray<SGModRow *> *SGRNowPlayingBarRows(void) {
     if (expandOnUp) [rows addObject:expandOnUp];
     [rows addObjectsFromArray:@[
         inlineConnect,
+        SGSliderRow(@"Glass opacity", nil, 0, 90, 5, ^double{ return SGInt(SGRKeyMiniOpacity, 35); },
+            ^(double value) {
+                if (SGInt(SGRKeyMiniOpacity, 35) != (NSInteger)value) SGSetInt(SGRKeyMiniOpacity, (NSInteger)value);
+                SGRNowPlayingBarFollowTabBar();
+            }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value]; }),
+        SGChoiceRow(@"Mini player blur", nil, SGRKeyMiniBlur, @[@"Liquid Glass", @"Soft blur", @"Strong blur"], 0),
+        SGSwitchRow(@"Adaptive contrast", @"Darken the glass over bright content", SGRKeyMiniContrast),
         SGHideRow(@"Hide the device button", @"On the full now playing bar", SGRHideBarConnect),
         // Spotify's own flag for the bar's save button, forced off: Spotify leaves the button out.
         SGKillRow(@"Hide the like button", @"ios-feature-nowplayingbar.add_button"),

@@ -40,6 +40,10 @@
 
 // What is behind the player, chosen on the Player page (PlayerSettings.m).
 // SGRKeyPlayerMotion is the switch the choice replaced: until a choice is stored, it picks Still or Colors.
+#define SGRKeyKeepMenu @"spotifyglass.redesign.player.keepMenu"
+#define SGRKeyHideMissing @"spotifyglass.redesign.player.hideMissingMotion"
+#define SGRKeyFallback @"spotifyglass.redesign.player.motionFallback"
+#define SGRKeyShareMode @"spotifyglass.redesign.player.lyricsShareMode"
 #define SGRKeyPlayerBackground @"spotifyglass.redesign.player.background"
 #define SGRKeyPlayerMotion @"spotifyglass.redesign.player.movingBackground"
 typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
@@ -53,6 +57,8 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
 };
 // The menu and settings both update the live player field.
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
+SGRPlayerBackgroundKind SGREffectiveBackground(void);
+BOOL SGRNoMotionForCurrentTrack(void);
 // The names of the choices, in order.
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 

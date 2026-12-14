@@ -255,6 +255,26 @@ static void watchReturn(SGRShareReturn *flow) {
     });
 }
 
+static void offerCard(NSString *uri, NSUInteger request, SGRShareSelection *line) {
+    if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:uri]) return;
+    UIViewController *host = visibleController();
+    if (SGInt(SGRKeyShareMode, 0) == 1) {
+        shareMessage(host, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+        return;
+    }
+    if (!host.viewIfLoaded.window || host.presentedViewController) return;
+    UIAlertController *prompt = [UIAlertController alertControllerWithTitle:SGL(@"Share lyrics")
+        message:SGL(@"Spotify could not open its picker. Use a Synatify card instead?") preferredStyle:UIAlertControllerStyleAlert];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Synatify" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (request == shareRequest) SGRShowLyricCard(visibleController(), uri, line ? line.index : NSNotFound);
+        });
+    }]];
+    [prompt addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(prompt);
+    [host presentViewController:prompt animated:YES completion:nil];
+}
+
 static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteger attempts, SGRShareSelection *line) {
     if (request != shareRequest || ![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) {
         if (request == shareRequest) clearShareReturn();
@@ -296,7 +316,9 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
     if (!attempts) {
         if (flow) closeIntermediate(flow);
         clearShareReturn();
-        shareMessage(visibleController(), @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            offerCard(trackURI, request, line);
+        });
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -304,7 +326,7 @@ static void activateNativeShare(NSString *trackURI, NSUInteger request, NSUInteg
     });
 }
 
-static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
+static void shareLyrics(NSString *trackURI, SGRShareSelection *line, BOOL confirmed) {
     if (![SGURIString(SGPlayerState().track.URI) isEqual:trackURI]) return;
     NSUInteger request = ++shareRequest;
     clearShareReturn();
@@ -315,16 +337,41 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
         shareMessage(origin, @"Share lyrics", @"This song has no lyrics.");
         return;
     }
-    if (![trackURI hasPrefix:@"spotify:track:"] || SGMode(key) == SGSourcePersonal ||
-        [key isEqual:SGImportedLRCKey] || (!key && SGImportedLRCLinkedTo(track)) ||
-        [SGLyricsCreditFor(track) isEqual:@"Imported LRC"] || SGLyricsSpotifyHas(track) == 0) {
-        shareMessage(origin, @"Share lyrics", @"Spotify cannot share local or personal lyrics through its official picker.");
+    NSInteger method = SGInt(SGRKeyShareMode, 0);
+    BOOL local = ![trackURI hasPrefix:@"spotify:track:"];
+    if (local && method == 1) {
+        shareMessage(origin, @"Share lyrics", @"Spotify cannot share a local file. Choose Automatic or Synatify.");
+        return;
+    }
+    if (local || method == 2) {
+        SGRShowLyricCard(origin, trackURI, line ? line.index : NSNotFound);
+        return;
+    }
+    // An imported version must not suppress the real track's own picker.
+    BOOL custom = SGMode(key) == SGSourcePersonal || [key isEqual:SGImportedLRCKey] ||
+        (!key && SGImportedLRCLinkedTo(track)) || [SGLyricsCreditFor(track) isEqual:@"Imported LRC"];
+    if (custom && method == 0 && !confirmed) {
+        UIAlertController *picker = [UIAlertController alertControllerWithTitle:SGL(@"Share lyrics")
+            message:SGL(@"Spotify uses its own lyrics. Choose Synatify to share your edits.") preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertAction *spotify = [UIAlertAction actionWithTitle:@"Spotify" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (request == shareRequest) shareLyrics(trackURI, line, YES); });
+        }];
+        [picker addAction:spotify];
+        picker.preferredAction = spotify;
+        [picker addAction:[UIAlertAction actionWithTitle:@"Synatify" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (request == shareRequest) SGRShowLyricCard(visibleController(), trackURI, line ? line.index : NSNotFound);
+            });
+        }]];
+        [picker addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(picker);
+        [origin presentViewController:picker animated:YES completion:nil];
         return;
     }
     if (!nativeLyrics(origin.viewIfLoaded)) {
         NSURL *fullscreen = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
         if (SGSpotifyURIRoute(fullscreen, NULL) == SGLinkRouteNone) {
-            shareMessage(origin, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+            offerCard(trackURI, request, line);
             return;
         }
         shareReturn = [SGRShareReturn new];
@@ -348,7 +395,7 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
         [UIView performWithoutAnimation:^{ opened = SGOpenSpotifyURI(fullscreen); }];
         if (!opened) {
             clearShareReturn();
-            shareMessage(origin, @"Share lyrics", @"Spotify's lyrics picker is unavailable for this track.");
+            offerCard(trackURI, request, line);
             return;
         }
     }
@@ -358,7 +405,7 @@ static void shareLyrics(NSString *trackURI, SGRShareSelection *line) {
 }
 
 void SGRShareLyrics(NSString *trackURI) {
-    shareLyrics(trackURI, nil);
+    shareLyrics(trackURI, nil, NO);
 }
 
 void SGRShareLyricsLine(NSString *trackURI, NSString *text, NSUInteger index, NSUInteger count) {
@@ -369,7 +416,7 @@ void SGRShareLyricsLine(NSString *trackURI, NSString *text, NSUInteger index, NS
     line.index = index;
     line.count = count;
     SGRPlayerAfterLandscape(^{
-        shareLyrics(trackURI, line);
+        shareLyrics(trackURI, line, NO);
     });
 }
 

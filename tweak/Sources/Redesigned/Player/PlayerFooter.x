@@ -416,11 +416,33 @@ static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit
     }
 }
 
+// For the compact player the symbol is rendered into the existing image view.
+// The helper stays detached, even when Spotify replaces a template/vector image.
+static char kCompactOutput, kCompactInput;
+static void writeCompactSymbol(UIImageView *drawn, SGRGlyphView *glyph) {
+    UIImage *original = objc_getAssociatedObject(drawn, &kCompactInput);
+    if (!original || !glyph.image || original.size.width <= 0 || original.size.height <= 0) return;
+    if (original.size.width > 160 || original.size.height > 160) return;
+    UIImage *next = glyph.image;
+    if (next.renderingMode != UIImageRenderingModeAlwaysOriginal)
+        next = [next imageWithTintColor:glyph.tintColor ?: UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    CGSize box = original.size;
+    CGFloat scale = MIN(box.width / MAX(1, next.size.width), box.height / MAX(1, next.size.height));
+    CGSize size = CGSizeMake(next.size.width * scale, next.size.height * scale);
+    UIImage *result = [[[UIGraphicsImageRenderer alloc] initWithSize:box] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [next drawInRect:CGRectMake((box.width-size.width)/2, (box.height-size.height)/2, size.width, size.height)];
+    }];
+    result = [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    objc_setAssociatedObject(drawn, &kCompactOutput, result, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    drawn.image = result;
+}
+
 static void reapplyRouteSymbols(BOOL animated) {
     for (UIImageView *drawn in sg_connectViews.allObjects) {
         SGRGlyphView *glyph = objc_getAssociatedObject(drawn, &kStandInKey);
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
         applyConnectSymbol(drawn, glyph, lit, objc_getAssociatedObject(drawn, &kConnectInkKey), animated, NO);
+        if (objc_getAssociatedObject(drawn, &kCompactInput)) writeCompactSymbol(drawn, glyph);
     }
 }
 
@@ -528,20 +550,41 @@ static void standInForConnect(UIImageView *drawn, NSString *connectName, UIView 
     NSString *prevName = objc_getAssociatedObject(drawn, &kConnectNameKey);
     BOOL nameChanged = (connectName != prevName) && ![connectName isEqualToString:prevName];
     if (nameChanged) objc_setAssociatedObject(drawn, &kConnectNameKey, connectName, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    // Made with a public symbol: the Kit sizes the glyph from the image it loads and loads no private one.
-    // applyConnectSymbol puts the route's own on it.
-    SGRGlyphView *glyph = standIn(drawn, kConnectSymbol);
+    SGRGlyphView *glyph = objc_getAssociatedObject(drawn, &kStandInKey);
+    if (miniBar) {
+        UIImage *input = drawn.image;
+        if (!input || drawn.isAnimating) return;
+        if (!glyph) {
+            glyph = [[SGRGlyphView alloc] initWithSymbol:kConnectSymbol pointSize:kLyricsGlyphSize weight:UIImageSymbolWeightRegular];
+            objc_setAssociatedObject(drawn, &kStandInKey, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (glyph.superview) [glyph removeFromSuperview];
+        if (!made) {
+            [sg_connectViews addObject:drawn];
+            __weak UIView *weakBar = miniBar;
+            SGRObserveImage(drawn, ^(UIImageView *view) {
+                if (view.image != objc_getAssociatedObject(view, &kCompactOutput)) SGRPlayerAppleMiniConnectIn(weakBar);
+            });
+        }
+        if (input == objc_getAssociatedObject(drawn, &kCompactOutput)) {
+            if (!nameChanged) return;
+            input = objc_getAssociatedObject(drawn, &kCompactInput);
+        }
+        UIColor *ink = inkOf(drawn, input) ?: drawn.tintColor;
+        BOOL lit = SGRPlayerAccentLike(ink);
+        objc_setAssociatedObject(drawn, &kCompactInput, input, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(drawn, &kConnectLitKey, @(lit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(drawn, &kConnectInkKey, ink, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        applyConnectSymbol(drawn, glyph, lit, ink, NO, YES);
+        writeCompactSymbol(drawn, glyph);
+        return;
+    }
+    glyph = standIn(drawn, kConnectSymbol);
     if (!glyph) return;
     if (![sg_connectViews containsObject:drawn]) [sg_connectViews addObject:drawn];
     BOOL handled = takeConnectImage(drawn);
-    if (!made && miniBar) {
-        __weak UIView *weakBar = miniBar;
-        SGRObserveImage(drawn, ^(UIImageView *view) {
-            if (view.image != objc_getAssociatedObject(view, &kClearKey))
-                SGRPlayerAppleMiniConnectIn(weakBar);
-        });
-    } else if (!made) SGRObserveImage(drawn, ^(UIImageView *view) { takeConnectImage(view); });
-    if (!handled && (!made || nameChanged || (!miniBar && !connectName))) {
+    if (!made) SGRObserveImage(drawn, ^(UIImageView *view) { takeConnectImage(view); });
+    if (!handled && (!made || nameChanged || !connectName)) {
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
         UIColor *ink = objc_getAssociatedObject(drawn, &kConnectInkKey);
         applyConnectSymbol(drawn, glyph, lit, ink, made && nameChanged, nameChanged && lit && SGEnabled(SGRKeyPlayerLitDevice));

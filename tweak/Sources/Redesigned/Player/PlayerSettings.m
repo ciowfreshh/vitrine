@@ -380,6 +380,17 @@ SGModSection *SGRLandscapeLyricsSection(void) {
 }
 
 UIViewController *SGRPlayerSettingsPage(NSArray *more) {
+    SGModRow *keep = SGOptionRow(@"Keep menu open", @"Try several options before closing the menu", SGRKeyKeepMenu);
+    keep.defaultOn = YES;
+    SGModRow *hide = SGOptionRow(@"Hide unavailable animated artwork", @"Check enabled sources for each song", SGRKeyHideMissing);
+    hide.changed = ^(BOOL on) {
+        if (on) { SGRPlayerEnsureMotion(); SGRPlayerMotionFollowBackground(); }
+    };
+    SGModRow *fallback = SGChoiceRow(@"Background without video", @"Your main choice returns on the next supported song",
+        SGRKeyFallback, @[@"Still", @"Colors", @"Fluid", @"Music visualizer", @"Black", @"Personal photo"], 2);
+    fallback.chosen = ^(NSInteger i) { SGRPlayerFieldApplyBackground(); SGRPlayerVisualiserUpdate(); };
+    SGModRow *method = SGChoiceRow(@"Share lyrics with", @"Automatic tries Spotify first", SGRKeyShareMode,
+                                  @[@"Automatic", @"Spotify", @"Synatify"], 0);
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
     lowData.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
     SGModRow *sources = SGMotionSourcesRow();
@@ -400,7 +411,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *choosePhoto = SGActionRow(@"Choose photo", @"Shown behind the whole player", ^{
         SGRPlayerPickPhoto(^{ [[(SGRPlayerPage *)weakPage showcase] reloadBackgroundAnimated:YES]; });
     });
-    choosePhoto.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundPhoto; };
+    choosePhoto.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundPhoto || SGInt(SGRKeyFallback, 2) == 5; };
     SGModRow *remember = SGSwitchRow(@"Remember Speed & Pitch", @"Restore the last slider values when Spotify is relaunched", SGKeyRememberSpeedPitch);
     remember.changed = ^(BOOL on) { SGPlayerRememberSpeedPitchChanged(on); };
     remember.forceTile = YES;
@@ -410,8 +421,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGRPlayerRefreshConnect();
     };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); }), SGSwitchRow(@"Rename file to song title", @"Default for the next edit", SGKeyLocalFileRenameDefault), SGSwitchRow(@"Open matching file directly", @"If exactly one file matches, skip the list", SGKeyLocalFileDirectEditor), SGActionRow(@"Cấu hình mặc định", @"Tên, ảnh, video dùng chung", ^{ SGLocalFileShowDefaults(SGTopController()); }), SGActionRow(@"Xuất nhạc ZIP", @"Chọn các bài nhạc cục bộ", ^{ SGLocalFileArchiveExport(SGTopController()); }), SGActionRow(@"Nhập nhạc ZIP", @"Khôi phục gói SYNA", ^{ SGLocalFileArchiveImport(SGTopController()); })]),
-        SGSection(nil, @[SGPageRow(SGL(@"Customize song menu"), ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), choosePhoto, sources, lowData]),
+        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); }), SGSwitchRow(@"Rename file to song title", @"Default for the next edit", SGKeyLocalFileRenameDefault), SGSwitchRow(@"Open matching file directly", @"If exactly one file matches, skip the list", SGKeyLocalFileDirectEditor), SGActionRow(@"Local music defaults", @"Shared title, photo and video", ^{ SGLocalFileShowDefaults(SGTopController()); }), SGActionRow(@"Export music ZIP", @"Choose local tracks", ^{ SGLocalFileArchiveExport(SGTopController()); }), SGActionRow(@"Import music ZIP", @"Restore a Synatify archive", ^{ SGLocalFileArchiveImport(SGTopController()); })]),
+        SGSection(nil, @[SGPageRow(SGL(@"Customize song menu"), ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), keep, method, hide, fallback, choosePhoto, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),
         SGSection(nil, @[SGWithTile(remember, @"speedometer", UIColor.systemOrangeColor)]),

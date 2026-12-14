@@ -1091,7 +1091,7 @@ static NSString *pageMenuKey(NSString *kind, NSString *title) {
 // The page's rows as a menu of their own from the ⋯, under the page's heading, with a way back to the menu.
 - (void)showPageMenu {
     __weak SGR26MenuSession *weakSelf = self;
-    UIAction *back = [UIAction actionWithTitle:@"Back" image:[UIImage systemImageNamed:@"chevron.backward"] identifier:nil handler:^(UIAction *picked) {
+    UIAction *back = [UIAction actionWithTitle:SGL(@"Back") image:[UIImage systemImageNamed:@"chevron.backward"] identifier:nil handler:^(UIAction *picked) {
         weakSelf.pick = ^{ [weakSelf backFromPage]; };
     }];
     UIMenu *menu = [UIMenu menuWithTitle:_pageTitle ?: _pageRow.title image:nil identifier:pageMenuIdentifier(_pageRow.title) options:0
@@ -1257,7 +1257,7 @@ static NSString *pageMenuKey(NSString *kind, NSString *title) {
 
 // Shown when Spotify's sheet never came, so More is not left loading.
 - (NSArray<UIMenuElement *> *)unavailable {
-    UIAction *none = [UIAction actionWithTitle:@"Spotify's options did not load" image:nil identifier:nil handler:^(UIAction *action) {}];
+    UIAction *none = [UIAction actionWithTitle:SGL(@"Spotify's options did not load") image:nil identifier:nil handler:^(UIAction *action) {}];
     none.attributes = UIMenuElementAttributesDisabled;
     return @[none];
 }

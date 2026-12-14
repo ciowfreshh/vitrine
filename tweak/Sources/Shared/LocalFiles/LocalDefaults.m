@@ -66,14 +66,14 @@ static SGLocalStaticPicker *activeStatic;
 @end
 void SGLocalFilePickStaticArtwork(UIViewController *presenter,NSString *uri,void(^changed)(void)){
     if(!presenter||!SGLocalFileIs(uri)||activeStatic)return;
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Artwork ảnh tĩnh" message:@"Ảnh artwork riêng; không ghi đè ảnh bìa nhạc." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Static artwork") message:SGL(@"Personal artwork keeps your original cover.") preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Choose from Files") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
         dispatch_async(dispatch_get_main_queue(),^{SGLocalStaticPicker *p=[SGLocalStaticPicker new];p.presenter=presenter;p.uri=uri;p.changed=changed;activeStatic=p;UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];picker.delegate=p;[presenter presentViewController:picker animated:YES completion:nil];});
     }]];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Choose from Photos") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
         dispatch_async(dispatch_get_main_queue(),^{SGLocalStaticPicker *p=[SGLocalStaticPicker new];p.presenter=presenter;p.uri=uri;p.changed=changed;activeStatic=p;UIImagePickerController *picker=[UIImagePickerController new];picker.sourceType=UIImagePickerControllerSourceTypePhotoLibrary;picker.delegate=p;[presenter presentViewController:picker animated:YES completion:nil];});
     }]];
-    if(SGLocalFileStaticArtworkURL(uri))[a addAction:[UIAlertAction actionWithTitle:@"Gỡ ảnh artwork" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){setStaticName(uri,nil);if(changed)changed();}]];
+    if(SGLocalFileStaticArtworkURL(uri))[a addAction:[UIAlertAction actionWithTitle:SGL(@"Remove static artwork") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){setStaticName(uri,nil);if(changed)changed();}]];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];SGPresentDark(a);[presenter presentViewController:a animated:YES completion:nil];
 }
 // Called off-main after the app copies a new audio file. Return the original if the preset cannot be safely applied.
@@ -108,31 +108,31 @@ NSURL *SGLocalDefaultsApplyToAudio(NSURL *file,BOOL isNew){
     UISwitch *_enable,*_filename,*_cover,*_artwork;UITextField *_artist,*_album;UILabel *_status;
 }
 - (void)viewDidLoad{
-    [super viewDidLoad];self.title=@"Cấu hình mặc định";self.view.backgroundColor=UIColor.systemBackgroundColor;
+    [super viewDidLoad];self.title=SGL(@"Local music defaults");self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(saveAndClose)];
     NSDictionary *c=[NSUserDefaults.standardUserDefaults dictionaryForKey:kConfig];
     UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:scroll];
     UIStackView *stack=[UIStackView new];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=16;stack.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:stack];
     UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[[scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],[scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],[scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],[scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],[stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],[stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-20],[stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],[stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],[stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]]];
-    _enable=[self switchRow:@"Tự động áp dụng khi nhập bài mới" on:[c[@"enabled"] boolValue] stack:stack];
-    _filename=[self switchRow:@"Tên bài theo tên tệp" on:[c[@"filenameTitle"] boolValue] stack:stack];
-    _artist=[self field:@"Nghệ sĩ mặc định (trống: giữ nguyên)" value:c[@"artist"] stack:stack];
-    _album=[self field:@"Album mặc định (trống: giữ nguyên)" value:c[@"album"] stack:stack];
-    _cover=[self switchRow:@"Dùng ảnh mẫu làm ảnh bìa" on:[c[@"cover"] boolValue] stack:stack];
-    _artwork=[self switchRow:@"Dùng chung ảnh/video artwork mẫu" on:[c[@"artwork"] boolValue] stack:stack];
-    [stack addArrangedSubview:[self button:@"Chọn ảnh mẫu" action:@selector(pickImage)]];
-    [stack addArrangedSubview:[self button:@"Chọn video mẫu" action:@selector(pickVideo)]];
+    _enable=[self switchRow:SGL(@"Apply defaults to new imports") on:[c[@"enabled"] boolValue] stack:stack];
+    _filename=[self switchRow:SGL(@"Use filename as title") on:[c[@"filenameTitle"] boolValue] stack:stack];
+    _artist=[self field:SGL(@"Artist (leave blank to keep)") value:c[@"artist"] stack:stack];
+    _album=[self field:SGL(@"Album (leave blank to keep)") value:c[@"album"] stack:stack];
+    _cover=[self switchRow:SGL(@"Use preset photo as cover") on:[c[@"cover"] boolValue] stack:stack];
+    _artwork=[self switchRow:SGL(@"Use preset photo or video artwork") on:[c[@"artwork"] boolValue] stack:stack];
+    [stack addArrangedSubview:[self button:SGL(@"Choose preset photo") action:@selector(pickImage)]];
+    [stack addArrangedSubview:[self button:SGL(@"Choose preset video") action:@selector(pickVideo)]];
     _status=[UILabel new];_status.numberOfLines=0;_status.textColor=UIColor.secondaryLabelColor;[stack addArrangedSubview:_status];[self updateStatus];
-    [stack addArrangedSubview:[self button:@"Áp dụng cho các bài đã nhập" action:@selector(applyExisting)]];
-    UILabel *note=[UILabel new];note.numberOfLines=0;note.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];note.text=@"Mặc định chỉ áp dụng cho bài mới. Áp dụng hàng loạt giữ các bài có tùy chỉnh riêng mà ứng dụng nhận diện được. Các bản gốc được sao lưu khi sửa metadata.";[stack addArrangedSubview:note];
+    [stack addArrangedSubview:[self button:SGL(@"Apply to existing tracks") action:@selector(applyExisting)]];
+    UILabel *note=[UILabel new];note.numberOfLines=0;note.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];note.text=SGL(@"Defaults apply to new imports. Bulk changes skip recognized customizations and back up originals before editing tags.");[stack addArrangedSubview:note];
 }
 - (UISwitch *)switchRow:(NSString *)label on:(BOOL)on stack:(UIStackView *)stack{
     UILabel *l=[UILabel new];l.text=label;l.numberOfLines=0;UISwitch *s=[UISwitch new];s.on=on;[s setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];UIStackView *row=[[UIStackView alloc]initWithArrangedSubviews:@[l,s]];row.spacing=8;row.alignment=UIStackViewAlignmentCenter;[stack addArrangedSubview:row];return s;
 }
 - (UITextField *)field:(NSString *)placeholder value:(NSString *)value stack:(UIStackView *)stack {UITextField *f=[UITextField new];f.placeholder=placeholder;f.text=value;f.borderStyle=UITextBorderStyleRoundedRect;f.clearButtonMode=UITextFieldViewModeWhileEditing;[stack addArrangedSubview:f];return f;}
 - (UIButton *)button:(NSString *)title action:(SEL)action{UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];return b;}
-- (void)updateStatus{_status.text=[NSString stringWithFormat:@"Ảnh mẫu: %@\nVideo mẫu: %@",SGLocalFileStaticArtworkURL(kProfile)?@"Đã lưu":@"Chưa chọn",SGLocalFileVideoURL(kProfile)?@"Đã lưu":@"Chưa chọn"];}
+- (void)updateStatus{_status.text=[NSString stringWithFormat:SGL(@"Photo: %@\nVideo: %@"),SGLocalFileStaticArtworkURL(kProfile)?SGL(@"Saved"):SGL(@"Not selected"),SGLocalFileVideoURL(kProfile)?SGL(@"Saved"):SGL(@"Not selected")];}
 - (void)pickImage{SGLocalFilePickStaticArtwork(self,kProfile,^{[self updateStatus];});}
 - (void)pickVideo{SGLocalFilePickVideo(self,kProfile,^{[self updateStatus];});}
 - (void)save {
@@ -142,9 +142,9 @@ NSURL *SGLocalDefaultsApplyToAudio(NSURL *file,BOOL isNew){
 - (void)saveAndClose{[self save];[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)applyExisting{
     [self save];if(!_enable.on)return;
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Áp dụng hàng loạt?" message:@"Các tệp nhạc chưa có chỉnh sửa riêng được nhận diện sẽ được áp dụng cấu hình. Tệp âm thanh được sao lưu trước khi chỉnh metadata." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Apply to multiple tracks?") message:SGL(@"Defaults will be applied to tracks with no known customizations. Audio will be backed up first.") preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Áp dụng" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){self.view.userInteractionEnabled=NO;self.navigationItem.rightBarButtonItem.enabled=NO;
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"Apply") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){self.view.userInteractionEnabled=NO;self.navigationItem.rightBarButtonItem.enabled=NO;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{for(NSURL *file in SGLocalOwnedAudioFiles()){@autoreleasepool{SGLocalDefaultsApplyToAudio(file,NO);}}
             dispatch_async(dispatch_get_main_queue(),^{self.view.userInteractionEnabled=YES;self.navigationItem.rightBarButtonItem.enabled=YES;[self statusText];});});
     }]];[self presentViewController:a animated:YES completion:nil];

@@ -98,7 +98,7 @@ void SGRPlayerFieldSetBackground(SGRArtworkField *field, SGRPlayerBackgroundKind
 }
 
 void SGRPlayerFieldApplyBackground(void) {
-    SGRPlayerFieldSetBackground(sg_field, SGRPlayerBackground());
+    SGRPlayerFieldSetBackground(sg_field, SGREffectiveBackground());
     SGRPlayerHoldField();
 }
 
@@ -107,7 +107,7 @@ static SGRArtworkField *fieldIn(UIView *plane) {
     if (field) return field;
     field = [[SGRArtworkField alloc] initWithFrame:plane.bounds];
     field.showsBackdrop = YES;
-    SGRPlayerFieldSetBackground(field, SGRPlayerBackground());
+    SGRPlayerFieldSetBackground(field, SGREffectiveBackground());
     field.motionHeld = fieldHeld();
     field.bleed = kBleed;
     objc_setAssociatedObject(plane, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

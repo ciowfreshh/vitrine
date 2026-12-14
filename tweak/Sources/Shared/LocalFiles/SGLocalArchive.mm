@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 // Private, user-selected local audio only; no access to Spotify's native download cache.
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -52,15 +53,15 @@ static NSURL *exportFiles(NSArray<NSURL *> *selected,NSURL *dir,NSString **probl
     NSSet *owned=ownedSet();NSMutableSet *selectedPaths=[NSMutableSet set];
     for(NSURL *url in selected){
         @autoreleasepool {
-            if(![owned containsObject:url.path] || !safeFileName(url.lastPathComponent) || [selectedPaths containsObject:url.path]){*problem=@"Tệp đã thay đổi hoặc không thuộc thư mục nhạc cục bộ.";return nil;}
+            if(![owned containsObject:url.path] || !safeFileName(url.lastPathComponent) || [selectedPaths containsObject:url.path]){*problem=SGL(@"The file changed or is outside the local music folder.");return nil;}
             [selectedPaths addObject:url.path];
             NSDictionary *tags=SGLocalReadMetadata(url);NSString *uri=SGLocalUniqueURIForFile(url,tags);
-            if(!uri){*problem=@"Có bài hát trùng thông tin nhận diện hoặc định dạng không đọc được. Hãy phân biệt tên/nghệ sĩ trước khi xuất.";return nil;}
+            if(!uri){*problem=SGL(@"Some tracks have conflicting identities or unreadable formats. Check titles and artists before export.");return nil;}
             NSDictionary *info=SGLocalFileInfo(uri);
             NSMutableDictionary *record=[@{@"filename":url.lastPathComponent,@"title":info[@"title"]?:tags[@"title"]?:@"",
                 @"artist":info[@"artist"]?:tags[@"artist"]?:@"",@"album":info[@"album"]?:tags[@"album"]?:@""} mutableCopy];
             NSString *audio=[NSString stringWithFormat:@"audio/%@.%@",NSUUID.UUID.UUIDString,url.pathExtension.lowercaseString];
-            NSString *digest=hashFile(url,MaxEntry);if(!digest){*problem=@"Không đọc được tệp âm thanh.";return nil;}
+            NSString *digest=hashFile(url,MaxEntry);if(!digest){*problem=SGL(@"Cannot read audio.");return nil;}
             hashes[audio]=digest;record[@"audio"]=audio;members.emplace_back(audio.UTF8String,url.fileSystemRepresentation);
             NSString *coverPath=SGLocalFileCoverPath(SGLocalFileEditFor(uri));
             NSURL *cover=coverPath?[NSURL fileURLWithPath:coverPath]:nil;
@@ -71,23 +72,23 @@ static NSURL *exportFiles(NSArray<NSURL *> *selected,NSURL *dir,NSString **probl
                                      @{@"url":lyrics?:NSNull.null,@"key":@"lyrics",@"ext":@"lrc",@"limit":@(1024*1024)}]){
                 if(pair[@"url"]==NSNull.null)continue;
                 NSString *name=appendAsset(pair[@"url"],pair[@"key"],pair[@"ext"],[pair[@"limit"] unsignedLongLongValue],hashes,members);
-                if(!name){*problem=@"Artwork hoặc lời đã chọn không đọc được.";return nil;}record[pair[@"key"]]=name;
+                if(!name){*problem=SGL(@"Cannot read selected artwork or lyrics.");return nil;}record[pair[@"key"]]=name;
             }
             [records addObject:record];
         }
     }
     NSURL *manifest=[dir URLByAppendingPathComponent:@"manifest.json"];
     NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"format":@"SYNA.LocalMusic",@"version":@1,@"tracks":records,@"sha256":hashes} options:0 error:nil];
-    if(!json.length||![json writeToURL:manifest atomically:YES]){*problem=@"Không thể tạo danh mục ZIP.";return nil;}
+    if(!json.length||![json writeToURL:manifest atomically:YES]){*problem=SGL(@"Cannot create ZIP manifest.");return nil;}
     members.emplace_back("manifest.json",manifest.fileSystemRepresentation);
     NSURL *zip=[dir URLByAppendingPathComponent:@"Vitrine_Local_Music.zip"];
-    if(!SGLocalZIP::write(zip.fileSystemRepresentation,members)){*problem=@"Không thể tạo ZIP (tối đa 2 GiB), hãy kiểm tra dung lượng.";return nil;}
+    if(!SGLocalZIP::write(zip.fileSystemRepresentation,members)){*problem=SGL(@"Cannot create ZIP (2 GiB maximum). Check available space.");return nil;}
     // Detect source modification between hashing and packing, never deliver a known mismatched manifest.
     for(auto &pair:members){
         if(pair.first=="manifest.json")continue;
         NSString *key=[NSString stringWithUTF8String:pair.first.c_str()];
         NSURL *url=[NSURL fileURLWithFileSystemRepresentation:pair.second.c_str() isDirectory:NO relativeToURL:nil];
-        if(![hashFile(url,MaxEntry) isEqual:hashes[key]]){[NSFileManager.defaultManager removeItemAtURL:zip error:nil];*problem=@"Tệp nguồn thay đổi trong khi xuất.";return nil;}
+        if(![hashFile(url,MaxEntry) isEqual:hashes[key]]){[NSFileManager.defaultManager removeItemAtURL:zip error:nil];*problem=SGL(@"Source file changed during export.");return nil;}
     }
     return zip;
 }
@@ -108,33 +109,33 @@ static BOOL validRecord(id raw,NSDictionary *hashes){
 }
 static NSArray *stagePackage(NSURL *zip,NSURL *dir,NSString **problem){
     std::vector<Entry> members;
-    if(!SGLocalZIP::inspect(zip.fileSystemRepresentation,members)){*problem=@"ZIP không hợp lệ hoặc không phải gói SYNA được hỗ trợ.";return nil;}
+    if(!SGLocalZIP::inspect(zip.fileSystemRepresentation,members)){*problem=SGL(@"Invalid ZIP or unsupported Synatify archive.");return nil;}
     std::map<std::string,Entry> entries;for(const Entry &e:members)entries.emplace(e.name,e);
-    auto manifest=entries.find("manifest.json");if(manifest==entries.end()||manifest->second.size>2*1024*1024){*problem=@"Thiếu danh mục ZIP.";return nil;}
+    auto manifest=entries.find("manifest.json");if(manifest==entries.end()||manifest->second.size>2*1024*1024){*problem=SGL(@"Missing ZIP manifest.");return nil;}
     NSURL *json=[dir URLByAppendingPathComponent:@"manifest.json"];
-    if(!SGLocalZIP::extract(zip.fileSystemRepresentation,manifest->second,json.fileSystemRepresentation)){*problem=@"Danh mục bị hỏng.";return nil;}
+    if(!SGLocalZIP::extract(zip.fileSystemRepresentation,manifest->second,json.fileSystemRepresentation)){*problem=SGL(@"Damaged manifest.");return nil;}
     NSData *manifestData=[NSData dataWithContentsOfURL:json];
     id data=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:nil]:nil;
-    if(![data isKindOfClass:NSDictionary.class]||![data[@"format"] isEqual:@"SYNA.LocalMusic"]||![data[@"version"] isEqual:@1]){*problem=@"Phiên bản gói nhạc không được hỗ trợ.";return nil;}
+    if(![data isKindOfClass:NSDictionary.class]||![data[@"format"] isEqual:@"SYNA.LocalMusic"]||![data[@"version"] isEqual:@1]){*problem=SGL(@"Unsupported music archive version.");return nil;}
     NSArray *tracks=data[@"tracks"];NSDictionary *hashes=data[@"sha256"];
-    if(![tracks isKindOfClass:NSArray.class]||!tracks.count||tracks.count>500||![hashes isKindOfClass:NSDictionary.class]||hashes.count+1!=entries.size()){*problem=@"Danh mục thiếu dữ liệu hoặc quá lớn.";return nil;}
+    if(![tracks isKindOfClass:NSArray.class]||!tracks.count||tracks.count>500||![hashes isKindOfClass:NSDictionary.class]||hashes.count+1!=entries.size()){*problem=SGL(@"Missing or oversized manifest data.");return nil;}
     NSMutableSet *expected=[NSMutableSet setWithObject:@"manifest.json"];
     NSMutableSet *audios=[NSMutableSet set];
-    for(id r in tracks){if(!validRecord(r,hashes)||[audios containsObject:r[@"audio"]]){*problem=@"Bản ghi bài hát không hợp lệ hoặc bị lặp.";return nil;}
+    for(id r in tracks){if(!validRecord(r,hashes)||[audios containsObject:r[@"audio"]]){*problem=SGL(@"Invalid or duplicate track record.");return nil;}
         [audios addObject:r[@"audio"]];for(NSString *k in @[@"audio",@"cover",@"static",@"video",@"lyrics"])if(r[k])[expected addObject:r[k]];
     }
-    if(expected.count!=entries.size()){*problem=@"ZIP chứa mục không được khai báo.";return nil;}
+    if(expected.count!=entries.size()){*problem=SGL(@"ZIP contains undeclared entries.");return nil;}
     NSMutableDictionary *staged=[NSMutableDictionary dictionary];
     for(NSString *name in hashes){
-        if(![name isKindOfClass:NSString.class]||![expected containsObject:name]||[name isEqual:@"manifest.json"]||![stringValue(hashes[name]) length]||[hashes[name] length]!=64){*problem=@"Hash trong danh mục không hợp lệ.";return nil;}
-        auto found=entries.find(name.UTF8String);if(found==entries.end()){*problem=@"ZIP thiếu tệp.";return nil;}
+        if(![name isKindOfClass:NSString.class]||![expected containsObject:name]||[name isEqual:@"manifest.json"]||![stringValue(hashes[name]) length]||[hashes[name] length]!=64){*problem=SGL(@"Invalid manifest hash.");return nil;}
+        auto found=entries.find(name.UTF8String);if(found==entries.end()){*problem=SGL(@"Missing ZIP entry.");return nil;}
         uint64_t limit=([name hasPrefix:@"cover/"]||[name hasPrefix:@"static/"])?12*1024*1024:[name hasPrefix:@"video/"]?100*1024*1024:[name hasPrefix:@"lyrics/"]?1024*1024:MaxEntry;
-        if(!found->second.size||found->second.size>limit){*problem=@"Một mục có kích thước vượt giới hạn.";return nil;}
+        if(!found->second.size||found->second.size>limit){*problem=SGL(@"An entry exceeds the size limit.");return nil;}
         NSURL *target=[dir URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:name.pathExtension]];
-        if(!SGLocalZIP::extract(zip.fileSystemRepresentation,found->second,target.fileSystemRepresentation)||![hashFile(target,limit) isEqual:hashes[name]]){*problem=@"Tệp trong ZIP bị hỏng hoặc hash không trùng.";return nil;}
-        if(([name hasPrefix:@"cover/"]||[name hasPrefix:@"static/"])&&![UIImage imageWithContentsOfFile:target.path]){*problem=@"Ảnh bìa không hợp lệ.";return nil;}
-        if([name hasPrefix:@"video/"]&&![[AVURLAsset URLAssetWithURL:target options:nil] tracksWithMediaType:AVMediaTypeVideo].count){*problem=@"Video không hợp lệ.";return nil;}
-        if([name hasPrefix:@"audio/"]&&![[AVURLAsset URLAssetWithURL:target options:nil] tracksWithMediaType:AVMediaTypeAudio].count){*problem=@"Âm thanh không hợp lệ.";return nil;}
+        if(!SGLocalZIP::extract(zip.fileSystemRepresentation,found->second,target.fileSystemRepresentation)||![hashFile(target,limit) isEqual:hashes[name]]){*problem=SGL(@"Corrupt ZIP entry or mismatched hash.");return nil;}
+        if(([name hasPrefix:@"cover/"]||[name hasPrefix:@"static/"])&&![UIImage imageWithContentsOfFile:target.path]){*problem=SGL(@"Invalid cover image.");return nil;}
+        if([name hasPrefix:@"video/"]&&![[AVURLAsset URLAssetWithURL:target options:nil] tracksWithMediaType:AVMediaTypeVideo].count){*problem=SGL(@"Invalid video.");return nil;}
+        if([name hasPrefix:@"audio/"]&&![[AVURLAsset URLAssetWithURL:target options:nil] tracksWithMediaType:AVMediaTypeAudio].count){*problem=SGL(@"Invalid audio.");return nil;}
         staged[name]=target;
     }
     NSMutableArray *result=[NSMutableArray array];
@@ -153,9 +154,9 @@ static NSArray *stagePackage(NSURL *zip,NSURL *dir,NSString **problem){
 static SGLocalArchiveController *activeArchive;
 @implementation SGLocalArchiveController
 - (void)viewDidLoad{
-    [super viewDidLoad];self.title=@"Xuất nhạc cục bộ";self.selection=[NSMutableSet set];
+    [super viewDidLoad];self.title=SGL(@"Export local music");self.selection=[NSMutableSet set];
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(close)];
-    self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc]initWithTitle:@"Xuất ZIP" style:UIBarButtonItemStyleDone target:self action:@selector(exportSelection)],[[UIBarButtonItem alloc]initWithTitle:@"Tất cả" style:UIBarButtonItemStylePlain target:self action:@selector(selectAll)]];
+    self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc]initWithTitle:SGL(@"Export ZIP") style:UIBarButtonItemStyleDone target:self action:@selector(exportSelection)],[[UIBarButtonItem alloc]initWithTitle:SGL(@"All") style:UIBarButtonItemStylePlain target:self action:@selector(selectAll)]];
 }
 - (void)close{[self dismissViewControllerAnimated:YES completion:^{activeArchive=nil;}];}
 - (void)selectAll{if(self.selection.count==self.files.count)[self.selection removeAllObjects];else [self.selection addObjectsFromArray:self.files];[self.tableView reloadData];}
@@ -171,13 +172,13 @@ static SGLocalArchiveController *activeArchive;
 }
 - (void)exportSelection {
     NSArray *selected=self.selection.allObjects;
-    if(!selected.count||selected.count>500){alert(self,@"Xuất ZIP",@"Chọn từ 1 đến 500 bài.");return;}
+    if(!selected.count||selected.count>500){alert(self,SGL(@"Export ZIP"),SGL(@"Choose 1 to 500 tracks."));return;}
     self.navigationItem.rightBarButtonItems.firstObject.enabled=NO;self.navigationItem.leftBarButtonItem.enabled=NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSURL *dir=scratch();NSString *problem=nil;NSURL *zip=dir?exportFiles(selected,dir,&problem):nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             self.navigationItem.rightBarButtonItems.firstObject.enabled=YES;self.navigationItem.leftBarButtonItem.enabled=YES;
-            if(!zip){if(dir)[NSFileManager.defaultManager removeItemAtURL:dir error:nil];alert(self,@"Xuất ZIP",problem?:@"Không đủ dung lượng.");return;}
+            if(!zip){if(dir)[NSFileManager.defaultManager removeItemAtURL:dir error:nil];alert(self,SGL(@"Export ZIP"),problem?:SGL(@"Not enough space."));return;}
             UIActivityViewController *share=[[UIActivityViewController alloc]initWithActivityItems:@[zip] applicationActivities:nil];
             share.popoverPresentationController.barButtonItem=self.navigationItem.rightBarButtonItems.firstObject;
             share.completionWithItemsHandler=^(__unused UIActivityType type,__unused BOOL done,__unused NSArray *returned,__unused NSError *err){[NSFileManager.defaultManager removeItemAtURL:dir error:nil];};
@@ -194,7 +195,7 @@ static SGLocalArchiveController *activeArchive;
         NSURL *copy=[dir URLByAppendingPathComponent:@"input.zip"];
         if(dir && bytes.unsignedLongLongValue>0 && bytes.unsignedLongLongValue<=MaxBytes && [NSFileManager.defaultManager copyItemAtURL:input toURL:copy error:nil])records=stagePackage(copy,dir,&problem);
         if(scoped)[input stopAccessingSecurityScopedResource];
-        if(!records){if(dir)[NSFileManager.defaultManager removeItemAtURL:dir error:nil];dispatch_async(dispatch_get_main_queue(), ^{alert(self.host,@"Nhập ZIP",problem?:@"Không đọc được gói ZIP.");activeArchive=nil;});return;}
+        if(!records){if(dir)[NSFileManager.defaultManager removeItemAtURL:dir error:nil];dispatch_async(dispatch_get_main_queue(), ^{alert(self.host,SGL(@"Import ZIP"),problem?:SGL(@"Cannot read ZIP archive."));activeArchive=nil;});return;}
         // Existing user files are never overwritten. Byte-identical audio is skipped, preserving existing manual edits.
         NSMutableSet *existing=[NSMutableSet set];
         for(NSURL *url in SGLocalOwnedAudioFiles()){ @autoreleasepool{NSString *digest=hashFile(url,MaxEntry);if(digest)[existing addObject:digest];} }
@@ -229,7 +230,7 @@ static SGLocalArchiveController *activeArchive;
                 if(!ok)incomplete++;
             }
             [NSFileManager.defaultManager removeItemAtURL:dir error:nil];
-            alert(self.host,@"Nhập ZIP",[NSString stringWithFormat:@"Đã nhập %lu bài; bỏ qua %lu bản trùng; %lu bài không nhập được; %lu bài cần kiểm tra artwork/lời. Mở lại Spotify để quét tệp.",(unsigned long)installed.count,(unsigned long)duplicates,(unsigned long)failed,(unsigned long)incomplete]);
+            alert(self.host,SGL(@"Import ZIP"),[NSString stringWithFormat:SGL(@"Imported %lu tracks, skipped %lu duplicates, %lu failed, %lu need artwork or lyrics review. Reopen Spotify to scan files."),(unsigned long)installed.count,(unsigned long)duplicates,(unsigned long)failed,(unsigned long)incomplete]);
             activeArchive=nil;
         });
     });

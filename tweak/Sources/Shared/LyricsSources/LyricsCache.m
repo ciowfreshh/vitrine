@@ -211,16 +211,16 @@ static NSString *summary(void) {
 }
 
 SGModRow *SGSavedLyricsRow(void) {
-    return SGStatActionRow(@"Bộ nhớ đệm lời (tối đa 500)", @"Xem lời đã lưu lâu dài trong Thư viện bản dịch",
+    return SGStatActionRow(@"Lyrics cache (up to 500)", @"Find saved lyrics in the translations library",
                            ^NSString *{ return summary(); }, ^{
         if (!files().count) return;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Delete saved lyrics?"
-            message:@"Songs played before ask the sources for their lyrics again." preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Delete saved lyrics?")
+            message:SGL(@"Songs played before ask the sources for their lyrics again.") preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             SGLyricsCacheDelete(nil);
             SGLog(@"lyrics: saved lyrics deleted");
         }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
         SGPresentDark(alert);
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });

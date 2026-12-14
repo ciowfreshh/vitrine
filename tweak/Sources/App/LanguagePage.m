@@ -39,9 +39,9 @@ UIViewController *SGLanguagePage(void) {
         SGNotedSection(@"Machine translated", translated,
                        @"A language model wrote these translations and nobody has checked them. Text with no translation is shown in English."),
     ]];
-    if (SGRepoURL) [sections addObject:SGSection(nil, @[SGLinkRow(@"Help translate", @"Correct a translation or add a language on GitHub", SGRepoURL)])];
+    if (SGRepoURL) [sections addObject:SGSection(nil, @[SGLinkRow(@"Help translate", @"Contact via Telegram", SGRepoURL)])];
     SGModPage *made = [[SGModPage alloc] initWithTitle:@"App language"
-                                      intro:@"The language of Mod Settings. Alerts, menus, a few pages of their own design and the mod's text outside Mod Settings stay in English."
+                                      intro:@"The language of Synatify. Restart Spotify to apply changes."
                                    sections:sections footer:nil];
     page = made;
     return made;

@@ -26,7 +26,7 @@ void SGDJNativeDrawNextSet(UIView *page, UIView *edit, BOOL visible, BOOL enable
     if (!button) {
         button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.accessibilityIdentifier = @"vitrine-dj-new-segment";
-        button.accessibilityLabel = @"Next DJ Set";
+        button.accessibilityLabel = SGL(@"Next DJ Set");
         button.titleLabel.adjustsFontForContentSizeCategory = YES;
         [button addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
             SGDJQueueNextSetTapped();

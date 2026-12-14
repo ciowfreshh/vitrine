@@ -428,18 +428,18 @@ static void applyHeader(UIView *header, BOOL full) {
                 if (weakHeader) applyHeader(weakHeader, YES);
             };
             NSMutableArray<UIMenuElement *> *actions = [NSMutableArray arrayWithObject:
-                [UIAction actionWithTitle:@"Choose logo" image:[UIImage systemImageNamed:@"photo"] identifier:nil handler:^(UIAction *action) {
+                [UIAction actionWithTitle:SGL(@"Choose logo") image:[UIImage systemImageNamed:@"photo"] identifier:nil handler:^(UIAction *action) {
                     SGRArtistPickLogo(artistID, changed);
                 }]];
             if (SGRArtistHasLogo(artistID)) {
                 BOOL white = SGRArtistLogoIsWhite(artistID);
-                UIAction *whiten = [UIAction actionWithTitle:@"White logo" image:[UIImage systemImageNamed:@"circle.lefthalf.filled"] identifier:nil handler:^(UIAction *action) {
+                UIAction *whiten = [UIAction actionWithTitle:SGL(@"White logo") image:[UIImage systemImageNamed:@"circle.lefthalf.filled"] identifier:nil handler:^(UIAction *action) {
                     SGRArtistSetLogoWhite(artistID, !white);
                     changed();
                 }];
                 whiten.state = white ? UIMenuElementStateOn : UIMenuElementStateOff;
                 [actions addObject:whiten];
-                UIAction *remove = [UIAction actionWithTitle:@"Remove logo" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
+                UIAction *remove = [UIAction actionWithTitle:SGL(@"Remove logo") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
                     SGRArtistRemoveLogo(artistID);
                     changed();
                 }];

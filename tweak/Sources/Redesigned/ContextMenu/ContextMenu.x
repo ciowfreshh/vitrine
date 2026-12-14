@@ -81,7 +81,7 @@ static SGRMenuSession *sg_pendingSpecial;
 static __weak SGRMenuSession *sg_dispatchingSpecial;
 static CFTimeInterval sg_requestedAt;
 // The session whose sheet is in the mod's own window, and the presentation the mod is making itself.
-static __weak SGRMenuSession *sg_hosted;
+static __weak SGRMenuSession *sg_hosted, *sg_visiblePlayer;
 static BOOL sg_redirecting;
 // A page a row presented as a sheet of its own (Sleep timer's), kept hidden while the menu shows its rows.
 static __weak UIViewController *sg_pageSheet;
@@ -648,7 +648,7 @@ static void raiseHost(UIWindow *window) {
         return rows.count ? [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:rows] : nil;
     }
     if (!rows.count) {
-        UIAction *pending = [UIAction actionWithTitle:@"Loading options…" image:nil identifier:@"Vitrine.Dropdown.DeferredStatus" handler:^(UIAction *action) {}];
+        UIAction *pending = [UIAction actionWithTitle:SGL(@"Loading options…") image:nil identifier:@"Vitrine.Dropdown.DeferredStatus" handler:^(UIAction *action) {}];
         pending.attributes = UIMenuElementAttributesDisabled;
         rows = @[pending];
     }
@@ -692,6 +692,7 @@ static void raiseHost(UIWindow *window) {
 }
 
 - (BOOL)showOwnedMenu:(UIMenu *)menu {
+    if (self.items) sg_visiblePlayer = self;
     SGRMenuAnchor *anchor = self.anchor;
     if (!anchor.window || !menu) return NO;
     __weak SGRMenuSession *weakSelf = self;
@@ -1026,7 +1027,7 @@ static NSString *pageMenuKey(NSString *kind, NSString *title) {
 // The page's rows as a menu of their own from the ⋯, under the page's heading, with a way back to the menu.
 - (void)showPageMenu {
     __weak SGRMenuSession *weakSelf = self;
-    UIAction *back = [UIAction actionWithTitle:@"Back" image:[UIImage systemImageNamed:@"chevron.backward"] identifier:nil handler:^(UIAction *picked) {
+    UIAction *back = [UIAction actionWithTitle:SGL(@"Back") image:[UIImage systemImageNamed:@"chevron.backward"] identifier:nil handler:^(UIAction *picked) {
         weakSelf.pick = ^{ [weakSelf backFromPage]; };
     }];
     UIMenu *menu = [UIMenu menuWithTitle:_pageTitle ?: _pageRow.title image:nil identifier:pageMenuIdentifier(_pageRow.title) options:0
@@ -1185,7 +1186,7 @@ static NSString *pageMenuKey(NSString *kind, NSString *title) {
 
 // Shown when Spotify's sheet never came, so More is not left loading.
 - (NSArray<UIMenuElement *> *)unavailable {
-    UIAction *none = [UIAction actionWithTitle:@"Spotify's options did not load" image:nil identifier:nil handler:^(UIAction *action) {}];
+    UIAction *none = [UIAction actionWithTitle:SGL(@"Spotify's options did not load") image:nil identifier:nil handler:^(UIAction *action) {}];
     none.attributes = UIMenuElementAttributesDisabled;
     return @[none];
 }
@@ -2217,4 +2218,9 @@ static void watchPinnedMore(SGRMirrorButton *button) {
         if (session && !session.revealed) [session hide];
     });
     SGRequireClasses(@[kSheetClass]);
+}
+
+void SGRRefreshPlayerDropdown(void) {
+    SGRMenuSession *session = sg_visiblePlayer;
+    if (session.displayed && !session.ended && session.items) SGRDropdownUpdate(session.anchor, [session ownedMenu]);
 }

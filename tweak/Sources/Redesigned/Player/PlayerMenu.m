@@ -142,7 +142,12 @@ static NSArray<SGRSourceRow *> *sourceRows(NSString *track) {
     return rows;
 }
 
+static UIMenuElementAttributes keepOpen(void) {
+    return SGFlag(SGRKeyKeepMenu, YES) ? UIMenuElementAttributesKeepsMenuPresented : 0;
+}
+
 static void chooseRow(NSString *track, SGRSourceRow *row) {
+    if (![track isEqual:SGKaraokePlayingTrack()]) return;
     if ([row.key isEqual:@"syna.add"]) {
         dispatch_async(dispatch_get_main_queue(), ^{ SGPersonalOpen(track, YES); });
     } else if (SGMode(row.key) == SGSourcePersonal || SGMode(row.key) == SGSourceDisabled) SGChoosePersonal(track, row.key);
@@ -154,11 +159,12 @@ static void chooseRow(NSString *track, SGRSourceRow *row) {
 static UIMenu *ownedLyricsSourceRows(NSString *track) {
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
     for (SGRSourceRow *row in sourceRows(track)) {
-        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:nil identifier:nil handler:^(__unused UIAction *selected) {
+        UIAction *action = [UIAction actionWithTitle:row.title image:nil identifier:[@"synatify.source." stringByAppendingString:row.key ?: row.title] handler:^(__unused UIAction *selected) {
             chooseRow(track, row);
         }];
         action.subtitle = SGL(row.subtitle);
         action.attributes = (row.asking || row.note) ? UIMenuElementAttributesDisabled : 0;
+        if (![row.key isEqual:@"syna.add"]) action.attributes |= keepOpen();
         action.state = row.picked ? UIMenuElementStateOn : UIMenuElementStateOff;
         [actions addObject:action];
     }
@@ -265,6 +271,11 @@ static const CGFloat kSourcePanelWidth = 300, kSourcePanelMaxHeight = 440;
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     SGRSourceRow *row = _rows[path.row];
     NSString *track = _track;
+    if (keepOpen() && ![row.key isEqual:@"syna.add"] && [track isEqual:SGKaraokePlayingTrack()]) {
+        chooseRow(track, row);
+        [self rebuild];
+        return;
+    }
     if (self.presentingViewController) {
         [self dismissViewControllerAnimated:YES completion:^{ chooseRow(track,row); }];
     } else {
@@ -322,14 +333,14 @@ static UIMenu *lyricsTimingItem(UIContextMenuInteraction *hold) {
     for (NSNumber *step in @[@-100, @100, @-500, @500]) {
         NSInteger ms = step.integerValue;
         NSString *title = [NSString stringWithFormat:@"%@ %.1f s", ms < 0 ? SGL(@"Earlier") : SGL(@"Later"), labs(ms) / 1000.0];
-        UIAction *action = [UIAction actionWithTitle:title image:symbol(ms < 0 ? @"backward" : @"forward") identifier:nil
+        UIAction *action = [UIAction actionWithTitle:title image:symbol(ms < 0 ? @"backward" : @"forward") identifier:[NSString stringWithFormat:@"synatify.offset.%ld", (long)ms]
                                              handler:^(__unused UIAction *selected) { change(SGLyricsTrackOffsetMs(track) + ms); }];
-        action.attributes = UIMenuElementAttributesKeepsMenuPresented;
+        action.attributes = keepOpen();
         [actions addObject:action];
     }
-    UIAction *reset = [UIAction actionWithTitle:SGL(@"Reset") image:symbol(@"arrow.counterclockwise") identifier:nil
+    UIAction *reset = [UIAction actionWithTitle:SGL(@"Reset") image:symbol(@"arrow.counterclockwise") identifier:@"synatify.offset.reset"
                                         handler:^(__unused UIAction *selected) { change(0); }];
-    reset.attributes = UIMenuElementAttributesKeepsMenuPresented | (SGLyricsTrackOffsetMs(track) ? 0 : UIMenuElementAttributesDisabled);
+    reset.attributes = keepOpen() | (SGLyricsTrackOffsetMs(track) ? 0 : UIMenuElementAttributesDisabled);
     [actions addObject:reset];
     UIMenu *menu = [UIMenu menuWithTitle:SGL(@"Lyrics timing") image:symbol(@"timer") identifier:kTimingMenu options:0 children:actions];
     menu.subtitle = offsetText(SGLyricsTrackOffsetMs(track));
@@ -414,7 +425,7 @@ static UIMenu *customSleepTimerMenu(void) {
     NSDate *end = SGSleepTimerEnd();
     NSMutableArray *actions = [NSMutableArray array];
     for (NSNumber *minutes in @[@1,@5,@10,@15,@30,@45,@60]) {
-        NSString *title = minutes.integerValue == 60 ? @"1 giờ" : [NSString stringWithFormat:SGL(@"%@ minutes"), minutes];
+        NSString *title = minutes.integerValue == 60 ? SGL(@"1 hour") : [NSString stringWithFormat:SGL(@"%@ minutes"), minutes];
         [actions addObject:[UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ if (canSetSynaTimer()) SGSetSleepTimer(SGSleepTimerAtTime, minutes.doubleValue * 60); });
         }]];
@@ -438,23 +449,28 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     NSArray *icons = @[@"photo", @"paintpalette", @"drop", @"play.rectangle.on.rectangle",
                        @"waveform", @"circle.fill", @"photo.on.rectangle"];
     NSMutableArray *modes = [NSMutableArray array];
-    SGRPlayerBackgroundKind current = SGRPlayerBackground();
+    SGRPlayerBackgroundKind current = SGREffectiveBackground();
+    BOOL hideMotion = SGFlag(SGRKeyHideMissing, NO) && SGRNoMotionForCurrentTrack();
+    NSArray *names = @[@"Still", @"Colors", @"Fluid", @"Animated artwork", @"Music visualizer", @"Black background", @"Personal photo"];
+    if (hideMotion && current == SGRPlayerBackgroundAnimated) hideMotion = NO;
     for (NSInteger index = SGRPlayerBackgroundStill; index <= SGRPlayerBackgroundPhoto; index++) {
         SGRPlayerBackgroundKind kind = (SGRPlayerBackgroundKind)index;
-        UIAction *mode = [UIAction actionWithTitle:SGL(SGRPlayerBackgroundNames()[index])
-            image:symbol(icons[index]) identifier:nil handler:^(__unused UIAction *action) {
+        if (kind == SGRPlayerBackgroundAnimated && hideMotion) continue;
+        UIAction *mode = [UIAction actionWithTitle:SGL(names[index])
+            image:symbol(icons[index]) identifier:[NSString stringWithFormat:@"synatify.bg.%ld", (long)index] handler:^(__unused UIAction *action) {
                 if (kind == SGRPlayerBackgroundPhoto && (!SGRPlayerPhoto() || current == kind)) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         SGRPlayerPickPhoto(^{ SGRPlayerMenuSetBackground(kind); });
                     });
                 } else SGRPlayerMenuSetBackground(kind);
             }];
+        if (kind != SGRPlayerBackgroundPhoto) mode.attributes |= keepOpen();
         mode.state = kind == current ? UIMenuElementStateOn : UIMenuElementStateOff;
         [modes addObject:mode];
     }
     UIMenu *background = [UIMenu menuWithTitle:SGL(@"Player background") image:symbol(@"photo.stack")
         identifier:@"syna.player.background" options:UIMenuOptionsSingleSelection children:modes];
-    background.subtitle = SGL(SGRPlayerBackgroundNames()[current]);
+    background.subtitle = SGL(names[current]);
     [items addObject:background];
     UIAction *shareLyrics = shareLyricsItem();
     if (shareLyrics) [items addObject:shareLyrics];
@@ -480,10 +496,11 @@ static NSArray<UIMenuElement *> *playerItems(void) {
         [items addObject:[UIAction actionWithTitle:SGL(@"Edit local file info") image:symbol(@"square.and.pencil") identifier:nil handler:^(UIAction *action) {
             dispatch_async(dispatch_get_main_queue(), ^{ SGLocalFilePresentEditor(SGTopController(),localURI); });
         }]];
-        UIAction *direct=[UIAction actionWithTitle:SGL(@"Open matching file directly") image:symbol(@"arrow.up.forward.app") identifier:nil handler:^(__unused UIAction *action) {
+        UIAction *direct=[UIAction actionWithTitle:SGL(@"Open matching file directly") image:symbol(@"arrow.up.forward.app") identifier:@"synatify.direct" handler:^(__unused UIAction *action) {
             NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
             [defaults setBool:!SGEnabled(SGKeyLocalFileDirectEditor) forKey:SGKeyLocalFileDirectEditor];
         }];
+        direct.attributes |= keepOpen();
         direct.state=SGEnabled(SGKeyLocalFileDirectEditor) ? UIMenuElementStateOn : UIMenuElementStateOff;
         [items addObject:direct];
 
@@ -498,8 +515,8 @@ static NSString *const kPlayerLayout = @"spotifyglass.redesign.player.menuLayout
 static NSString *const kPlayerCatalog = @"spotifyglass.redesign.player.menuCatalogR8";
 
 static NSDictionary *menuNames(void) {
-    return @{@"sleep":SGL(@"Sleep timer"), @"radio":@"Truy cập radio", @"sharelyrics":SGL(@"Share lyrics"),
-        @"edittranslation":SGL(@"Edit translation"), @"lyricsource":SGL(@"Lyrics Source"), @"timing":@"Canh thời gian lời",
+    return @{@"sleep":SGL(@"Sleep timer"), @"radio":SGL(@"Go to radio"), @"sharelyrics":SGL(@"Share lyrics"),
+        @"edittranslation":SGL(@"Edit translation"), @"lyricsource":SGL(@"Lyrics Source"), @"timing":SGL(@"Lyrics timing"),
         @"sound":SGL(@"Speed, Pitch & Reverb"), @"background":SGL(@"Player background"), @"personalLyrics":SGL(@"Add or edit lyrics"),
         @"album":SGL(@"Go to album"),
         @"artist":SGL(@"Go to artist"), @"code":SGL(@"Show Spotify Code"), @"credits":SGL(@"View song credits"),

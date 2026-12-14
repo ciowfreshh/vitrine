@@ -467,7 +467,7 @@ static void shape(CAShapeLayer *layer, const float *bands, CGFloat width, CGFloa
 static SGRVisualiserView *sg_view;
 
 BOOL SGRPlayerVisualiserShowing(void) {
-    return SGRPlayerBackground() == SGRPlayerBackgroundVisualiser;
+    return SGREffectiveBackground() == SGRPlayerBackgroundVisualiser;
 }
 
 UIView *SGRPlayerVisualiserPreview(void) {

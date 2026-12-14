@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "SGLibraryModel.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -82,7 +83,7 @@ BOOL SGLibraryHasNamedLyrics(NSDictionary *track) {
 
 NSDictionary *SGLibraryTrack(id value, NSError **error) {
     if (![value isKindOfClass:NSDictionary.class]) {
-        SGLibraryError(error, @"Dữ liệu bài hát phải là một đối tượng JSON.");
+        SGLibraryError(error, SGL(@"Track data must be a JSON object."));
         return nil;
     }
     NSString *trackID = value[@"trackId"];
@@ -98,17 +99,17 @@ NSDictionary *SGLibraryTrack(id value, NSError **error) {
         !text(source, 256) || !text(language, 64) ||
         ![@[@"original", @"translated", @"missing", @"error"] containsObject:status ?: NSNull.null] ||
         ![lines isKindOfClass:NSArray.class] || lines.count > 4000) {
-        SGLibraryError(error, @"Thông tin bài hát hoặc định dạng lời bài hát không hợp lệ.");
+        SGLibraryError(error, SGL(@"Invalid track information or lyric format."));
         return nil;
     }
     for (id artist in artists) {
         if (!text(artist, 1000)) {
-            SGLibraryError(error, @"Tên nghệ sĩ không hợp lệ.");
+            SGLibraryError(error, SGL(@"Invalid artist name."));
             return nil;
         }
     }
     if ((lines.count && !source.length) || (!lines.count && [@[@"original", @"translated"] containsObject:status])) {
-        SGLibraryError(error, @"Trạng thái hoặc nguồn lời không khớp với dữ liệu.");
+        SGLibraryError(error, SGL(@"Lyrics status or source does not match the data."));
         return nil;
     }
 
@@ -121,14 +122,14 @@ NSDictionary *SGLibraryTrack(id value, NSError **error) {
             !integer(item[@"index"], 3999) || [item[@"index"] unsignedIntegerValue] != index ||
             !text(item[@"text"], 16000) ||
             (item[@"translation"] && item[@"translation"] != NSNull.null && !text(item[@"translation"], 16000))) {
-            SGLibraryError(error, [NSString stringWithFormat:@"Dòng %lu không hợp lệ hoặc sai thứ tự.", (unsigned long)index + 1]);
+            SGLibraryError(error, [NSString stringWithFormat:SGL(@"Line %lu is invalid or out of order."), (unsigned long)index + 1]);
             return nil;
         }
         id start = item[@"startMs"], end = item[@"endMs"];
         BOOL untimed = start == NSNull.null && end == NSNull.null;
         if (!untimed && (!integer(start, INT32_MAX) ||
             (end != NSNull.null && (!integer(end, INT32_MAX) || [end integerValue] < [start integerValue])))) {
-            SGLibraryError(error, [NSString stringWithFormat:@"Mốc thời gian dòng %lu không hợp lệ.", (unsigned long)index + 1]);
+            SGLibraryError(error, [NSString stringWithFormat:SGL(@"Invalid timestamp on line %lu."), (unsigned long)index + 1]);
             return nil;
         }
         NSMutableDictionary *line = [@{@"id": lineID, @"index": @(index), @"text": item[@"text"],
@@ -165,7 +166,7 @@ NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSE
     if (!newLines.count && [incoming[@"status"] isEqual:@"missing"]) return original;
     if (![original[@"trackId"] isEqual:incoming[@"trackId"]] || ![original[@"source"] isEqual:incoming[@"source"]] ||
         ![original[@"language"] isEqual:incoming[@"language"]] || savedLines.count != newLines.count) {
-        SGLibraryError(error, @"Nguồn, ngôn ngữ hoặc số dòng đã thay đổi.");
+        SGLibraryError(error, SGL(@"Source, language or line count changed."));
         return nil;
     }
     NSMutableArray *merged = [NSMutableArray arrayWithCapacity:savedLines.count];
@@ -173,7 +174,7 @@ NSDictionary *SGLibraryMerge(NSDictionary *original, NSDictionary *incoming, NSE
         NSDictionary *oldLine = savedLines[i], *newLine = newLines[i];
         for (NSString *key in @[@"id", @"text", @"startMs", @"endMs"]) {
             if (![oldLine[key] isEqual:newLine[key]]) {
-                SGLibraryError(error, [NSString stringWithFormat:@"Nội dung gốc hoặc mốc thời gian dòng %lu đã thay đổi.",
+                SGLibraryError(error, [NSString stringWithFormat:SGL(@"Original text or timestamp changed on line %lu."),
                                        (unsigned long)i + 1]);
                 return nil;
             }
@@ -203,7 +204,7 @@ NSData *SGLibraryJSON(id object, NSError **error) {
 
 id SGLibraryReadJSON(NSData *data, NSError **error) {
     if (!data.length) {
-        SGLibraryError(error, @"Tệp JSON trống.");
+        SGLibraryError(error, SGL(@"Empty JSON file."));
         return nil;
     }
     return [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
@@ -216,7 +217,7 @@ NSArray *SGLibraryDocument(id object, NSError **error) {
             [object[@"version"] integerValue] == 1 && [object[@"tracks"] isKindOfClass:NSArray.class] &&
             [object[@"tracks"] count] <= 40000) return object[@"tracks"];
     }
-    SGLibraryError(error, @"JSON phải chứa một bài hoặc danh sách bài theo định dạng Spotify SYNA phiên bản 1.");
+    SGLibraryError(error, SGL(@"JSON must contain a track or list in Spotify SYNA version 1 format."));
     return nil;
 }
 

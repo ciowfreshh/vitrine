@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "SGLibraryStore.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryZIP.h"
@@ -26,7 +27,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     id object = data ? SGLibraryReadJSON(data, error) : nil;
     NSDictionary *track = object ? SGLibraryTrack(object, error) : nil;
     if (track && ![track[@"trackId"] isEqual:trackID]) {
-        SGLibraryError(error, @"Định danh bài hát trong bộ nhớ không khớp.");
+        SGLibraryError(error, SGL(@"Stored track identifier mismatch."));
         return nil;
     }
     return track;
@@ -55,7 +56,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     if (!track) return NO;
     NSData *data = SGLibraryJSON(track, error);
     if (!data || data.length > 12 * 1024 * 1024) {
-        if (data) SGLibraryError(error, @"Dữ liệu bài hát vượt giới hạn dung lượng.");
+        if (data) SGLibraryError(error, SGL(@"Track data exceeds the size limit."));
         return NO;
     }
     NSURL *url = [self urlFor:track[@"trackId"]];
@@ -69,7 +70,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
 - (BOOL)remove:(NSString *)trackID error:(NSError **)error {
     NSURL *url = [self urlFor:trackID];
     if (!url) {
-        SGLibraryError(error, @"Định danh bài hát không hợp lệ.");
+        SGLibraryError(error, SGL(@"Invalid track identifier."));
         return NO;
     }
     if ([NSFileManager.defaultManager fileExistsAtPath:url.path] &&
@@ -97,7 +98,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     for (NSString *trackID in [NSOrderedSet orderedSetWithArray:ids]) @autoreleasepool {
         NSDictionary *track = [self track:trackID error:error];
         if (!track) {
-            if (error && !*error) SGLibraryError(error, @"Thiếu bài hát trong bộ nhớ. Hãy làm mới danh sách.");
+            if (error && !*error) SGLibraryError(error, SGL(@"Track missing from storage. Refresh the list."));
             return NO;
         }
         if (!SGLibraryHasNamedLyrics(track)) continue;
@@ -143,7 +144,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         }
         if (single) {
             if (individual) {
-                SGLibraryError(error, @"Chỉ có thể xuất một bài hát vào mỗi tệp JSON.");
+                SGLibraryError(error, SGL(@"Only one song can be exported per JSON file."));
                 return NO;
             }
             individual = track;
@@ -157,7 +158,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     }
     if (single && individual) return [SGLibraryJSON(individual, error) writeToURL:url options:NSDataWritingAtomic error:error];
     if (!manifest.count) {
-        SGLibraryError(error, @"Không có bài hát có lời và đủ thông tin để xuất.");
+        SGLibraryError(error, SGL(@"No tracks with lyrics and complete information to export."));
         return NO;
     }
     NSData *metadata = SGLibraryJSON(@{@"format": SGLibraryFormat, @"version": @1, @"tracks": manifest}, error);
@@ -180,14 +181,14 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     id value = data ? SGLibraryReadJSON(data, error) : nil;
     if ([value isKindOfClass:NSDictionary.class]) return value;
-    if (value) SGLibraryError(error, @"Tiến độ quét không đúng định dạng.");
+    if (value) SGLibraryError(error, SGL(@"Invalid scan progress format."));
     return nil;
 }
 
 - (BOOL)saveScanRecord:(NSDictionary *)value name:(NSString *)name account:(NSString *)account error:(NSError **)error {
     NSURL *url = [self scanURL:name account:account];
     if (!url) {
-        SGLibraryError(error, @"Không xác định được tài khoản Spotify.");
+        SGLibraryError(error, SGL(@"Cannot identify the Spotify account."));
         return NO;
     }
     NSData *data = SGLibraryJSON(value, error);
@@ -201,7 +202,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     NSArray *tracks = document[@"tracks"];
     if (![document[@"format"] isEqual:@"spotify-syna-instant-v1"] || ![tracks isKindOfClass:NSArray.class] ||
         !tracks.count || tracks.count > 5) {
-        SGLibraryError(error, @"Đây không phải kết quả Instant hợp lệ.");
+        SGLibraryError(error, SGL(@"Invalid Instant result."));
         return nil;
     }
     NSMutableDictionary<NSString *, NSDictionary *> *checked = [NSMutableDictionary dictionary];
@@ -209,14 +210,14 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         NSDictionary *item = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
         NSString *trackID = item[@"trackId"];
         if (!SGLibraryTrackID(trackID) || checked[trackID]) {
-            SGLibraryError(error, @"Kết quả Instant thiếu hoặc lặp định danh bài hát.");
+            SGLibraryError(error, SGL(@"Missing or duplicate track ID in the Instant result."));
             return nil;
         }
         NSDictionary *track = [self track:trackID error:error];
         NSArray *original = track[@"lines"], *translated = item[@"translations"];
         if (!original.count || ![SGLibraryLyricsFingerprint(track) isEqual:item[@"fingerprint"]] ||
             ![translated isKindOfClass:NSArray.class] || original.count != translated.count) {
-            SGLibraryError(error, @"Kết quả Instant không khớp bài và lời gốc đã lưu.");
+            SGLibraryError(error, SGL(@"Instant result does not match the saved song and lyrics."));
             return nil;
         }
         NSMutableArray *merged = [NSMutableArray arrayWithCapacity:original.count];
@@ -227,7 +228,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
             if (![translation isKindOfClass:NSString.class] || [translation length] > 16000 ||
                 [translation rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound ||
                 (sung && ![translation length]) || (!sung && [translation length])) {
-                SGLibraryError(error, @"Kết quả Instant có dòng trống, sai kiểu hoặc sai thứ tự.");
+                SGLibraryError(error, SGL(@"Invalid, empty or out-of-order line in the Instant result."));
                 return nil;
             }
             NSMutableDictionary *line = [original[index] mutableCopy];
@@ -251,7 +252,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
     if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:error]) return nil;
     BOOL isZIP = [url.pathExtension.lowercaseString isEqualToString:@"zip"];
     if (size.unsignedLongLongValue > (isZIP ? 192u : 32u) * 1024u * 1024u) {
-        SGLibraryError(error, @"Tệp nhập vượt giới hạn dung lượng.");
+        SGLibraryError(error, SGL(@"Import file exceeds the size limit."));
         return nil;
     }
     NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
@@ -281,7 +282,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         if (zip) [expectedFiles addObject:[NSString stringWithFormat:@"tracks/%@.json", trackID]];
     }
     if (zip && ![[NSSet setWithArray:zip.names] isSubsetOfSet:expectedFiles]) {
-        SGLibraryError(error, @"ZIP chứa tệp bài hát nằm ngoài manifest.");
+        SGLibraryError(error, SGL(@"ZIP contains songs outside the manifest."));
         return nil;
     }
 
@@ -292,15 +293,15 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
         NSString *trackID = [record isKindOfClass:NSDictionary.class] ? record[@"trackId"] : nil;
         NSDictionary *incoming;
         if (!SGLibraryTrackID(trackID)) {
-            SGLibraryError(&problem, @"Thiếu định danh Spotify hợp lệ.");
+            SGLibraryError(&problem, SGL(@"Missing valid Spotify identifier."));
         } else if (occurrences[trackID].unsignedIntegerValue > 1) {
-            SGLibraryError(&problem, @"Bài hát xuất hiện nhiều lần trong cùng tệp nhập.");
+            SGLibraryError(&problem, SGL(@"Duplicate track in the same import."));
         } else if (zip) {
             NSString *name = [NSString stringWithFormat:@"tracks/%@.json", trackID];
             NSData *entry = [record[@"file"] isEqual:name] ? [zip dataForName:name error:&problem] : nil;
             incoming = entry ? SGLibraryTrack(SGLibraryReadJSON(entry, &problem), &problem) : nil;
             if (incoming && ![incoming[@"trackId"] isEqual:trackID]) incoming = nil;
-            if (!incoming && !problem) SGLibraryError(&problem, @"Manifest không khớp với tệp bài hát.");
+            if (!incoming && !problem) SGLibraryError(&problem, SGL(@"Manifest does not match the song file."));
         } else {
             incoming = SGLibraryTrack(record, &problem);
         }
@@ -313,7 +314,7 @@ NSNotificationName const SGLibraryDidChange = @"syna.lyricsLibrary.changed";
             errors++;
             if (details.count < 20) {
                 [details addObject:[NSString stringWithFormat:@"%@ · %@", SGLibraryTrackID(trackID) ? trackID : @"?",
-                                    [problem.domain isEqual:SGLibraryErrorDomain] ? problem.localizedDescription : @"Lỗi đọc hoặc ghi dữ liệu."]];
+                                    [problem.domain isEqual:SGLibraryErrorDomain] ? problem.localizedDescription : SGL(@"Read or write error.")]];
             }
         }
     }

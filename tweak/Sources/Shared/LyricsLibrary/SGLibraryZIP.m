@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "SGLibraryZIP.h"
 #import "SGLibraryModel.h"
 #import <zlib.h>
@@ -76,7 +77,7 @@ static BOOL validName(NSString *name) {
         return self;
     }
 invalid:
-    SGLibraryError(error, @"ZIP không hợp lệ, chứa tệp lạ hoặc vượt giới hạn dung lượng.");
+    SGLibraryError(error, SGL(@"Invalid ZIP, unexpected files or size limit exceeded."));
     return nil;
 }
 
@@ -111,7 +112,7 @@ invalid:
         }
         if (decoded && crc32(0, decoded.bytes, (uInt)decoded.length) == entry[4].unsignedIntValue) return decoded;
     }
-    SGLibraryError(error, @"Một tệp trong ZIP bị thiếu hoặc sai mã kiểm tra.");
+    SGLibraryError(error, SGL(@"A ZIP entry is missing or has a mismatched checksum."));
     return nil;
 }
 @end
@@ -164,14 +165,14 @@ static NSData *deflated(NSData *data) {
 - (BOOL)addData:(NSData *)data name:(NSString *)name error:(NSError **)error {
     NSData *nameData = [name dataUsingEncoding:NSUTF8StringEncoding];
     if (!validName(name) || [_names containsObject:name] || _names.count >= countLimit || !data || data.length > entryLimit) {
-        SGLibraryError(error, @"Không thể thêm tệp vào ZIP vì tên hoặc dung lượng không hợp lệ.");
+        SGLibraryError(error, SGL(@"Invalid filename or size for ZIP."));
         return NO;
     }
     NSData *compressed = deflated(data);
     NSData *payload = compressed ?: data;
     if (_written + _data.length + _directory.length + payload.length + 200 > zipLimit ||
         _unpacked + data.length > zipLimit) {
-        SGLibraryError(error, @"Tệp ZIP vượt giới hạn dung lượng. Hãy xuất thành nhiều lượt.");
+        SGLibraryError(error, SGL(@"ZIP exceeds the size limit. Export fewer tracks."));
         return NO;
     }
     uint32_t offset = (uint32_t)(_written + _data.length), size = (uint32_t)data.length;

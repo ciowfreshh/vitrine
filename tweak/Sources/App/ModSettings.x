@@ -134,7 +134,7 @@ static UIViewController *modSettingsPage(void) {
     [sections addObject:SGSection(nil, features)];
 
     SGModRow *dj = pageRow(@"DJ", @"music.mic", SGColorRGB(0x4857D9), ^UIViewController *{ return SGDJSettingsPage(); });
-    SGModRow *mod = pageRow(@"Mod", @"info.circle", SGColorRGB(0x7D7D81), ^UIViewController *{ return SGAboutPage(); });
+    SGModRow *mod = pageRow(@"Information", @"info.circle", SGColorRGB(0x7D7D81), ^UIViewController *{ return SGAboutPage(); });
     mod.value = ^NSString *{ return @(SG_VERSION); };
     SGModRow *language = pageRow(@"App language", @"globe", SGColorRGB(0x5E5CE6), ^UIViewController *{ return SGLanguagePage(); });
     language.value = ^NSString *{ return SGLanguageSummary(); };
@@ -170,7 +170,7 @@ static UIViewController *modSettingsPage(void) {
             row.searchAliases = @[@"Background", @"Fluid", @"Animated", @"Visualizer", @"Black", @"Still", @"Colors"];
         }
     }
-    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:SGL(@"Vitrine") intro:nil sections:sections footer:nil];
+    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:SGL(@"Advanced Features") intro:nil sections:sections footer:nil];
     page.tiles = YES;
     return page;
 }
@@ -193,7 +193,7 @@ static UIViewController *modSettingsPage(void) {
     if (!(self = [super initWithFrame:frame])) return nil;
     _icon = SGSymbolView(@"slider.horizontal.3", 20, UIImageSymbolWeightRegular, 24);
     _title = [UILabel new];
-    _title.text = SGL(@"Mod Settings");
+    _title.text = SGL(@"Advanced Features");
     _title.textColor = UIColor.whiteColor;
     _chevron = SGSymbolView(@"chevron.right", 11, UIImageSymbolWeightSemibold, 12);
     for (UIView *v in @[_icon, _title, _chevron]) [self addSubview:v];
@@ -255,20 +255,45 @@ void SGOpenModSettings(UIView *source) {
     SGShowPage(nav.topViewController ?: SGTopController(), modSettingsPage());
 }
 
-// At the end of the settings list, or above the first row of the drawer's, with the inset for it
-// added again whenever Spotify resets the inset.
+// Keep the native logout button and its action. Translate only a positively
+// identified logout cell, restoring its transform if the list reuses it.
+static char kMovedLogout;
+static BOOL logoutCell(UICollectionViewCell *cell) {
+    return SGFirstView(cell, ^BOOL(UIView *v) {
+        NSString *label = [v isKindOfClass:UILabel.class] ? ((UILabel *)v).text : nil;
+        return [label isEqual:@"Đăng xuất"] || [label isEqual:@"Log out"] ||
+               [label isEqual:@"Log Out"] || [label isEqual:@"Logout"] ||
+               [v.accessibilityIdentifier.lowercaseString hasSuffix:@"logout"];
+    }) != nil;
+}
 static void placeRow(UICollectionView *list, SGModSettingsRow *row) {
     // The row took the fallback font if it laid out before the list had rows to read.
     if (SGAdoptFonts(list, row, row.drawer)) [row setNeedsLayout];
     CGFloat bottom = list.contentSize.height;
     row.hidden = !row.drawer && bottom <= 0;
-    row.frame = CGRectMake(0, row.drawer ? -kRowHeight : bottom, list.bounds.size.width, kRowHeight);
-
+    CGFloat y = bottom;
+    if (!row.drawer) {
+        for (UICollectionViewCell *cell in list.visibleCells) {
+            BOOL moved = objc_getAssociatedObject(cell, &kMovedLogout) != nil;
+            BOOL logout = logoutCell(cell);
+            CGAffineTransform shift = CGAffineTransformMakeTranslation(0, kRowHeight);
+            if (logout && (CGAffineTransformIsIdentity(cell.transform) ||
+                           (moved && CGAffineTransformEqualToTransform(cell.transform, shift)))) {
+                if (!moved) objc_setAssociatedObject(cell, &kMovedLogout, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (CGAffineTransformIsIdentity(cell.transform)) cell.transform = shift;
+                y = cell.center.y - cell.bounds.size.height / 2;
+            } else if (moved) {
+                if (CGAffineTransformEqualToTransform(cell.transform, shift)) cell.transform = CGAffineTransformIdentity;
+                objc_setAssociatedObject(cell, &kMovedLogout, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+    CGRect target = CGRectMake(0, y, list.bounds.size.width, kRowHeight);
+    if (!CGRectEqualToRect(row.frame, target)) row.frame = target;
     UIEdgeInsets inset = list.contentInset;
     NSValue *applied = objc_getAssociatedObject(list, &kInsetKey);
     if (applied && UIEdgeInsetsEqualToEdgeInsets(inset, applied.UIEdgeInsetsValue)) return;
-    if (row.drawer) inset.top += kRowHeight;
-    else inset.bottom += kRowHeight;
+    if (!applied || inset.bottom != applied.UIEdgeInsetsValue.bottom) inset.bottom += kRowHeight;
     objc_setAssociatedObject(list, &kInsetKey, [NSValue valueWithUIEdgeInsets:inset], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     list.contentInset = inset;
 }

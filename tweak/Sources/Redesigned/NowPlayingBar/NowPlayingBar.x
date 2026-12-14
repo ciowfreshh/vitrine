@@ -855,6 +855,22 @@ static void applyBarStyle(UIViewController *container) {
     // Dark whatever the system is set to: the bar is outside the navigation stacks Spotify makes dark, and
     // took the system's light glass on a phone in light mode (TabBar.x).
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    static char kBlurStyle;
+    if ([glass isKindOfClass:UIVisualEffectView.class]) {
+        UIVisualEffectView *effect = (UIVisualEffectView *)glass;
+        NSInteger style = SGInt(SGRKeyMiniBlur, 0);
+        NSNumber *last = objc_getAssociatedObject(glass, &kBlurStyle);
+        if (last.integerValue != style) {
+            objc_setAssociatedObject(glass, &kBlurStyle, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            effect.effect = style ? [UIBlurEffect effectWithStyle:style == 1 ? UIBlurEffectStyleSystemThinMaterialDark : UIBlurEffectStyleSystemThickMaterialDark] : SGGlassEffect();
+        }
+        CGFloat alpha = MAX(0, MIN(90, SGInt(SGRKeyMiniOpacity, 35))) / 100.0;
+        if (SGFlag(SGRKeyMiniContrast, YES)) {
+            alpha = MAX(alpha, UIAccessibilityDarkerSystemColorsEnabled() || UIAccessibilityIsReduceTransparencyEnabled() ? 0.78 : 0.32);
+        }
+        UIColor *shade = [UIColor colorWithWhite:0 alpha:alpha];
+        if (![effect.contentView.backgroundColor isEqual:shade]) effect.contentView.backgroundColor = shade;
+    }
     sg_cardGlass = glass;
     glass.frame = frame;
     SGShapeGlass(glass, radius, compactGlass);

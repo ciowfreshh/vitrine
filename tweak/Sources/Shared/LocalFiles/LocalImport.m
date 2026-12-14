@@ -206,7 +206,7 @@ void SGLocalFilePickVideo(UIViewController *presenter, NSString *uri, void (^cha
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Choose from Photos") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         dispatch_async(dispatch_get_main_queue(), ^{ photoPicker(SGTopController() ?: presenter,uri,changed); });
     }]];
-    if (SGLocalFileVideoURL(uri)) [a addAction:[UIAlertAction actionWithTitle:@"Gỡ video" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
+    if (SGLocalFileVideoURL(uri)) [a addAction:[UIAlertAction actionWithTitle:SGL(@"Remove video") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
         NSURL *old = SGLocalFileVideoURL(uri);
         NSMutableDictionary *files = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kVideoFiles] mutableCopy];
         [files removeObjectForKey:SGLocalFilePersistentURI(uri)]; [NSUserDefaults.standardUserDefaults setObject:files forKey:kVideoFiles];

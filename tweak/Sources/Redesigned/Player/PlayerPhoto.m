@@ -19,8 +19,7 @@ static BOOL sg_loaded;
 // The player shows a picture at once when its field is already the plain one of Black and Photo.
 static void showPhoto(UIImage *image) {
     sg_photo = image;
-    SGRArtworkField *field = SGRPlayerField();
-    if (field.solidBlack && SGRPlayerBackground() == SGRPlayerBackgroundPhoto) field.photo = image;
+    if (SGREffectiveBackground() == SGRPlayerBackgroundPhoto) SGRPlayerFieldApplyBackground();
 }
 
 UIImage *SGRPlayerPhoto(void) {

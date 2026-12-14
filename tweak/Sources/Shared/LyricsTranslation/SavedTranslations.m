@@ -295,12 +295,12 @@ BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **err
     NSDictionary *lines = SGSavedTranslationLines(parsed, NULL);
     NSArray *edits = checkedEdits(parsed[@"edits"]);
     if (!SGLibraryTranslationFileName(name) || (!lines.count && !edits.count && !SGChatGPTArray(parsed[@"backing_rows"]).count) || lines.count > 4000) {
-        SGLibraryError(error, @"Tệp bản dịch không đúng định dạng.");
+        SGLibraryError(error, SGL(@"Invalid translation file format."));
         return NO;
     }
     for (NSString *key in lines) {
         if (key.length > 16000 || !SGChatGPTString(lines[key]) || [lines[key] length] > 16000) {
-            SGLibraryError(error, @"Tệp bản dịch có dòng không hợp lệ.");
+            SGLibraryError(error, SGL(@"Invalid line in translation file."));
             return NO;
         }
     }
@@ -318,12 +318,12 @@ BOOL SGRestoreSavedTranslationBackup(NSString *name, NSData *data, NSError **err
         if (!SGLibraryTrackID(track) || !language.length || ![fileFor(track, language).lastPathComponent isEqual:name] ||
             ![metadata[@"complete"] isEqual:@YES] || ![metadata[@"schema"] isEqual:@1] ||
             !ordered.count || ordered.count > 4000 || ![SGChatGPTString(metadata[@"lyrics_hash"]) length]) {
-            SGLibraryError(error, @"Bản dịch ChatGPT không khớp mã bài hoặc ngôn ngữ.");
+            SGLibraryError(error, SGL(@"ChatGPT translation has a different track ID or language."));
             return NO;
         }
         for (id line in ordered) {
             if (!SGChatGPTString(line) || [line length] > 16000) {
-                SGLibraryError(error, @"Bản dịch ChatGPT có dòng không hợp lệ.");
+                SGLibraryError(error, SGL(@"Invalid ChatGPT translation line."));
                 return NO;
             }
         }
@@ -533,14 +533,14 @@ SGModRow *SGSavedTranslationsRow(void) {
     return SGStatActionRow(@"Saved translations", @"Songs translated on this iPhone or by an AI translator come back translated",
                            ^NSString *{ return summary(); }, ^{
         if (!files().count) return;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Delete saved translations?"
-            message:@"Songs translated before are translated again the next time you ask." preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Delete saved translations?")
+            message:SGL(@"Songs translated before are translated again the next time you ask.") preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             SGLyricsForgetAITranslation(nil, nil);
             SGChatGPTForgetJobs(nil, nil);
             deleteQueued(folder(), @"saved translations");
         }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
         [SGTopController() presentViewController:alert animated:YES completion:nil];
     });
 }

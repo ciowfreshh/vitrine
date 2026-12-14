@@ -703,7 +703,36 @@ static void videoSurface(id unit, BOOL attached) {
 // walked again (its Canvas came late) keeps its clip until the new one does. Otherwise the clip goes: at
 // once where it cannot be seen, with a fade for Spotify's video, under Reduce Motion or Low Power Mode, and
 // when the background is not Animated.
+static BOOL sg_useFallback;
+
+BOOL SGRNoMotionForCurrentTrack(void) {
+    SPTPlayerTrack *t = SGPlayerState().track;
+    return SGMotionConfirmedMissing(SGURIString(t.URI), t.artistName, t.metadata);
+}
+
+SGRPlayerBackgroundKind SGREffectiveBackground(void) {
+    SGRPlayerBackgroundKind selected = SGRPlayerBackground();
+    if (!sg_useFallback || selected != SGRPlayerBackgroundAnimated) return selected;
+    static const SGRPlayerBackgroundKind choices[] = {SGRPlayerBackgroundStill, SGRPlayerBackgroundColours,
+        SGRPlayerBackgroundFluid, SGRPlayerBackgroundVisualiser, SGRPlayerBackgroundBlack, SGRPlayerBackgroundPhoto};
+    NSInteger i = SGInt(SGRKeyFallback, 2);
+    if (i < 0 || i >= 6 || (i == 5 && !SGRPlayerPhoto())) i = 2;
+    return choices[i];
+}
+
+static void useFallback(BOOL use) {
+    if (sg_useFallback == use) return;
+    sg_useFallback = use;
+    SGRPlayerFieldApplyBackground();
+    SGRPlayerVisualiserUpdate();
+}
+
 static BOOL beginTrack(NSString *track) {
+    useFallback(NO);
+    if (SGFlag(SGRKeyHideMissing, NO) && SGRPlayerBackground() != SGRPlayerBackgroundAnimated) {
+        SPTPlayerTrack *t = SGPlayerState().track;
+        SGMotionProbe(track, t.artistName, t.metadata);
+    }
     sg_track = track;
     sg_begun++;
     // Read on every track, since the ⋯ menu switches it.
@@ -808,7 +837,12 @@ void SGRPlayerEnsureMotion(void) {
         else {
             NSURL *still=SGLocalFileStaticArtworkURL(uri);
             UIImage *image=still?[UIImage imageWithContentsOfFile:still.path]:nil;
-            if (!image.CGImage || ![uri isEqual:sg_track]) {clear(YES);return;}
+            if (![uri isEqual:sg_track]) return;
+            if (!image.CGImage) {
+                clear(YES);
+                useFallback(SGRNoMotionForCurrentTrack());
+                return;
+            }
             clear(YES);sg_motion=[[SGRPlayerMotionView alloc]initWithFrame:CGRectZero];sg_shown=uri;
             [sg_motion playFile:nil poster:image];sg_motionPoster=image;layOut();holdField();
             [sg_motion setBlurred:SGRPlayerLyricsOpen() animated:NO];
@@ -821,5 +855,5 @@ void SGRPlayerEnsureMotion(void) {
 %ctor {
     if (!SGRedesignedUI()) return;
     SGRPlayerBackgroundKind kind = SGRPlayerBackground();
-    if (kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) SGRPlayerEnsureMotion();
+    if ((kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) || SGFlag(SGRKeyHideMissing, NO)) SGRPlayerEnsureMotion();
 }

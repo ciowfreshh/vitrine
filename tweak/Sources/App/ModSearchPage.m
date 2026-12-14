@@ -564,7 +564,7 @@ static NSInteger score(SGModSearchEntry *entry, NSArray<NSString *> *words, NSSt
     }
     if (!_catalog) {
         NSMutableArray *catalog = [NSMutableArray array];
-        collectEntries(_original, @[@"Vitrine"], @[], nil, nil, catalog);
+        collectEntries(_original, @[@"Advanced Features"], @[], nil, nil, catalog);
         _catalog = [catalog copy];
     }
     NSString *phrase = normalized(query);

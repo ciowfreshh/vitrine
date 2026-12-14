@@ -44,6 +44,16 @@ static void clearFade(UIView *sheet) {
 static void chrome(UIViewController *controller) {
     UIView *root = controller.viewIfLoaded;
     if (!root) return;
+    if ([SGL(@"Connect") isEqual:@"Kết nối"]) {
+        if ([controller.navigationItem.title isEqual:@"Connect"]) controller.navigationItem.title = SGL(@"Connect");
+        UIView *header = controller.navigationController.navigationBar ?: root;
+        SGForEachView(header, ^(UIView *v) {
+            if ([v isKindOfClass:UILabel.class] && [((UILabel *)v).text isEqual:@"Connect"]) {
+                ((UILabel *)v).text = SGL(@"Connect");
+            }
+        });
+    }
+    if (!SGBelowiOS26()) return;
     UIView *glass = SGRGlassSheetChrome(root);
     if (glass) clearFade(glass.superview);
 }
@@ -66,7 +76,7 @@ static void chrome(UIViewController *controller) {
 %end
 
 %ctor {
-    if (!SGRedesignedUI() || !SGBelowiOS26()) return;
-    %init;
+    if (!SGRedesignedUI()) return;
+    if (SGBelowiOS26()) { %init; }
     SGRPassControllersNamed(@[@"_TtC26Connect_DevicePickerUIImpl26DevicePickerViewController"], ^(UIViewController *c) { chrome(c); });
 }

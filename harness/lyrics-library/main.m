@@ -1,4 +1,11 @@
 #import <Foundation/Foundation.h>
+// Standalone Foundation harness has no app language preference.
+extern const char *const SGLanguage_vi[];
+NSString *SGL(NSString *text) {
+    for (const char *const *pair = SGLanguage_vi; pair[0]; pair += 2)
+        if ([text isEqualToString:@(pair[0])]) return @(pair[1]);
+    return text;
+}
 #include <float.h>
 #import "Shared/LyricsLibrary/SGLibraryModel.h"
 #import "Shared/LyricsLibrary/SGLibraryStore.h"

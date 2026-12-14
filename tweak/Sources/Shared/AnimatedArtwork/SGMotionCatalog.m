@@ -387,9 +387,15 @@ static NSString *chosenEdition(NSString *artist, NSString *album) {
     return [name isKindOfClass:NSString.class] ? name : nil;
 }
 
-void SGMotionAlbumCover(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels, void (^done)(NSURL *file)) {
+BOOL SGMotionAlbumMissing(NSString *artist, NSString *album, SGMotionShape shape) {
+    NSString *a = SGMotionNameKey(artist), *b = SGMotionNameKey(album);
+    if (!a.length || !b.length) return NO;
+    return sg_kept[[NSString stringWithFormat:@"album\n%ld\n%@\n%@", (long)shape, a, b]] == NSNull.null;
+}
+
+static void albumRemote(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels, void (^done)(NSURL *file)) {
     if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ SGMotionAlbumCover(artist, album, shape, pixels, done); });
+        dispatch_async(dispatch_get_main_queue(), ^{ albumRemote(artist, album, shape, pixels, done); });
         return;
     }
     NSString *artistKey = SGMotionNameKey(artist), *albumKey = SGMotionNameKey(album);
@@ -399,7 +405,7 @@ void SGMotionAlbumCover(NSString *artist, NSString *album, SGMotionShape shape, 
     }
     NSString *key = [NSString stringWithFormat:@"album\n%ld\n%@\n%@", (long)shape, artistKey, albumKey];
     // The remote file is what is kept: the store may drop its local copy later in the launch.
-    lookUp(key, ^(NSURL *remote) { SGMotionFile(remote, done); }, ^(void (^answer)(id, BOOL)) {
+    lookUp(key, ^(NSURL *remote) { done(remote); }, ^(void (^answer)(id, BOOL)) {
         NSString *term = [NSString stringWithFormat:@"%@ %@", artist, SGMotionSearchName(album)];
         search(@"albums", term, @"editorialVideo", YES, ^(NSArray *found, BOOL answered) {
             if (!answered) {
@@ -546,4 +552,11 @@ void SGMotionSongsWithISRC(NSString *isrc, void (^done)(NSArray *songs)) {
             askCatalog(addressIn(@"us"), @"data", YES, ^(NSArray *inUS, BOOL answeredInUS) { answer(inUS, answeredInUS); });
         });
     });
+}
+
+void SGMotionAlbumProbe(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels) {
+    albumRemote(artist, album, shape, pixels, ^(NSURL *remote) {});
+}
+void SGMotionAlbumCover(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels, void (^done)(NSURL *file)) {
+    albumRemote(artist, album, shape, pixels, ^(NSURL *remote) { SGMotionFile(remote, done); });
 }

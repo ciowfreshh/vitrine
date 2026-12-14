@@ -245,7 +245,7 @@ static void updateDownloads(UIView *header, BOOL readPage) {
         button.tintColor = color;
         button.translatesAutoresizingMaskIntoConstraints = NO;
         button.accessibilityIdentifier = @"PixieNativeArtistDownload";
-        button.accessibilityLabel = @"Artist downloads";
+        button.accessibilityLabel = SGL(@"Artist downloads");
         [button addTarget:context action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
         context.button = button;
     }

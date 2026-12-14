@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "SGLibraryScan.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryOriginal.h"
@@ -126,7 +127,7 @@ NSArray *SGLibraryCollectionPage(id json, NSString **next, NSError **error) {
     if (items) pages = @[@{@"tracks": items, @"next_page_url": string(response[@"next"]) ?: @""}];
     if (!pages && list(response[@"tracks"])) pages = @[response];
     if (!pages) {
-        SGLibraryError(error, @"Spotify trả về trang Bài hát đã thích sai định dạng.");
+        SGLibraryError(error, SGL(@"Invalid Liked Songs page from Spotify."));
         return nil;
     }
     NSMutableArray *tracks = [NSMutableArray array];
@@ -136,7 +137,7 @@ NSArray *SGLibraryCollectionPage(id json, NSString **next, NSError **error) {
         NSString *pageURL = string(page[@"page_url"]);
         NSString *nextURL = string(page[@"next_page_url"]);
         if (!page || (!pageTracks && !pageURL.length)) {
-            SGLibraryError(error, @"Không đọc được danh sách bài hát trên trang Spotify.");
+            SGLibraryError(error, SGL(@"Cannot read Spotify's track list."));
             return nil;
         }
         if (nextURL.length) *next = nextURL;
@@ -245,11 +246,11 @@ static NSURLSession *scanSession(void) {
     _paused = YES;
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
     if (_planID && ![self saveProgress]) return;
-    [self stop:@"Đã tạm dừng. Quét tiếp sẽ xử lý từ bài đang chờ."];
+    [self stop:SGL(@"Paused. Resume to continue from this track.")];
 }
 
 - (void)suspendForBackground {
-    if (_running) [self stop:@"Quét đang chờ. Vitrine sẽ tiếp tục từ tiến độ đã lưu."];
+    if (_running) [self stop:SGL(@"Scan paused. Synatify will resume from saved progress.")];
 }
 
 - (void)startWithSource:(NSURL *)source {
@@ -276,11 +277,11 @@ static NSURLSession *scanSession(void) {
     _running = YES;
     if (!automatic) [NSUserDefaults.standardUserDefaults setBool:YES forKey:resumeKey];
     NSUInteger generation = ++_generation;
-    [self report:@"Đang kết nối với Bài hát đã thích…"];
+    [self report:SGL(@"Connecting to Liked Songs…")];
     __block BOOL receivedHeaders = NO;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (generation == self->_generation && !receivedHeaders)
-            [self report:@"Đang chờ Spotify kết nối để tự quét tiếp…"];
+            [self report:SGL(@"Waiting for Spotify to reconnect and resume…")];
     });
     SGSpclientHeaders(^(NSDictionary *headers) {
         if (generation != self->_generation) return;
@@ -303,7 +304,7 @@ static NSURLSession *scanSession(void) {
                         return;
                     }
                 }
-                [self stop:[NSString stringWithFormat:@"Spotify chưa trả được danh sách Bài hát đã thích hợp lệ (hồ sơ %ld, thư viện %ld). Tiến độ đã lưu vẫn còn.",
+                [self stop:[NSString stringWithFormat:SGL(@"Spotify returned no valid Liked Songs list (profile %ld, library %ld). Progress is saved."),
                             (long)status, (long)collectionStatus]];
             }];
         }];
@@ -338,7 +339,7 @@ static NSURLSession *scanSession(void) {
 - (void)openAccount:(NSString *)account headers:(NSDictionary *)headers automatically:(BOOL)automatic witnessed:(BOOL)witnessed {
     NSString *previous = [NSUserDefaults.standardUserDefaults stringForKey:lastAccountKey];
     if (automatic && previous.length && ![previous isEqual:account] && !witnessed) {
-        [self stop:@"Tài khoản Spotify đã thay đổi. Hãy mở Thư viện để chọn lượt quét."];
+        [self stop:SGL(@"Spotify account changed. Reopen the library.")];
         return;
     }
     _account = [account copy];
@@ -346,7 +347,7 @@ static NSURLSession *scanSession(void) {
     NSDictionary *plan = [[self store] scanRecord:@"plan" account:_account error:&error];
     NSDictionary *progress = error ? nil : [[self store] scanRecord:@"progress" account:_account error:&error];
     if (error) {
-        [self stop:@"Không đọc được tiến độ đã lưu trên thiết bị."];
+        [self stop:SGL(@"Cannot read saved progress.")];
         return;
     }
     [NSUserDefaults.standardUserDefaults setObject:account forKey:lastAccountKey];
@@ -356,12 +357,12 @@ static NSURLSession *scanSession(void) {
     if (automatic && (finished || [progress[@"paused"] boolValue])) {
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
         _running = NO;
-        [self report:finished ? @"Đã quét xong Bài hát đã thích." : nil];
+        [self report:finished ? SGL(@"Finished scanning Liked Songs.") : nil];
         return;
     }
     if (finished && !_restart) {
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
-        [self stop:@"Đã quét xong Bài hát đã thích. Chọn Quét lại để cập nhật danh sách."];
+        [self stop:SGL(@"Finished scanning Liked Songs. Scan again to refresh.")];
         return;
     }
     _planID = _restart || !planID.length ? NSUUID.UUID.UUIDString : planID;
@@ -388,7 +389,7 @@ static NSURLSession *scanSession(void) {
     if (![self saveProgress]) return;
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:resumeKey];
     if (_pagesComplete) {
-        [self report:[NSString stringWithFormat:@"Tiếp tục từ %lu/%lu bài.", (unsigned long)_processed, (unsigned long)_total]];
+        [self report:[NSString stringWithFormat:SGL(@"Resuming at %lu of %lu tracks."), (unsigned long)_processed, (unsigned long)_total]];
         [self processNextWithHeaders:headers];
     }
     else [self fetchPage:SGLibrarySpotifyPageURL(_nextPage) headers:headers];
@@ -402,7 +403,7 @@ static NSURLSession *scanSession(void) {
     NSDictionary *plan = @{@"id": _planID, @"tracks": _tracks.array, @"pages": _pages.allObjects,
                            @"next": _nextPage ?: @"", @"pagesComplete": @(_pagesComplete), @"fallback": @(_contextFallback)};
     if ([[self store] saveScanRecord:plan name:@"plan" account:_account error:nil]) return YES;
-    [self stop:@"Không lưu được danh sách quét trên thiết bị."];
+    [self stop:SGL(@"Could not save the scan list on this device.")];
     return NO;
 }
 
@@ -411,7 +412,7 @@ static NSURLSession *scanSession(void) {
         @"retrying": @(_retrying), @"complete": @(_complete), @"paused": @(_paused),
         @"failed": @(_failed), @"missing": @(_missing), @"original": @(_original), @"translated": @(_translated)};
     if ([[self store] saveScanRecord:progress name:@"progress" account:_account error:nil]) return YES;
-    [self stop:@"Không lưu được tiến độ quét trên thiết bị."];
+    [self stop:SGL(@"Could not save scan progress on this device.")];
     return NO;
 }
 
@@ -461,15 +462,15 @@ static NSURLSession *scanSession(void) {
         self->_task = nil;
         NSInteger status = http.statusCode;
         if (_planID && status == 401 && ([host isEqual:webHost] || [host isEqual:spotifyHost])) {
-            [self stop:@"Phiên Spotify đã hết hạn. Tiến độ được giữ để quét tiếp khi đăng nhập lại."];
+            [self stop:SGL(@"Spotify session expired. Sign in to resume.")];
             return;
         }
         if (status == 429)
             self->_notBefore[host] = @([self uptime] + retryDelay(http, attempt));
         if (transientStatus(status) && attempt < 2) {
-            [self report:[NSString stringWithFormat:@"Đã xử lý %lu/%lu bài · %@ App sẽ tự thử lại.",
+            [self report:[NSString stringWithFormat:SGL(@"Processed %lu/%lu tracks · %@ Retrying automatically."),
                           (unsigned long)self->_processed, (unsigned long)self->_total,
-                          status == 429 ? @"Nguồn yêu cầu chờ." : @"Kết nối bị gián đoạn."]];
+                          status == 429 ? SGL(@"The provider asked us to wait.") : SGL(@"Connection interrupted.")]];
             if (status == 429) [self sendRequest:request attempt:attempt + 1 done:done];
             else [self after:retryDelay(http, attempt) perform:^{ [self sendRequest:request attempt:attempt + 1 done:done]; }];
             return;
@@ -482,7 +483,7 @@ static NSURLSession *scanSession(void) {
 
 - (void)fetchPage:(NSURL *)url headers:(NSDictionary *)headers {
     if (!url || [_pages containsObject:url.absoluteString] || _pages.count >= 5000) {
-        [self stop:@"Spotify trả về liên kết trang không hợp lệ hoặc lặp. Các bài đã lưu vẫn còn."];
+        [self stop:SGL(@"Spotify returned an invalid or repeated page. Saved songs are safe.")];
         return;
     }
     [self request:url headers:headers done:^(id json, NSInteger status) {
@@ -499,7 +500,7 @@ static NSURLSession *scanSession(void) {
                 [self fetchOwnerCollection:nil headers:headers];
                 return;
             }
-            [self stop:[NSString stringWithFormat:@"Tải danh sách Spotify thất bại (%ld). Bạn có thể quét tiếp.", (long)status]];
+            [self stop:[NSString stringWithFormat:SGL(@"Could not load Spotify list (%ld). Resume to retry."), (long)status]];
             return;
         }
         NSUInteger generation = self->_generation;
@@ -513,7 +514,7 @@ static NSURLSession *scanSession(void) {
                 if (![record[@"artists"] count] && [candidate[@"artists"] count]) record[@"artists"] = candidate[@"artists"];
                 if (error || (![record isEqual:existing] && ![store save:record error:&error])) {
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        if (generation == self->_generation) [self stop:@"Không thể lưu danh sách bài hát trên thiết bị."];
+                        if (generation == self->_generation) [self stop:SGL(@"Cannot save songs on this device.")];
                     });
                     return;
                 }
@@ -526,7 +527,7 @@ static NSURLSession *scanSession(void) {
                 self->_pagesComplete = !next.length;
                 self->_total = self->_tracks.count;
                 if (![self savePlan]) return;
-                [self report:[NSString stringWithFormat:@"Đã tìm thấy %lu bài hát đã thích.", (unsigned long)self->_tracks.count]];
+                [self report:[NSString stringWithFormat:SGL(@"Found %lu liked songs."), (unsigned long)self->_tracks.count]];
                 if (self->_pagesComplete) [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];
                 if (next.length) [self fetchPage:SGLibrarySpotifyPageURL(next) headers:headers];
                 else [self processNextWithHeaders:headers];
@@ -562,14 +563,14 @@ static NSURLSession *scanSession(void) {
             _failed -= MIN(_failed, _deferred.count);
             _processed = 0;
             if (![self saveProgress]) return;
-            [self report:[NSString stringWithFormat:@"Đang thử lại %lu bài bị lỗi tạm thời…", (unsigned long)_deferred.count]];
+            [self report:[NSString stringWithFormat:SGL(@"Retrying %lu temporary failures…"), (unsigned long)_deferred.count]];
             [self processNextWithHeaders:headers];
             return;
         }
         _complete = YES;
         if (![self saveProgress]) return;
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:resumeKey];
-        [self stop:[NSString stringWithFormat:@"Đã quét %lu bài · %lu có lời gốc · %lu đã dịch · %lu thiếu lời · %lu lỗi.",
+        [self stop:[NSString stringWithFormat:SGL(@"Scanned %lu tracks · %lu originals · %lu translated · %lu missing lyrics · %lu errors."),
                     (unsigned long)_total, (unsigned long)_original, (unsigned long)_translated,
                     (unsigned long)_missing, (unsigned long)_failed]];
         return;
@@ -692,7 +693,7 @@ static NSURLSession *scanSession(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self->_generation) return;
             if (!saved) {
-                [self stop:@"Không lưu được lời bài hát. Tiến độ vẫn ở bài đang xử lý."];
+                [self stop:SGL(@"Cannot save lyrics. Progress remains on the current track.")];
                 return;
             }
             [self finished:candidate headers:headers retryLater:retryLater];
@@ -711,8 +712,8 @@ static NSURLSession *scanSession(void) {
     _processed++;
     if (![self saveProgress]) return;
     if (_processed == 1 || _processed % 10 == 0) {
-        [self report:[NSString stringWithFormat:@"%@ %lu/%lu bài · %lu có lời · %lu chưa tìm thấy · %lu lỗi",
-                      _retrying ? @"Đang thử lại" : @"Đang lấy lời", (unsigned long)_processed, (unsigned long)tracks.count, (unsigned long)(_original + _translated),
+        [self report:[NSString stringWithFormat:SGL(@"%@ %lu/%lu songs · %lu with lyrics · %lu missing · %lu errors"),
+                      _retrying ? SGL(@"Retrying") : SGL(@"Getting lyrics"), (unsigned long)_processed, (unsigned long)tracks.count, (unsigned long)(_original + _translated),
                       (unsigned long)_missing, (unsigned long)_failed]];
         if (_processed == 1 || _processed % 50 == 0)
             [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:nil];

@@ -528,7 +528,7 @@ static UIImageView *glyph(NSString *symbol) {
                                                name:UIApplicationWillResignActiveNotification object:nil];
 
     self.isAccessibilityElement = YES;
-    self.accessibilityLabel = @"Volume";
+    self.accessibilityLabel = SGL(@"Volume");
     self.accessibilityTraits = UIAccessibilityTraitAdjustable;
     return self;
 }
