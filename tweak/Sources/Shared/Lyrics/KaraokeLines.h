@@ -63,6 +63,7 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 // A backing row stays out of its line's height, under everything else of the line, until the line view is told
 // to show it (backingShown), as Apple Music's come in when they are sung. Off: it is always there, under the words.
 @property (nonatomic) BOOL backingOnCue;
+@property (nonatomic) BOOL translationOnCue;
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised;
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
@@ -74,6 +75,9 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 // style with backingOnCue, how much taller each line is with its backing row shown, 0 without one; else nil.
 NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
                                        NSArray<NSNumber *> **rooms);
+// Independent heights for main translations and backing pairs, in line order.
+NSArray<NSNumber *> *SGKaraokeCueTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
+                                      NSArray<NSNumber *> **rooms, NSArray<NSNumber *> **translationRooms);
 
 @interface SGKaraokeLineView : UIView
 @property (nonatomic, readonly) SGKaraokeLine *line;
@@ -89,6 +93,7 @@ NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat 
 // Under a style with backingOnCue: the backing row shown and the line that much taller, NO at first. Set inside an
 // animation, the row grows out from under its line and the height goes with it. Nothing under any other style.
 @property (nonatomic) BOOL backingShown;
+@property (nonatomic) BOOL translationShown;
 // The views of the line's own words, in order, each centered on the word: for a mark a column draws by them.
 @property (nonatomic, readonly) NSArray<UIView *> *lyricWords;
 // under: the line a backing row hangs under, nil for a line of its own. sweepsEstimates: the words of a

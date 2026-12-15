@@ -6,6 +6,7 @@
 // Apple Music lights such a line, unless the column asks for its estimated words to be swept; lyrics
 // with no timing at all are shown as plain text, every line lit, nothing following the clock.
 #import "KaraokeLines.h"
+#import "SGCueGeometry.h"
 
 static const CGFloat kRowTighten = 2;
 static const CGFloat kDimAlpha = 0.3, kFillEdge = 22, kLift = 2.5;
@@ -386,6 +387,7 @@ static const CGFloat kPairTighten = 2, kPairGap = 4, kPartGap = 6;
 @property (nonatomic) CGRect translation;   // CGRectNull without one
 @property (nonatomic) CGRect romanised;     // likewise
 @property (nonatomic, copy) NSString *romanisedText;
+@property (nonatomic) CGFloat translationRoom;
 @property (nonatomic) CGFloat backingTop;   // 0 without a backing row
 @property (nonatomic) CGFloat backingRoom;  // the height an on-cue backing row adds when shown, 0 for any other
 @end
@@ -630,6 +632,14 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
         if (text.integerValue == SGKaraokeTextTranslation && !translation.length) continue;
         [parts addObject:text];
     }
+    // While the popup is enabled, keep the sung words anchored. Reordering the
+    // temporary copy leaves the user's normal order untouched. A backing row
+    // always owns its entire gloss and follows its own cue.
+    BOOL popup = right < 0 && style.translationOnCue && parts.count > 1 && [parts containsObject:@(SGKaraokeTextTranslation)];
+    if (popup) {
+        [parts removeObject:@(SGKaraokeTextTranslation)];
+        [parts addObject:@(SGKaraokeTextTranslation)];
+    }
     NSArray<NSValue *> *frames;
     NSArray<NSNumber *> *offsets;
     CGFloat y = 0, cued = 0;
@@ -639,7 +649,10 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
         if (text == SGKaraokeTextTranslation) {
             if (translation.length) {
                 layout.translation = blockFrame(translation, style.translation, width, y);
-                y = CGRectGetMaxY(layout.translation);
+                if (popup) {
+                    layout.translationRoom = kPartGap + CGRectGetHeight(layout.translation);
+                    y -= kPartGap;
+                } else y = CGRectGetMaxY(layout.translation);
             }
             continue;
         }
@@ -698,6 +711,11 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
 // player is opening, and a frame that measured every line then was a frame the animation lost.
 NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
                                        NSArray<NSNumber *> **rooms) {
+    return SGKaraokeCueTops(lines, width, style, gap, rooms, NULL);
+}
+NSArray<NSNumber *> *SGKaraokeCueTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
+                                      NSArray<NSNumber *> **rooms, NSArray<NSNumber *> **translationRooms) {
+    NSMutableArray<NSNumber *> *gloss = style.translationOnCue ? [NSMutableArray arrayWithCapacity:lines.count] : nil;
     NSMutableArray<NSNumber *> *tops = [NSMutableArray arrayWithCapacity:lines.count + 1];
     NSMutableArray<NSNumber *> *taller = style.backingOnCue ? [NSMutableArray arrayWithCapacity:lines.count] : nil;
     CGFloat top = 0;
@@ -706,9 +724,11 @@ NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat 
         SGKaraokeLayout *layout = layOut(line, width, style, -1);
         top += layout.height + gap;
         [taller addObject:@(layout.backingRoom)];
+        [gloss addObject:@(layout.translationRoom)];
     }
     [tops addObject:@(top)];
     if (rooms) *rooms = taller;
+    if (translationRooms) *translationRooms = gloss;
     return tops;
 }
 
@@ -823,6 +843,7 @@ static const CGFloat kTranslationLit = 0.6;
     BOOL _reverseLight;
     NSUInteger _generation;
     SGKaraokeLineView *_backing;
+    CGFloat _translationRoom, _closedHeight, _backingCenterY;
     CGFloat _backingRoom;   // what showing an on-cue backing row adds to the height, 0 for a row always there
 }
 
@@ -879,6 +900,13 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _lyricWords = sung.words;
 
     if (!CGRectIsNull(layout.translation)) _translation = [self asideAt:layout.translation font:style.translation text:activeLine.translation];
+    _translationRoom = layout.translationRoom;
+    if (_translationRoom) {
+        _translation.layer.anchorPoint = CGPointMake(_right ? 1 : 0, 0);
+        _translation.frame = layout.translation;
+        _translation.alpha = 0;
+        _translation.transform = CGAffineTransformMakeScale(kBackingCueScale, kBackingCueScale);
+    }
     if (_translation && line.timing == SGKaraokeTimingWords && line.end > line.start &&
         [NSUserDefaults.standardUserDefaults boolForKey:@"synatify.lyrics.translationSweep"] && !UIAccessibilityIsReduceMotionEnabled()) {
         _reverseLight = SGKaraokeReadsRightToLeft(_translation.text);
@@ -914,6 +942,8 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (_backing.accessibilityValue.length && !_backingRoom) [asides addObject:_backing.accessibilityValue];
     self.accessibilityValue = [asides componentsJoinedByString:@". "];
     for (UIView *child in self.subviews) child.accessibilityElementsHidden = YES;
+    _closedHeight = layout.height;
+    _backingCenterY = _backing.center.y;
     self.frame = CGRectMake(0, 0, width, layout.height);
 
     // Scales toward the edge its text is aligned to, and a backing row rides its line's blur.
@@ -958,12 +988,26 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     [self.layer addAnimation:ease forKey:@"blur"];
 }
 
+- (void)placeCues {
+    SGCueGeometry layout = SGCueLayout(_closedHeight, _translationRoom, _backingRoom, _translationShown, _backingShown);
+    CGRect bounds = self.bounds;
+    bounds.size.height = layout.height;
+    self.bounds = bounds;
+    if (_backing) _backing.center = CGPointMake(_backing.center.x, _backingCenterY + layout.backingOffset);
+}
+
+- (void)setTranslationShown:(BOOL)shown {
+    if (!_translationRoom || shown == _translationShown) return;
+    _translationShown = shown;
+    [self placeCues];
+    _translation.alpha = shown ? kTranslationLit : 0;
+    _translation.transform = shown ? CGAffineTransformIdentity : CGAffineTransformMakeScale(kBackingCueScale, kBackingCueScale);
+}
+
 - (void)setBackingShown:(BOOL)shown {
     if (!_backingRoom || shown == _backingShown) return;
     _backingShown = shown;
-    CGRect bounds = self.bounds;
-    bounds.size.height += shown ? _backingRoom : -_backingRoom;
-    self.bounds = bounds;
+    [self placeCues];
     [self lookBackingShown:shown];
 }
 
@@ -981,7 +1025,8 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     NSUInteger generation = ++_generation;
     if (_translation || _romanised) {
         [UIView animateWithDuration:active ? 0.3 : 0.5 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
-            self->_translation.alpha = self->_romanised.alpha = active ? kTranslationLit : kDimAlpha;
+            if (!self->_translationRoom) self->_translation.alpha = active ? kTranslationLit : kDimAlpha;
+            self->_romanised.alpha = active ? kTranslationLit : kDimAlpha;
         } completion:nil];
     }
     if (active) {

@@ -232,7 +232,9 @@ static BOOL hasWords(SGKaraokeLine *line);
     // Show backing vocals on cue. _rooms: how much taller each line is with its backing row shown, nil with the
     // switch off. _cues: when each row is shown, empty for a line without one. _cued: the lines whose rows the
     // clock has shown now, and _open: the ones the stack was last placed with, which stand while browsing.
-    NSArray<NSNumber *> *_rooms;
+    NSArray<NSNumber *> *_rooms, *_translationRooms;
+    NSInteger _translated[kMostSung];
+    NSUInteger _translatedCount;
     SGRKaraokeSpan *_cues;
     NSInteger _cued[kMostSung], _open[kMostSung];
     NSUInteger _cuedCount, _openCount;
@@ -820,6 +822,8 @@ static BOOL hasWords(SGKaraokeLine *line);
     for (UIView *view in _shown.allValues) [view removeFromSuperview];
     [_shown removeAllObjects];
     _tops = nil;
+    _translationRooms = nil;
+    _translatedCount = 0;
     _rooms = nil;   // measured with the tops, for the lines _cues was timed for
     _sightArrangement = NSUIntegerMax;
     _build++;
@@ -829,7 +833,7 @@ static BOOL hasWords(SGKaraokeLine *line);
 // Nothing sung, no break open: the state a song starts from, before the clock places it. The dots
 // are made again for the next, in case it is laid out in another font.
 - (void)forgetSung {
-    _sungCount = _cuedCount = _openCount = 0;
+    _sungCount = _cuedCount = _openCount = _translatedCount = 0;
     _cueUntil = -INFINITY;
     _focus = _openBreak = -1;
     _arrangement++;
@@ -939,10 +943,11 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     CGFloat gap = _lineGap;
     NSUInteger build = _build;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
-        NSArray<NSNumber *> *rooms;
-        NSArray<NSNumber *> *tops = SGKaraokeLineTops(lines, width, style, gap, &rooms);
+        NSArray<NSNumber *> *rooms, *gloss;
+        NSArray<NSNumber *> *tops = SGKaraokeCueTops(lines, width, style, gap, &rooms, &gloss);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (build != self->_build) return;   // the song or the width moved on meanwhile
+            self->_translationRooms = gloss;
             [self takeTops:tops rooms:rooms];
             [self placeLinesAnimated:NO];
         });
@@ -965,6 +970,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
                                                   translationScale:SGRLyricsTextScale(SGRLyricsTextTranslation)];
     style.japanese = romanised && SGLyricsLooksJapanese(_lines);
     style.romanisedReplace = replace;
+    style.translationOnCue = !_plain && _hasTranslation && SGFlag(@"synatify.lyrics.translationOnCue", NO);
     style.backingOnCue = !_plain && SGFlag(SGRKeyLyricsBackingOnCue, NO);   // untimed lyrics have no cue to come in on
     return style;
 }
@@ -980,10 +986,11 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     CGFloat width = _builtWidth - 2 * _margin, gap = _lineGap;
     NSUInteger build = ++_build;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
-        NSArray<NSNumber *> *rooms;
-        NSArray<NSNumber *> *tops = SGKaraokeLineTops(lines, width, style, gap, &rooms);
+        NSArray<NSNumber *> *rooms, *gloss;
+        NSArray<NSNumber *> *tops = SGKaraokeCueTops(lines, width, style, gap, &rooms, &gloss);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (build != self->_build) return;
+            self->_translationRooms = gloss;
             [self showStyle:style tops:tops rooms:rooms];
         });
     });
@@ -1334,7 +1341,16 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     for (NSUInteger i = 0; i < _openCount; i++) {
         if (_open[i] < index) room += _rooms[(NSUInteger)_open[i]].doubleValue;
     }
+    for (NSUInteger i = 0; i < _translatedCount; i++) {
+        NSInteger line = _translated[i];
+        if (line < index && (NSUInteger)line < _translationRooms.count) room += _translationRooms[(NSUInteger)line].doubleValue;
+    }
     return room;
+}
+
+- (BOOL)translationOpen:(NSInteger)index {
+    for (NSUInteger i = 0; i < _translatedCount; i++) if (_translated[i] == index) return YES;
+    return NO;
 }
 
 - (BOOL)isOpen:(NSInteger)index {
@@ -1454,8 +1470,10 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     CGFloat scale = distance == 0 ? 1 : SGKaraokeDimScale;
     CGAffineTransform transform = CGAffineTransformMakeScale(scale, scale);
     BOOL open = [self isOpen:index];
+    BOOL translated = [self translationOpen:index];
     // The backing row comes or goes in the same move, and the center is the middle of the height it leaves.
     void (^place)(void) = ^{
+        view.translationShown = translated;
         view.backingShown = open;
         view.center = CGPointMake(view.right ? CGRectGetMaxX(frame) : self->_margin, CGRectGetMinY(frame) + view.bounds.size.height / 2);
         view.transform = transform;
@@ -1481,6 +1499,10 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (_browsing || !_tops.count) return;
     memcpy(_open, _cued, sizeof(_open));
     _openCount = _cuedCount;
+    // Like the backing rows, freeze translation heights while browsing by hand.
+    _translatedCount = _translationRooms ? _sungCount : 0;
+    if (_translatedCount) memcpy(_translated, _sung, sizeof(_sung));
+    if (_translationRooms && SGRReduceMotion()) animated = NO;
     _focusTop = _tops[(NSUInteger)MAX(_focus, 0)].doubleValue + [self roomBefore:MAX(_focus, 0)];
     [self showLinesInSight];
     for (NSNumber *key in _shown) [self placeLine:_shown[key] at:key.integerValue animated:animated];

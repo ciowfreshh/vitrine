@@ -399,12 +399,16 @@ jobs:
             exit 1
           fi
           strings -a "$dylib" > "$RUNNER_TEMP/r15-strings"
-          for marker in 'Synatify R15' 'SGRSongSwipe' 'SGPracticeObserver' 'SGMomentList' 'SGMusicShelf' 'synatify.cover.square' 'synatify.lyrics.translationSweep' 'synatify.experiment.' 'SGRCitationPage' 'spotifyglass.redesign.player.keepMenu' 'spotifyglass.redesign.player.motionFallback' 'https://t.me/tuanphamvan' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2 SGRQueueTimerWatch "spotifyglass.redesign.player.shake" "spotifyglass.redesign.player.savedRouteIcons" "SYNA-static-motion-v1" SGPersonalLibrary SGPersonalEditor SGPersonalTimingPage "SYNA-personal-lyrics-v1" "syna.player.background" "syna.lyrics.off" "spotifyglass.lyrics.timingOrder"; do
+          for marker in 'Synatify R15' 'SGRSongSwipe' 'SGPracticeObserver' 'SGMomentList' 'SGMusicShelf' 'synatify.cover.square' 'synatify.lyrics.translationSweep' 'synatify.lyrics.translationOnCue' 'synatify.experiment.' 'SGRCitationPage' 'spotifyglass.redesign.player.keepMenu' 'spotifyglass.redesign.player.motionFallback' 'https://t.me/tuanphamvan' SGLocalFileArchiveExport SGLocalFileArchiveImport SGLocalFileShowDefaults SGLocalFilePickStaticArtwork SGImportLocalLyricsText SGLocalFileCanonicalURI SGLocalFileManage SGLocalWriteMetadata SGRLyricsControlsLockView SGChatGPTAccount vitrine-automix-probe-2 SGRQueueTimerWatch "spotifyglass.redesign.player.shake" "spotifyglass.redesign.player.savedRouteIcons" "SYNA-static-motion-v1" SGPersonalLibrary SGPersonalEditor SGPersonalTimingPage "SYNA-personal-lyrics-v1" "syna.player.background" "syna.lyrics.off" "spotifyglass.lyrics.timingOrder"; do
             if ! grep -F "$marker" "$RUNNER_TEMP/r15-strings"; then
               echo "::error::R15 stripped binary is missing $marker"
               exit 1
             fi
           done
+          if grep -Fq 'Synatify R14' "$RUNNER_TEMP/r15-strings"; then
+            echo "::error::Stale build label in R15"
+            exit 1
+          fi
           test -f out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity
           test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
           cp vendor/taglib-src/COPYING.MPL out/components/TagLib-LICENSE.txt || cp vendor/taglib-src/COPYING.LGPL out/components/TagLib-LICENSE.txt

@@ -66,6 +66,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
+#import "Core/SGRelease.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -807,7 +808,7 @@ NSString *SGSingDiagnosticReport(void) {
     NSString *bundleVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown";
     NSDictionary *report = @{
         @"format": @"syna-karaoke-diagnostic-1",
-        @"build": @"Synatify R14",
+        @"build": SGSynatifyBuildLabel,
         @"spotify_version": bundleVersion,
         @"ios": UIDevice.currentDevice.systemVersion,
         @"karaoke": @{

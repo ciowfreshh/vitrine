@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGRelease.h"
 #import "Settings/SGPageStyle.h"
 #import "Onboarding.h"
 #import "App/About/About.h"
@@ -14,10 +15,10 @@ NSArray<SGUpdateChange *> *SGWhatsNewChanges(void) {
     static NSArray<SGUpdateChange *> *changes;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ NSString *notes = [NSString stringWithFormat:@"### Features\n* %@\n* %@\n* %@\n### Fixes\n* %@",
-            SGL(@"Select and preview lyric cards for local songs."),
-            SGL(@"Keep the player menu open to try backgrounds."),
-            SGL(@"Choose a fallback when a song has no video."),
-            SGL(@"One device icon on the mini player.")];
+            SGL(@"Set a shortcut and color for each swipe direction."),
+            SGL(@"Choose square or full-size covers for local songs."),
+            SGL(@"Turn on experimental music tools, then reopen Spotify."),
+            SGL(@"Backing vocals now appear with their translation. The lock leaves more room for lyrics.")];
         changes = SGUpdateChangesIn(notes);
         if (!changes.count) changes = SGUpdateChangesIn(SGWhatsNewNotes); });
     return changes;
@@ -84,7 +85,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style, UIFontWeight weight
     UILabel *title = label(SGL(@"What's new in Synatify"), UIFontTextStyleLargeTitle, UIFontWeightBold, UIColor.whiteColor);
     title.textAlignment = NSTextAlignmentCenter;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
-    UILabel *version = label([NSString stringWithFormat:@"Synatify R14 · %s", SG_VERSION], UIFontTextStyleSubheadline, UIFontWeightRegular, SGGrey());
+    UILabel *version = label([NSString stringWithFormat:@"%@ · %s", SGSynatifyBuildLabel, SG_VERSION], UIFontTextStyleSubheadline, UIFontWeightRegular, SGGrey());
     version.textAlignment = NSTextAlignmentCenter;
 
     UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[title, version]];

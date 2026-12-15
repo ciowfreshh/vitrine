@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGRelease.h"
 #import "Settings/SGPageStyle.h"
 #import "About.h"
 #import "App/Onboarding/Onboarding.h"
@@ -84,7 +85,7 @@ UIViewController *SGAboutPage(void) {
     if (SGWhatsNewChanges().count) [links insertObject:withSymbol(SGActionRow(@"What's New", nil, ^{ SGShowWhatsNew(); }), @"sparkles") atIndex:links.count - 1];
     NSMutableArray<SGModRow *> *build = [NSMutableArray arrayWithObjects:
         SGStatRow(@"Version", ^NSString *{ return @(SG_VERSION); }),
-        SGStatRow(@"Synatify", ^NSString *{ return @"Synatify R15"; }),
+        SGStatRow(@"Synatify", ^NSString *{ return SGSynatifyBuildLabel; }),
         SGStatRow(@"Spotify", ^NSString *{ return spotify; }), nil];
     SGModRow *signedUntil = SGSigningExpiryRow();
     if (signedUntil) [build addObject:signedUntil];

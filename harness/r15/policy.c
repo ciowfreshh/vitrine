@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "Shared/Lyrics/SGCueGeometry.h"
 #include <stdio.h>
 #include "Shared/MusicTools/SGMusicPolicy.h"
 #include "Redesigned/Playlist/SGRSwipePolicy.h"
@@ -27,6 +28,17 @@ int main(void) {
     assert(!SGMusicShouldLoop(1999,1000,2000,3000,true));
     assert(!SGMusicShouldLoop(2100,1000,2000,3000,false));
     assert(SGMusicShouldLoop(2000,1000,2000,3000,true));
+    // Four independent combinations, including wrapping and toggling the
+    // backing between two translated lines after a seek.
+    for (int i=0;i<1000;++i) {
+        double words=42+(i%5)*22, gloss=5.5+(i%3)*17, harmony=4+(i%4)*15;
+        for (int flags=0;flags<4;flags++) {
+            SGCueGeometry g=SGCueLayout(words,gloss,harmony,flags&1,flags&2);
+            assert(g.backingOffset==((flags&1)?gloss:0));
+            assert(g.height-words-g.backingOffset==((flags&2)?harmony:0));
+            assert(SGCueLayout(words,gloss,harmony,false,false).height==words);
+        }
+    }
     for (int i=0;i<=900;i+=3) {
         SGRLyricsLockRect panel={10,27,i,900-i};
         SGRLyricsLockLayout layout=SGRLyricsFloatingLock(panel);

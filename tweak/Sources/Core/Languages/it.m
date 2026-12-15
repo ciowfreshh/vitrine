@@ -2450,5 +2450,11 @@ const char *const SGLanguage_it[] = {
     "Use default", "Use default",
     "Weekly mix", "Weekly mix",
     "Your most played tracks in the last seven days", "Your most played tracks in the last seven days",
+    "Backing vocals now appear with their translation. The lock leaves more room for lyrics.", "Backing vocals now appear with their translation. The lock leaves more room for lyrics.",
+    "Choose square or full-size covers for local songs.", "Choose square or full-size covers for local songs.",
+    "Set a shortcut and color for each swipe direction.", "Set a shortcut and color for each swipe direction.",
+    "Turn on experimental music tools, then reopen Spotify.", "Turn on experimental music tools, then reopen Spotify.",
+    "Expand below each line as it is sung", "Expand below each line as it is sung",
+    "Show translation on cue", "Show translation on cue",
     0,
 };

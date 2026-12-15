@@ -2450,5 +2450,11 @@ const char *const SGLanguage_vi[] = {
     "Use default", "Theo mặc định",
     "Weekly mix", "Nhạc nghe nhiều tuần này",
     "Your most played tracks in the last seven days", "Các bài bạn nghe nhiều nhất trong 7 ngày qua",
+    "Backing vocals now appear with their translation. The lock leaves more room for lyrics.", "Lời bè và bản dịch hiện cùng lúc. Nút khóa nhường thêm chỗ cho lời bài hát.",
+    "Choose square or full-size covers for local songs.", "Chọn bìa vuông hoặc giữ nguyên tỷ lệ ảnh cho nhạc cục bộ.",
+    "Set a shortcut and color for each swipe direction.", "Chọn thao tác và màu riêng cho từng hướng vuốt.",
+    "Turn on experimental music tools, then reopen Spotify.", "Bật từng công cụ nghe nhạc trong Tính năng thử nghiệm, sau đó mở lại Spotify.",
+    "Expand below each line as it is sung", "Hiện bản dịch ngay dưới dòng đang hát, sau đó tự thu lại",
+    "Show translation on cue", "Bung bản dịch khi hát",
     0,
 };
