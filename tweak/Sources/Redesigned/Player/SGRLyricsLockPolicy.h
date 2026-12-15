@@ -68,4 +68,15 @@ static inline SGRLyricsLockLayout SGRLyricsLockLayoutFor(SGRLyricsLockRect panel
     };
     return layout;
 }
+// Keep the previous layout available to older hosts. Only the corner owns touches.
+static inline SGRLyricsLockLayout SGRLyricsFloatingLock(SGRLyricsLockRect panel) {
+    SGRLyricsLockLayout l = SGRLyricsLockLayoutFor(panel);
+    l.lines.y = panel.y;
+    l.lines.height += l.target.height;
+    if (l.target.width > 44) {
+        l.target.x += l.target.width - 44;
+        l.target.width = 44;
+    }
+    return l;
+}
 #endif

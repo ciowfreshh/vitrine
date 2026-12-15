@@ -1248,13 +1248,31 @@ static void insetFeed(UIScrollView *feed) {
         inside = NO;
         return;
     }
-    BOOL atRest = feed.contentOffset.y <= -feed.adjustedContentInset.top + 1;
+    if (feed.tracking || feed.dragging || feed.decelerating) {
+        static char kRetry;
+        if (!objc_getAssociatedObject(feed, &kRetry)) {
+            objc_setAssociatedObject(feed, &kRetry, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            __weak UIScrollView *weak = feed;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                UIScrollView *v = weak;
+                if (!v) return;
+                objc_setAssociatedObject(v, &kRetry, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (v.window) insetFeed(v);
+            });
+        }
+        inside = NO;
+        return;
+    }
+    CGPoint anchor = feed.contentOffset;
+    BOOL atRest = fabs(anchor.y + feed.adjustedContentInset.top) <= 1;
     inset.top += extra - added;
     // What is written is noted before it is written, so that a pass that does run inside the write reads it as ours.
     objc_setAssociatedObject(feed, &kExtraKey, @(extra), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(feed, &kWrittenKey, @(inset.top), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     feed.contentInset = inset;
-    if (atRest) feed.contentOffset = CGPointMake(feed.contentOffset.x, -feed.adjustedContentInset.top);
+    if (atRest) anchor.y = -feed.adjustedContentInset.top;
+    if (anchor.y >= -feed.adjustedContentInset.top && fabs(feed.contentOffset.y - anchor.y) > .5)
+        feed.contentOffset = anchor;
     inside = NO;
 }
 

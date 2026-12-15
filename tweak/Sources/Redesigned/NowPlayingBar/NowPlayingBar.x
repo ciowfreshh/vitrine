@@ -860,13 +860,13 @@ static void applyBarStyle(UIViewController *container) {
         UIVisualEffectView *effect = (UIVisualEffectView *)glass;
         NSInteger style = SGInt(SGRKeyMiniBlur, 0);
         NSNumber *last = objc_getAssociatedObject(glass, &kBlurStyle);
-        if (last.integerValue != style) {
+        if (!last || !effect.effect || last.integerValue != style) {
             objc_setAssociatedObject(glass, &kBlurStyle, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             effect.effect = style ? [UIBlurEffect effectWithStyle:style == 1 ? UIBlurEffectStyleSystemThinMaterialDark : UIBlurEffectStyleSystemThickMaterialDark] : SGGlassEffect();
         }
         CGFloat alpha = MAX(0, MIN(90, SGInt(SGRKeyMiniOpacity, 35))) / 100.0;
         if (SGFlag(SGRKeyMiniContrast, YES)) {
-            alpha = MAX(alpha, UIAccessibilityDarkerSystemColorsEnabled() || UIAccessibilityIsReduceTransparencyEnabled() ? 0.78 : 0.32);
+            alpha = MAX(alpha, UIAccessibilityDarkerSystemColorsEnabled() || UIAccessibilityIsReduceTransparencyEnabled() ? 0.84 : 0.54);
         }
         UIColor *shade = [UIColor colorWithWhite:0 alpha:alpha];
         if (![effect.contentView.backgroundColor isEqual:shade]) effect.contentView.backgroundColor = shade;
@@ -1034,6 +1034,7 @@ static void restyleAfterPlayer(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:nil
                                                usingBlock:^(NSNotification *note) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (sg_container.viewIfLoaded.window.windowScene == note.object) restyleAfterPlayer();
             UIViewController *pending = sg_pendingBar;
             if (pending && pending.viewIfLoaded.window.windowScene == note.object) {
                 sg_pendingBar = nil;
@@ -1044,9 +1045,9 @@ static void restyleAfterPlayer(void) {
     if (SGBelowiOS26()) {
         Class duration = NSClassFromString(@"NowPlaying_BarImpl.DurationViewController");
         if (duration) %init(SGRLegacyDuration, _TtC18NowPlaying_BarImpl22DurationViewController = duration);
-        [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerTransitionEndedNotification object:nil queue:nil
-                                                    usingBlock:^(NSNotification *note) { restyleAfterPlayer(); }];
     }
+    [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerTransitionEndedNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) { dispatch_async(dispatch_get_main_queue(), ^{ restyleAfterPlayer(); }); }];
     SGRequireClasses(@[
         @"_TtC18NowPlaying_BarImpl36NowPlayingBarContainerViewController",
         @"_TtC18NowPlaying_BarImpl27NowPlayingBarViewController",

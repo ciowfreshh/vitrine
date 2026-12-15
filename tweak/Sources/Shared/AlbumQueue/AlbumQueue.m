@@ -108,3 +108,41 @@ void SGAlbumQueueAdd(NSString *uri, void (^done)(NSUInteger, NSString *)) {
         }] resume];
     });
 }
+
+// A swipe or a saved queue already has exact track identities. No album lookup.
+void SGQueueTrackURIs(NSArray<NSString *> *uris, void (^done)(NSUInteger, NSString *)) {
+    Class wrapper = NSClassFromString(@"SPTPlayerQueueWrapperImpl"), track = NSClassFromString(@"SPTPlayerTrack");
+    id player = SGPlayer();
+    if (!uris.count || uris.count > 100 || sg_request || !player ||
+        ![wrapper instancesRespondToSelector:@selector(initWithPlayer:)] ||
+        ![wrapper instancesRespondToSelector:@selector(queueMultipleTracks:loggingParams:)] ||
+        ![track instancesRespondToSelector:@selector(initWithURI:albumURI:artistURI:andUID:)]) {
+        done(0, @"Spotify's queue is not ready."); return;
+    }
+    NSMutableArray *tracks = [NSMutableArray array];
+    for (NSString *uri in uris) {
+        if (![uri hasPrefix:@"spotify:track:"] || uri.length != 36 ||
+            [[uri substringFromIndex:14] rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet.invertedSet].location != NSNotFound) {
+            done(0, @"Invalid song link"); return;
+        }
+        SPTPlayerTrack *item = [[track alloc] initWithURI:[NSURL URLWithString:uri] albumURI:nil artistURI:nil andUID:nil];
+        if (!item) { done(0, @"Invalid song link"); return; }
+        [tracks addObject:item];
+    }
+    SGAlbumQueueRequest *request = [SGAlbumQueueRequest new];
+    sg_request = request;
+    request.done = done;
+    request.player = player;
+    request.wrapper = [[wrapper alloc] initWithPlayer:player];
+    request.task = [request.wrapper queueMultipleTracks:tracks loggingParams:nil];
+    if (![request.task respondsToSelector:@selector(addCallback:on:)] ||
+        ![request.task respondsToSelector:@selector(addErrorCallback:on:)]) {
+        [request finish:0 error:@"Spotify did not confirm the queue change."]; return;
+    }
+    __weak SGAlbumQueueRequest *weak = request;
+    [request.task addCallback:^(id value) { [weak finish:uris.count error:nil]; } on:dispatch_get_main_queue()];
+    [request.task addErrorCallback:^(NSError *err) { [weak finish:0 error:@"Spotify could not update the queue."]; } on:dispatch_get_main_queue()];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [request finish:0 error:@"Spotify did not confirm the queue change."];
+    });
+}

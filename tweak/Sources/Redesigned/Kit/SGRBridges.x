@@ -76,6 +76,7 @@ static NSString *pictureOf(SPTPlayerTrack *track, NSURL **url) {
 }
 
 static void publish(UIImage *image, NSString *key, SGRArtworkQuality quality) {
+    image = SGLocalCoverForDisplay(image, sg_wantedURI);
     sg_artwork = image;
     sg_artworkURI = sg_wantedURI;
     sg_artworkKey = key;
@@ -350,6 +351,8 @@ void SGRObservePlayerTransition(id owner, void (^began)(id owner), void (^ended)
                                                 usingBlock:^(NSNotification *note) {
         if (![note.object isEqual:sg_wantedURI]) return;
         sg_wantedURI = nil;
+        sg_wantedKey = nil;
+        sg_artworkKey = nil;
         followPlayer();
     }];
     %init(SGRBarArtworkHooks);

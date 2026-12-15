@@ -385,7 +385,7 @@ static NSString *connectTargetSymbol(BOOL lit) {
 
 static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit, UIColor *ink, BOOL animated, BOOL forceRedraw) {
     if (!glyph) return;
-    BOOL showLit = lit && SGEnabled(SGRKeyPlayerLitDevice);
+    BOOL showLit = (sg_routeIsLocalAccessory || isRemoteConnectTarget()) && SGEnabled(SGRKeyPlayerLitDevice);
     NSString *target = connectTargetSymbol(lit);
     NSNumber *shownLit = objc_getAssociatedObject(drawn, &kConnectShownLitKey);
     if (!forceRedraw && shownLit && showLit == shownLit.boolValue && [glyph.symbol isEqualToString:target] && glyph.image) return;
@@ -400,7 +400,7 @@ static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit
     objc_setAssociatedObject(drawn, &kConnectShownLitKey, @(showLit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [glyph setSymbol:target animated:NO];   // the Kit sets a public symbol's image at once and clears the image for any other
     if (showLit) {
-        glyph.image = litImage(glyph, symbol, ink ?: SGRPrimary());
+        glyph.image = litImage(glyph, symbol, lit && ink ? ink : SGRAccent());
         SGRPlayerPaintCover(glyph);
     } else {
         UIColor *footerColor = SGRSecondary();
@@ -441,7 +441,7 @@ static void reapplyRouteSymbols(BOOL animated) {
     for (UIImageView *drawn in sg_connectViews.allObjects) {
         SGRGlyphView *glyph = objc_getAssociatedObject(drawn, &kStandInKey);
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
-        applyConnectSymbol(drawn, glyph, lit, objc_getAssociatedObject(drawn, &kConnectInkKey), animated, NO);
+        applyConnectSymbol(drawn, glyph, lit, objc_getAssociatedObject(drawn, &kConnectInkKey), animated, YES);
         if (objc_getAssociatedObject(drawn, &kCompactInput)) writeCompactSymbol(drawn, glyph);
     }
 }
@@ -496,7 +496,9 @@ static void ensureRouteObserver(void) {
         sg_routeUID = [AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.UID copy];
         refreshRouteSymbol();
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        for (NSString *event in @[AVAudioSessionRouteChangeNotification, UISceneDidActivateNotification,
+                                 @"MPAVRoutingControllerActiveSystemRouteDidChangeNotification"]) {
+            [center addObserverForName:event object:nil queue:nil usingBlock:^(NSNotification *note) {
             (void)note;
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSString *uid = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.UID;
@@ -508,11 +510,8 @@ static void ensureRouteObserver(void) {
                 reapplyRouteSymbols(YES);
                 fetchAppleRouteSymbol();
             });
-        }];
-        [center addObserverForName:@"MPAVRoutingControllerActiveSystemRouteDidChangeNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
-            (void)note;
-            dispatch_async(dispatch_get_main_queue(), ^{ fetchAppleRouteSymbol(); });
-        }];
+            }];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ fetchAppleRouteSymbol(); });
     });
 }
@@ -935,6 +934,9 @@ static char kGlyphSeenKey;
 - (void)aggregator:(id)aggregator didUpdateActiveConnectEntity:(id)entity {
     %orig;
     SGRPlayerConnectEntityChanged(aggregator, entity);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (sg_connectViews.count) SGRPlayerRefreshConnect();
+    });
 }
 %end
 

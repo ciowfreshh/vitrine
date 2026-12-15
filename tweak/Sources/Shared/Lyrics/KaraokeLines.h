@@ -53,7 +53,7 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 @interface SGKaraokeStyle : NSObject
 @property (nonatomic, readonly) NSArray<NSNumber *> *order;   // SGKaraokeText, largest first, shown ones only
 @property (nonatomic, readonly) UIFont *lyrics, *pronunciation, *translation;   // nil for a text not shown
-@property (nonatomic, readonly) SGKaraokeStyle *backing;   // the backing row's: smaller, its translation read with the line's
+@property (nonatomic, readonly) SGKaraokeStyle *backing;   // the backing row's: smaller, its translation follows its own cue
 // The line again in Latin letters (Shared/Lyrics' romanized lyrics), at the pronunciation's place in the
 // order, since it is one (the second place's while that is the first); nil while the Lyrics page has
 // it off. A backing row has none.

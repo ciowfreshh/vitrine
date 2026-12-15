@@ -20,6 +20,11 @@ extern "C" {
 #endif
 
 // URI -> {title, artist, album, cover (a file name in SGLocalFileCoversDirectory), number}.
+#define SGKeySquareLocalCover @"synatify.cover.square"
+UIImage *SGLocalCoverForDisplay(UIImage *image, NSString *uri);
+void SGLocalRefreshCover(void);
+NSInteger SGLocalCoverChoice(NSString *uri);
+void SGLocalSetCoverChoice(NSString *uri, NSInteger choice);
 #define SGKeyLocalFileEdits @"spotifyglass.localFiles.edits"
 #define SGKeyLocalFileRenameDefault @"spotifyglass.localFiles.renameDefault"
 #define SGKeyLocalFileDirectEditor @"spotifyglass.localFiles.directEditor"

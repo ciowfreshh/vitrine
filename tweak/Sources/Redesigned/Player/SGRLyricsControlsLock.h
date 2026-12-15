@@ -13,9 +13,7 @@ void SGRLyricsControlToggle(BOOL currentlyHidden);
 extern NSString *const SGRLyricsControlLockDidChangeNotification;
 void SGRLyricsControlLockChanged(void);
 
-// One dedicated 44pt strip, separate from the karaoke view and the artwork's
-// seek/pause gesture grid. The text never lies under this target, and the target
-// remains reachable when its glyph is hidden or the rest of the player fades.
+// Only the upper trailing corner is interactive. Keep the full lyrics height.
 CGRect SGRLyricsLockContentRect(CGRect lyricsRect);
 CGRect SGRLyricsLockTargetRect(CGRect lyricsRect);
 

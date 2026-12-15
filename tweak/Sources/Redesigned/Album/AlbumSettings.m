@@ -13,7 +13,7 @@ UIViewController *SGRAlbumSettingsPage(void) {
             SGSwitchRow(@"Track numbers", @"The number of each track, before its title", SGRKeyAlbumTrackNumbers),
         ]),
         SGSection(@"Hide on an album's page", @[
-            SGSwitchRow(@"Repeated track artists", @"The artist under a track when it is the album's own", SGRKeyAlbumHideTrackArtists),
+            SGOptionRow(@"Repeated track artists", @"The artist under a track when it is the album's own", SGRKeyAlbumHideTrackArtists),
         ]),
         SGNotedSection(@"Hide under an album's tracks", @[
             SGSwitchRow(@"More by the artist", nil, SGRKeyAlbumHideMoreBy),

@@ -31,7 +31,7 @@ void SGRLyricsControlToggle(BOOL currentlyHidden) {
 }
 
 static SGRLyricsLockLayout lockLayout(CGRect rect) {
-    return SGRLyricsLockLayoutFor((SGRLyricsLockRect){CGRectGetMinX(rect), CGRectGetMinY(rect),
+    return SGRLyricsFloatingLock((SGRLyricsLockRect){CGRectGetMinX(rect), CGRectGetMinY(rect),
         CGRectGetWidth(rect), CGRectGetHeight(rect)});
 }
 

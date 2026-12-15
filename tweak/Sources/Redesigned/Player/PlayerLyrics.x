@@ -374,8 +374,7 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     SGRShadowPlate *plate = SGRShadowPlateIn(overlay.thumb, &kPlateKey);
     plate.bounds = overlay.thumb.bounds;
     plate.center = CGPointMake(CGRectGetMidX(overlay.thumb.bounds), CGRectGetMidY(overlay.thumb.bounds));
-    // Reserve the touch strip rather than drawing an invisible gesture over a lyric,
-    // the seek grid or a playback button. The target moves with the lyrics panel.
+    // Keep the control attached to the corner as the full stage rotates.
     if (overlay.lockTarget.hidden == sg_open) overlay.lockTarget.hidden = !sg_open;
     if (sg_open) {
         CGRect target = SGRLyricsLockTargetRect(stage);

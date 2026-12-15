@@ -84,7 +84,7 @@ UIViewController *SGAboutPage(void) {
     if (SGWhatsNewChanges().count) [links insertObject:withSymbol(SGActionRow(@"What's New", nil, ^{ SGShowWhatsNew(); }), @"sparkles") atIndex:links.count - 1];
     NSMutableArray<SGModRow *> *build = [NSMutableArray arrayWithObjects:
         SGStatRow(@"Version", ^NSString *{ return @(SG_VERSION); }),
-        SGStatRow(@"Synatify", ^NSString *{ return @"Synatify R14"; }),
+        SGStatRow(@"Synatify", ^NSString *{ return @"Synatify R15"; }),
         SGStatRow(@"Spotify", ^NSString *{ return spotify; }), nil];
     SGModRow *signedUntil = SGSigningExpiryRow();
     if (signedUntil) [build addObject:signedUntil];

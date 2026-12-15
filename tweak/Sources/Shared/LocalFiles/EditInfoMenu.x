@@ -59,7 +59,8 @@ static NSString *trimmed(NSString *text) {
 
 @implementation SGLocalFileEditor {
     NSString *_uri, *_artworkDraft;
-    BOOL _artworkDirty;
+    BOOL _artworkDirty, _pickedCover, _renameChanged;
+    NSInteger _ratio, _initialRatio;
     NSURL *_directFile;
     UISwitch *_renameFile;
     BOOL _writing;
@@ -80,6 +81,7 @@ static NSString *trimmed(NSString *text) {
 - (instancetype)initWithURI:(NSString *)uri file:(NSURL *)url metadata:(NSDictionary *)metadata {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
     _uri = [uri copy];
+    _ratio = _initialRatio = MAX(0, MIN(2, SGLocalCoverChoice(uri)));
     _artworkDraft=SGLocalFileArtworkDraft(uri);
     _directFile = url;
     _tags = metadata ?: SGLocalFileTags(uri) ?: @{};
@@ -93,7 +95,7 @@ static NSString *trimmed(NSString *text) {
     if (url && path && _cover) _coverChange = SGCoverPicked; // migrate a saved R9 override into the real file
     _renameFile = [UISwitch new];
     _renameFile.on = url && SGEnabled(SGKeyLocalFileRenameDefault);
-    [_renameFile addTarget:self action:@selector(changed) forControlEvents:UIControlEventValueChanged];
+    [_renameFile addTarget:self action:@selector(renameChanged) forControlEvents:UIControlEventValueChanged];
 
     NSMutableArray *fields = [NSMutableArray array], *labels = [NSMutableArray array], *stacks = [NSMutableArray array], *widths = [NSMutableArray array];
     for (NSUInteger i = 0; i < fieldKeys().count; i++) {
@@ -187,7 +189,7 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (BOOL)isDirty {
-    if (_artworkDirty) return YES;
+    if (_artworkDirty || _ratio != _initialRatio) return YES;
     if ((_renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension ?: @""] isEqual:_directFile.lastPathComponent]) || _coverChange != SGCoverKept) return YES;
     for (NSUInteger i = 0; i < _fields.count; i++) {
         if (![[self effectiveName:i] isEqualToString:_shown[fieldKeys()[i]] ?: @""]) return YES;
@@ -202,6 +204,8 @@ static NSString *trimmed(NSString *text) {
     }
     return NO;
 }
+
+- (void)renameChanged { _renameChanged = YES; [self changed]; }
 
 - (void)changed {
     BOOL dirty = self.isDirty;
@@ -254,6 +258,7 @@ static NSString *trimmed(NSString *text) {
 // nil removes the cover: the stored one goes on Save, a picked one goes at once.
 - (void)useCover:(UIImage *)image {
     _cover = image;
+    _pickedCover = YES;
     _coverChange = image ? SGCoverPicked : _hasStoredCover ? SGCoverRemoved : SGCoverKept;
     [self showCover];
     [self changed];
@@ -264,6 +269,7 @@ static NSString *trimmed(NSString *text) {
 - (void)restore {
     SGLocalFileArtworkFinish(_artworkDraft,nil,NO);
     _artworkDraft=SGLocalFileArtworkDraft(_uri); _artworkDirty=NO;
+    _ratio=_initialRatio; _pickedCover=NO; _renameChanged=NO;
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
     for (NSUInteger i = 0; i < _fields.count; i++) _fields[i].text = _tags[fieldKeys()[i]];
     [self.view endEditing:YES];
@@ -276,16 +282,20 @@ static NSString *trimmed(NSString *text) {
 - (void)save {
     [self.view endEditing:YES];
     if (!_directFile) {
+        if (_ratio != _initialRatio) SGLocalSetCoverChoice(_uri,_ratio);
         if (_artworkDirty) SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
         SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? _cover : nil, _coverChange != SGCoverRemoved);
         [self dismissViewControllerAnimated:YES completion:nil]; return;
     }
     if (_writing) return;
-    BOOL onlyArtwork=_artworkDirty && _coverChange==SGCoverKept;
+    // Ratio alone must never rewrite the embedded photo or trigger a rename.
+    BOOL onlyRatio=_ratio != _initialRatio && !_artworkDirty && !_pickedCover && !_renameChanged;
+    BOOL onlyArtwork=(_artworkDirty && _coverChange==SGCoverKept) || onlyRatio;
     for (NSUInteger i=0;i<_fields.count;i++) if (![[self effectiveName:i] isEqual:(_shown[fieldKeys()[i]]?:@"")]) onlyArtwork=NO;
-    if (_renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension?:@""] isEqual:_directFile.lastPathComponent]) onlyArtwork=NO;
+    if (!onlyRatio && _renameFile.isOn && ![[[self effectiveName:0] stringByAppendingPathExtension:_directFile.pathExtension?:@""] isEqual:_directFile.lastPathComponent]) onlyArtwork=NO;
     if (onlyArtwork) {
-        SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
+        if (_ratio != _initialRatio) SGLocalSetCoverChoice(_uri,_ratio);
+        if (_artworkDirty) SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
         [self dismissViewControllerAnimated:YES completion:nil];return;
     }
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:SGL(@"Write directly to audio file?")
@@ -317,6 +327,7 @@ static NSString *trimmed(NSString *text) {
             } else if (result && SGLocalFileIs(self->_uri)) {
                 SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
             }
+            if (result && self->_ratio != self->_initialRatio) SGLocalSetCoverChoice(self->_uri?:newURI,self->_ratio);
             if (result && self->_artworkDirty) SGLocalFileArtworkFinish(self->_artworkDraft,self->_uri?:newURI,YES);
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(result ? @"Audio file updated" : @"Could not edit audio file")
                 message:result ? SGL(@"The tags have been written and verified. Close and reopen Spotify so it scans the file again. The original backup is kept on this device.") : (error.localizedDescription ?: SGL(@"The original was not changed."))
@@ -404,11 +415,12 @@ static NSString *trimmed(NSString *text) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section==1 && SGLocalFileIs(_uri)) return 3;
+    if (section==1 && SGLocalFileIs(_uri)) return 4;
     return section == 0 ? (NSInteger)_fields.count : 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 0 && [_tags[@"displayOnly"] boolValue]) return SGL(@"Audio detected. Only Synatify can display these edits. The original audio and its name are preserved.");
     if (section == 0) return _directFile ? [NSString stringWithFormat:SGL(@"File: %@"),_directFile.lastPathComponent] : SGL(@"Kept by Vitrine for this file. The file itself is not changed.");
     if (section == 3) return SGL(@"Optional. Renaming may change the way Spotify identifies this track.");
     return nil;
@@ -417,6 +429,34 @@ static NSString *trimmed(NSString *text) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 1) {
         if (indexPath.row==0) return _coverCell;
+        if (indexPath.row==3) {
+            UITableViewCell *option = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            option.textLabel.text = SGL(@"Cover ratio");
+            UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+            NSArray *labels = @[SGL(@"Use default"), SGL(@"Square"), SGL(@"Full image")];
+            NSMutableArray *items = [NSMutableArray array];
+            __weak typeof(self) owner = self;
+            NSInteger selected = _ratio;
+            __weak UITableView *weakTable = tableView;
+            [labels enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {
+                UIAction *a = [UIAction actionWithTitle:name image:nil identifier:nil handler:^(UIAction *action) {
+                    typeof(self) strong = owner;
+                    if (!strong) return;
+                    strong->_ratio = (NSInteger)i;
+                    [strong changed];
+                    [weakTable reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+                }];
+                if ((NSInteger)i == selected) a.state = UIMenuElementStateOn;
+                [items addObject:a];
+            }];
+            button.menu = [UIMenu menuWithTitle:@"" children:items];
+            button.showsMenuAsPrimaryAction = YES;
+            [button setTitle:labels[selected] forState:UIControlStateNormal];
+            [button sizeToFit];
+            option.accessoryView = button;
+            option.selectionStyle = UITableViewCellSelectionStyleNone;
+            return option;
+        }
         UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.textLabel.text=SGL(indexPath.row==1?@"Personal artwork":@"Add or import lyrics");
         cell.detailTextLabel.text=indexPath.row==1?(SGLocalFileVideoURL(_artworkDraft)?SGL(@"Video artwork"):SGLocalFileStaticArtworkURL(_artworkDraft)?SGL(@"Photo artwork"):nil):SGImportedLRCLinkedTo(_uri);
@@ -471,6 +511,17 @@ static UIViewController *topOf(UIViewController *presenter) {
 }
 
 static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, NSDictionary *metadata) {
+    if ([metadata[@"displayOnly"] boolValue]) {
+        if (!SGLocalFileIs(uri)) {
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file")
+                message:SGL(@"Audio detected, but the track is ambiguous. Open it from the player to avoid editing a different file.")
+                preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+            [topOf(presenter) presentViewController:a animated:YES completion:nil];
+            return;
+        }
+        url = nil;
+    }
     SGLocalFileEditor *editor = [[SGLocalFileEditor alloc] initWithURI:uri file:url metadata:metadata];
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:editor];
     navigation.modalPresentationStyle = UIModalPresentationFormSheet;
@@ -575,7 +626,7 @@ static BOOL matchesFile(NSString *uri, NSURL *file, NSDictionary *tags) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!self.view.window) return;
             if (!tags) {
-                UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file") message:SGL(@"The audio file could not be read.") preferredStyle:UIAlertControllerStyleAlert];
+                UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file") message:SGL(@"No readable audio track. Check the format, file access and the 500 MB limit.") preferredStyle:UIAlertControllerStyleAlert];
                 [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; return;
             }
             BOOL same=matchesFile(uri,file,tags);

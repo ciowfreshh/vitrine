@@ -20,6 +20,7 @@
 // trees/continuous/2.txt 2026-09-20). So the paint comes off every cell of the page, the Kit's way, and
 // only the row below is a row.
 #import "Core/SGCore.h"
+#import "Redesigned/Playlist/SGRSwipe.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Playlist.h"
 
@@ -122,6 +123,7 @@ static BOOL applyRow(UIView *cell) {
 - (void)layoutSubviews {
     %orig;
     UIView *cell = (UIView *)self;
+    SGRSwipeWatch(cell);
     if (!SGRPlaylistHeaderOf(cell)) return;
     SGRClearCellPaint(cell);
     // A track row is not the curation row, so only the other cells are searched for its toolbar.
@@ -146,6 +148,7 @@ static BOOL applyRow(UIView *cell) {
 - (void)layoutSubviews {
     %orig;
     UIView *cell = (UIView *)self;
+    SGRSwipeWatch(cell);
     if (!sgr_playlistRoot || !SGIsInside(cell, sgr_playlistRoot)) return;
     SGRClearCellPaint(cell);
     applyRow(cell);

@@ -41,6 +41,8 @@
 #import "Redesigned/Search/Search.h"
 #import "Redesigned/Navbar/Navbar.h"
 #import "Pages.h"
+#import "Shared/MusicTools/SGMusicTools.h"
+#import "Redesigned/Playlist/SGRSwipe.h"
 
 static const CGFloat kRowHeight = 56;
 static char kRowKey, kInsetKey;
@@ -100,10 +102,12 @@ static UIViewController *modSettingsPage(void) {
     search.visible = redesigned;
     SGModRow *redesignedLibrary = pageRow(@"Library", @"books.vertical.fill", UIColor.systemIndigoColor, ^UIViewController *{ return SGRLibrarySettingsPage(); });
     redesignedLibrary.visible = redesigned;
+    SGModRow *swipes = pageRow(@"Song swipes", @"arrow.left.arrow.right", UIColor.systemOrangeColor, ^UIViewController *{ return SGRSwipeSettings(); });
+    swipes.visible = redesigned;
     [sections addObject:SGSection(nil, @[
         redesignedHome,
         search,
-        redesignedLibrary,
+        redesignedLibrary, swipes,
         home,
         pageRow(@"Player", @"play.fill", UIColor.systemPinkColor, ^UIViewController *{ return SGPlayerSettingsPage(); }),
         pageRow(@"Lyrics", @"quote.bubble.fill", UIColor.systemOrangeColor, ^UIViewController *{ return SGLyricsSettingsPage(); }),
@@ -146,6 +150,7 @@ static UIViewController *modSettingsPage(void) {
             pageRow(@"Premium, ads & privacy", @"hand.raised.fill", UIColor.systemBlueColor, ^UIViewController *{ return SGAdsSettingsPage(); }),
         ]),
         SGSection(nil, @[
+            pageRow(@"Experimental features", @"flask.fill", UIColor.systemPinkColor, ^UIViewController *{ return SGMusicExperimentsPage(); }),
             pageRow(@"Labs", @"testtube.2", UIColor.systemGreenColor, ^UIViewController *{ return SGLabsPage(); }),
             dj,
             pageRow(@"All flags", @"flag.fill", UIColor.systemOrangeColor, ^UIViewController *{ return SGAllFlagsPage(); }),
@@ -396,6 +401,9 @@ static void attachDrawerRow(UICollectionView *list) {
 %end
 
 %ctor {
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{ SGMusicPlaybackStart(); });
+    }];
     sg_drawerList = NSClassFromString(kDrawerList);
     %init;
     SGRequireClasses(@[@"_TtC21Settings_PlatformImpl26SettingsListViewController", @"_TtC23SideDrawer_ListPageImpl18ListViewController"]);

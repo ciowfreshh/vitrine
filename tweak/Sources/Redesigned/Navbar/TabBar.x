@@ -375,9 +375,9 @@ static void placeFade(UIView *stockBar, CGRect glass, BOOL minimized) {
         fade.userInteractionEnabled = NO;
         CAGradientLayer *layer = (CAGradientLayer *)fade.layer;
         // Eased rather than straight, so the fade has no edge where it starts.
-        layer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.3].CGColor,
-                         (id)[UIColor colorWithWhite:0 alpha:0.5].CGColor];
-        layer.locations = @[@0, @0.5, @1];
+        layer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.57].CGColor,
+                         (id)[UIColor colorWithWhite:0 alpha:0.80].CGColor];
+        layer.locations = @[@0, @0.42, @1];
         objc_setAssociatedObject(stockBar, &kFadeKey, fade, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     NSNumber *strength = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarFadeStrength];

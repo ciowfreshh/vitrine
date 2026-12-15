@@ -1,4 +1,5 @@
 #import "SGLocalMetadata.h"
+#import <AVFoundation/AVFoundation.h>
 #import "LocalFiles.h"
 #import "SGLocalTagIO.hpp"
 #import "Core/SGCore.h"
@@ -29,10 +30,37 @@ NSArray<NSURL *> *SGLocalOwnedAudioFiles(void) {
 static NSString *stringOf(const std::string &s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
+// Read-only recovery for e.g. ADTS and containers without usable TagLib properties.
+// Never send such a file to the tag writer. AVFoundation may perform I/O.
+static NSDictionary *recoverAudio(NSURL *url) {
+    if ([NSThread isMainThread]) return nil;
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@NO}];
+    if (asset.hasProtectedContent || ![asset tracksWithMediaType:AVMediaTypeAudio].count) return nil;
+    double seconds = CMTimeGetSeconds(asset.duration);
+    if (!isfinite(seconds) || seconds <= 0 || seconds >= 86400) return nil;
+    NSMutableDictionary *tags = [@{@"seconds":@(seconds), @"displayOnly":@YES,
+        @"title":url.lastPathComponent.stringByDeletingPathExtension, @"artist":@"", @"album":@""} mutableCopy];
+    for (AVMetadataItem *item in asset.commonMetadata) {
+        if ([item.commonKey isEqual:AVMetadataCommonKeyArtwork]) {
+            NSData *data = item.dataValue;
+            if (data.length && data.length <= 12*1024*1024) {
+                UIImage *picture = [UIImage imageWithData:data];
+                if (picture) tags[@"image"] = picture;
+            }
+            continue;
+        }
+        NSString *key = [item.commonKey isEqual:AVMetadataCommonKeyTitle] ? @"title" :
+            [item.commonKey isEqual:AVMetadataCommonKeyArtist] ? @"artist" :
+            [item.commonKey isEqual:AVMetadataCommonKeyAlbumName] ? @"album" : nil;
+        if (key && item.stringValue.length > 0 && item.stringValue.length < 4096) tags[key] = item.stringValue;
+    }
+    return tags;
+}
+
 NSDictionary *SGLocalReadMetadata(NSURL *url) {
     if (!writableAudio(url)) return nil;
     SGLocalTagIO::Tags t;
-    if (!SGLocalTagIO::read(url.fileSystemRepresentation,t)) return nil;
+    if (!SGLocalTagIO::read(url.fileSystemRepresentation,t)) return recoverAudio(url);
     NSMutableDictionary *d = [@{@"title":stringOf(t.title), @"artist":stringOf(t.artist), @"album":stringOf(t.album),
         @"seconds":@(t.durationMs/1000.0)} mutableCopy];
     if (![d[@"title"] length]) d[@"title"] = url.lastPathComponent.stringByDeletingPathExtension;

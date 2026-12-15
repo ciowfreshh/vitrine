@@ -119,11 +119,13 @@ SGModSection *SGRLyricsTextSection(void) {
     });
     SGModRow *backing = SGSwitchRow(SGL(@"Show backing vocal translations"), nil, @"spotifyglass.redesign.lyrics.showBackingTranslation");
     backing.changed = ^(BOOL on) { (void)on; [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil]; };
+    SGModRow *light = SGOptionRow(@"Translation sweep", @"Follow the phrase in word-synced lyrics", @"synatify.lyrics.translationSweep");
+    light.changed = backing.changed;
     SGModRow *size = SGSliderRow(SGL(@"Backing translation size"), SGL(@"Relative to main translation size"), .65, 1.5, .05,
       ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"]; return n ? n.doubleValue : .85; },
       ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"spotifyglass.redesign.lyrics.backingTranslationScale"];
         [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil]; },
       ^NSString *(double value){ return [NSString stringWithFormat:SGL(@"%.0f%%"), value * 100]; });
     return SGSection(SGL(@"Lyric text size"), @[order, sizeRow(SGL(@"Original lyrics size"), SGRLyricsTextLyrics),
-        sizeRow(SGL(@"Translation size"), SGRLyricsTextTranslation), backing, size, reset]);
+        sizeRow(SGL(@"Translation size"), SGRLyricsTextTranslation), backing, size, light, reset]);
 }

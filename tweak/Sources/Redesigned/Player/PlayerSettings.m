@@ -415,13 +415,15 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *remember = SGSwitchRow(@"Remember Speed & Pitch", @"Restore the last slider values when Spotify is relaunched", SGKeyRememberSpeedPitch);
     remember.changed = ^(BOOL on) { SGPlayerRememberSpeedPitchChanged(on); };
     remember.forceTile = YES;
+    SGModRow *square = SGSwitchRow(@"Square local covers", @"Crop to the center for display only. Turn off to show the full image.", SGKeySquareLocalCover);
+    square.changed = ^(BOOL enabled) { SGLocalRefreshCover(); };
     SGModRow *litDevice = SGSwitchRow(@"Color the device button", @"On headphones, a speaker or another device", SGRKeyPlayerLitDevice);
     litDevice.changed = ^(BOOL on) {
         (void)on;
         SGRPlayerRefreshConnect();
     };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(SGL(@"Local music"), @[SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); }), SGSwitchRow(@"Rename file to song title", @"Default for the next edit", SGKeyLocalFileRenameDefault), SGSwitchRow(@"Open matching file directly", @"If exactly one file matches, skip the list", SGKeyLocalFileDirectEditor), SGActionRow(@"Local music defaults", @"Shared title, photo and video", ^{ SGLocalFileShowDefaults(SGTopController()); }), SGActionRow(@"Export music ZIP", @"Choose local tracks", ^{ SGLocalFileArchiveExport(SGTopController()); }), SGActionRow(@"Import music ZIP", @"Restore a Synatify archive", ^{ SGLocalFileArchiveImport(SGTopController()); })]),
+        SGSection(SGL(@"Local music"), @[square, SGActionRow(SGL(@"Import audio files"), SGL(@"From Files; never uploaded"), ^{ SGLocalFileImportAudio(SGTopController()); }), SGActionRow(@"Manage local music", @"Edit tags and embedded artwork in your files", ^{ SGLocalFileManage(SGTopController()); }), SGSwitchRow(@"Rename file to song title", @"Default for the next edit", SGKeyLocalFileRenameDefault), SGSwitchRow(@"Open matching file directly", @"If exactly one file matches, skip the list", SGKeyLocalFileDirectEditor), SGActionRow(@"Local music defaults", @"Shared title, photo and video", ^{ SGLocalFileShowDefaults(SGTopController()); }), SGActionRow(@"Export music ZIP", @"Choose local tracks", ^{ SGLocalFileArchiveExport(SGTopController()); }), SGActionRow(@"Import music ZIP", @"Restore a Synatify archive", ^{ SGLocalFileArchiveImport(SGTopController()); })]),
         SGSection(nil, @[SGPageRow(SGL(@"Customize song menu"), ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }), keep, method, hide, fallback, choosePhoto, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),

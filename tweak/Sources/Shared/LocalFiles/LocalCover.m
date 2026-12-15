@@ -94,3 +94,37 @@ UIImage *SGLocalFileFallbackCover(SPTPlayerTrack *track) {
     SGLog(@"local files: %@ has its cover from %@", uri, source);
     return image;
 }
+
+// Display transforms are independent of the image in the audio file and the motion channel.
+static NSString *overrideKey(NSString *uri) {
+    NSString *root = SGLocalFilePersistentURI(uri);
+    return root ? [@"synatify.cover.choice." stringByAppendingString:root] : nil;
+}
+NSInteger SGLocalCoverChoice(NSString *uri) {
+    NSString *key = overrideKey(uri);
+    return key ? SGInt(key, 0) : 0;
+}
+void SGLocalRefreshCover(void) {
+    NSString *uri = SGURIString(SGPlayerState().track.URI);
+    if (SGLocalFileIs(uri)) [NSNotificationCenter.defaultCenter postNotificationName:SGLocalFileEditsDidChangeNotification object:uri];
+}
+void SGLocalSetCoverChoice(NSString *uri, NSInteger choice) {
+    NSString *key = overrideKey(uri);
+    if (!key || choice < 0 || choice > 2) return;
+    SGSetInt(key, choice);
+    SGLocalRefreshCover();
+}
+UIImage *SGLocalCoverForDisplay(UIImage *image, NSString *uri) {
+    if (!SGLocalFileIs(uri) || !image || image.size.height == image.size.width) return image;
+    NSInteger mode = SGLocalCoverChoice(uri);
+    if (mode == 2 || (!mode && !SGFlag(SGKeySquareLocalCover, YES))) return image;
+    CGImageRef src = image.CGImage;
+    if (!src) return image;
+    size_t w = CGImageGetWidth(src), h = CGImageGetHeight(src), side = MIN(w,h);
+    if (!side) return image;
+    CGImageRef crop = CGImageCreateWithImageInRect(src, CGRectMake((w-side)/2, (h-side)/2, side, side));
+    if (!crop) return image;
+    UIImage *square = [UIImage imageWithCGImage:crop scale:image.scale orientation:image.imageOrientation];
+    CGImageRelease(crop);
+    return square ?: image;
+}

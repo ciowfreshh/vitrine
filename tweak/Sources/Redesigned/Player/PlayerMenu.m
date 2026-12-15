@@ -24,6 +24,7 @@
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
+#import "Shared/MusicTools/SGMusicTools.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
 #import "Settings/SGModPage.h"
@@ -485,6 +486,8 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (lyrics) [items addObject:lyrics];
     UIMenu *timing = lyricsTimingItem(nil);
     if (timing) [items addObject:timing];
+    UIMenu *lab = SGMusicToolsMenu();
+    if (lab) [items addObject:lab];
     [items addObject:customSleepTimerMenu()];
     NSString *localURI = SGURIString(SGPlayerState().track.URI);
     if (track.length && (SGLocalFileIs(localURI) || [localURI hasPrefix:@"spotify:track:"])) {
@@ -515,7 +518,7 @@ static NSString *const kPlayerLayout = @"spotifyglass.redesign.player.menuLayout
 static NSString *const kPlayerCatalog = @"spotifyglass.redesign.player.menuCatalogR8";
 
 static NSDictionary *menuNames(void) {
-    return @{@"sleep":SGL(@"Sleep timer"), @"radio":SGL(@"Go to radio"), @"sharelyrics":SGL(@"Share lyrics"),
+    return @{@"musicTools":SGL(@"Music tools"), @"sleep":SGL(@"Sleep timer"), @"radio":SGL(@"Go to radio"), @"sharelyrics":SGL(@"Share lyrics"),
         @"edittranslation":SGL(@"Edit translation"), @"lyricsource":SGL(@"Lyrics Source"), @"timing":SGL(@"Lyrics timing"),
         @"sound":SGL(@"Speed, Pitch & Reverb"), @"background":SGL(@"Player background"), @"personalLyrics":SGL(@"Add or edit lyrics"),
         @"album":SGL(@"Go to album"),
@@ -524,6 +527,7 @@ static NSDictionary *menuNames(void) {
 }
 
 static NSString *menuKey(UIMenuElement *item, BOOL ours) {
+    if ([item isKindOfClass:UIMenu.class] && [((UIMenu *)item).identifier isEqual:@"synatify.music.tools"]) return @"musicTools";
     NSString *title = item.title ?: @"";
     if ([item isKindOfClass:UIMenu.class] && [((UIMenu *)item).identifier isEqual:@"syna.r8.sleep"]) return @"sleep";
     NSString *normalized = title.lowercaseString;
@@ -551,7 +555,7 @@ static NSArray<UIMenuElement *> *flattenMenu(NSArray<UIMenuElement *> *items) {
 
 static NSArray *defaultMenuLayout(void) {
     NSMutableArray *layout = [NSMutableArray array];
-    for (NSString *key in @[@"sleep",@"radio",@"sound",@"sharelyrics",@"edittranslation",@"lyricsource",@"timing",@"background",@"personalLyrics",@"localinfo",@"localvideo"])
+    for (NSString *key in @[@"sleep",@"radio",@"sound",@"sharelyrics",@"edittranslation",@"lyricsource",@"timing",@"background",@"personalLyrics",@"localinfo",@"localvideo",@"musicTools"])
         [layout addObject:@{@"id":key,@"group":@0}];
     for (NSString *key in @[@"album",@"artist",@"credits",@"code"])
         [layout addObject:@{@"id":key,@"group":@1}];
@@ -633,6 +637,7 @@ NSArray<NSArray<UIMenuElement *> *> *SGRPlayerMenuParts(NSArray<UIMenuElement *>
     _groups = [NSMutableArray arrayWithArray:@[[NSMutableArray array],[NSMutableArray array],[NSMutableArray array]]];
     NSMutableDictionary *labels = [menuNames() mutableCopy];
     [labels addEntriesFromDictionary:[NSUserDefaults.standardUserDefaults dictionaryForKey:kPlayerCatalog] ?: @{}];
+    if (!SGMusicHasMenu()) [labels removeObjectForKey:@"musicTools"];
     _labels = labels;
     NSMutableSet *seen = [NSMutableSet set];
     for (NSDictionary *entry in menuLayout()) {

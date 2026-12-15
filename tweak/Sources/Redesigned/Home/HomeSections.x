@@ -272,14 +272,31 @@ void SGRHomeMeasureAgain(UIView *view) {
     if (!cell || !isSection(((UICollectionViewCell *)cell).contentView)) return;
     // The list asks a self-sizing cell for its size again once the cell's item is invalidated in the layout and the
     // cell lays out; the cell's intrinsic size alone was not enough for a cell already sized.
+    static char kMeasuring;
+    if (objc_getAssociatedObject(cell, &kMeasuring)) return;
+    objc_setAssociatedObject(cell, &kMeasuring, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *pending = cell;
     dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *cell = pending;
+        if (!cell) return;
+        objc_setAssociatedObject(cell, &kMeasuring, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UIView *v = cell.superview;
         while (v && ![v isKindOfClass:UICollectionView.class]) v = v.superview;
         UICollectionView *list = (UICollectionView *)v;
         NSIndexPath *path = list ? [list indexPathForCell:(UICollectionViewCell *)cell] : nil;
+        if (!path) return;
+        if (list.tracking || list.dragging || list.decelerating) {
+            objc_setAssociatedObject(cell, &kMeasuring, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 160 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                UIView *target = pending;
+                if (!target) return;
+                objc_setAssociatedObject(target, &kMeasuring, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (target.window) SGRHomeMeasureAgain(target);
+            });
+            return;
+        }
         [cell invalidateIntrinsicContentSize];
         [cell setNeedsLayout];
-        if (!path) return;
         UICollectionViewLayoutInvalidationContext *context = [[[list.collectionViewLayout class] invalidationContextClass] new];
         [context invalidateItemsAtIndexPaths:@[path]];
         [list.collectionViewLayout invalidateLayoutWithContext:context];

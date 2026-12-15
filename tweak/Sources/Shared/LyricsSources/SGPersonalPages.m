@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "SGPersonal.h"
+#import "Shared/MusicTools/SGMusicTools.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/LocalFiles/LocalFiles.h"
@@ -65,6 +66,13 @@ static NSURL *exportURL(NSString *name) {
     self.input.autocorrectionType = UITextAutocorrectionTypeNo;
     self.input.accessibilityLabel = SGL(@"Lyrics");
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[help,file,self.input]];
+    if (SGMusicActive(SGMusicTapSync)) {
+        UIButton *tap = [UIButton buttonWithType:UIButtonTypeSystem];
+        [tap setTitle:SGL(@"Time this line and advance") forState:UIControlStateNormal];
+        [tap setImage:[UIImage systemImageNamed:@"timer"] forState:UIControlStateNormal];
+        [tap addTarget:self action:@selector(timeLine) forControlEvents:UIControlEventTouchUpInside];
+        [stack insertArrangedSubview:tap atIndex:2];
+    }
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 8;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -75,6 +83,38 @@ static NSURL *exportURL(NSString *name) {
         [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
         [stack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12]]];
+}
+- (void)timeLine {
+    NSInteger ms = SGKaraokePositionMs();
+    if (ms >= 0) ms = MAX(0, ms - SGKaraokeDelayMs());
+    if (ms < 0 || ![SGPersonalTrack(SGKaraokePlayingTrack()) isEqual:SGPersonalTrack(self.track)]) {
+        message(self,@"Play this song first."); return;
+    }
+    NSString *text = self.input.text;
+    NSUInteger pos = self.input.selectedRange.location;
+    if (!text.length || pos == NSNotFound || [text containsString:@"<tt"] || [text containsString:@"<p "]) {
+        message(self,@"Choose a line in plain text or LRC."); return;
+    }
+    if (pos >= text.length) pos = 0;
+    NSRange row = [text lineRangeForRange:NSMakeRange(pos,0)];
+    NSString *old = [text substringWithRange:row];
+    NSString *line = [old stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
+    if (![line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length) return;
+    NSRegularExpression *leading = [NSRegularExpression regularExpressionWithPattern:@"^ *\\[[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?([.,][0-9]{1,3})?\\] *" options:0 error:nil];
+    NSString *body = [leading stringByReplacingMatchesInString:line options:0 range:NSMakeRange(0,line.length) withTemplate:@""];
+    if ([body hasPrefix:@"["]) { message(self,@"Choose a line in plain text or LRC."); return; }
+    NSString *next = [NSString stringWithFormat:@"[%02ld:%02ld.%03ld] %@",(long)(ms/60000),(long)(ms/1000%60),(long)(ms%1000),body];
+    NSRange range=NSMakeRange(row.location,line.length);
+    if (next.length+text.length-line.length>SGPersonalLimit) return;
+    self.input.selectedRange = range;
+    [self.input insertText:next];
+    NSString *result = self.input.text;
+    NSUInteger cursor = row.location + next.length;
+    while (cursor < result.length && [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[result characterAtIndex:cursor]]) ++cursor;
+    if (cursor < result.length) self.input.selectedRange = [result lineRangeForRange:NSMakeRange(cursor,0)];
+    else self.input.selectedRange = NSMakeRange(row.location,next.length);
+    [self.input scrollRangeToVisible:self.input.selectedRange];
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
 }
 - (void)cancel { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)pick {

@@ -54,6 +54,8 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri) {
     // both personal stills and videos in the separate animated-artwork channel.
     NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(uri));
     UIImage *cover = path ? [UIImage imageWithContentsOfFile:path] : nil;
+    if (!cover && SGLocalFileIs(uri)) cover = SGLocalFileFallbackCover(state.track);
+    cover = SGLocalCoverForDisplay(cover, uri);
     if (!cover) {
         SGNowPlayingSetExtras(@"localFiles", nil, nil);
         SGNowPlayingSetExtras(@"localFiles.tags", nil, nil);
