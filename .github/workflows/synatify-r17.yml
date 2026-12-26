@@ -15,8 +15,8 @@ env:
   HOMEBREW_NO_ANALYTICS: 1
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
