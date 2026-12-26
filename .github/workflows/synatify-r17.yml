@@ -1,0 +1,84 @@
+name: Synatify Beta 28 R17
+on:
+  push:
+    branches: [build/syna-vitrine-beta28-r17]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: synatify-r17-build
+  cancel-in-progress: true
+env:
+  THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ANALYTICS: 1
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: latest-stable
+      - name: Verify base and prepare extension inputs
+        run: |
+          set -euo pipefail
+          test "$(cat version.txt)" = 1.0.0-beta.28
+          mkdir -p out/components
+          python3 - <<'PY'
+          import plistlib
+          with open('out/host-info.plist','wb') as f:
+              plistlib.dump(dict(CFBundleIdentifier='com.spotify.client',CFBundleShortVersionString='9.2.4',CFBundleVersion='920402656'),f)
+          PY
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: actions/checkout@v5
+        with:
+          repository: taglib/taglib
+          ref: v2.1.1
+          path: vendor/taglib-src
+          submodules: recursive
+          persist-credentials: false
+      - name: Cache identity for iPhone TagLib
+        id: taglibkey
+        run: |
+          set -euo pipefail
+          { git -C vendor/taglib-src rev-parse HEAD; git -C vendor/taglib-src submodule status --recursive; uname -m; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; cmake --version; } > "$RUNNER_TEMP/taglib-key"
+          echo "key=synatify-r17-taglib-$(shasum -a 256 "$RUNNER_TEMP/taglib-key" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        id: cached
+        with:
+          path: vendor/taglib-ios
+          key: ${{ steps.taglibkey.outputs.key }}
+      - name: Compile metadata library for arm64
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cmake -S vendor/taglib-src -B "$RUNNER_TEMP/taglib-ios" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/vendor/taglib-ios"
+          cmake --build "$RUNNER_TEMP/taglib-ios" --parallel 4
+          cmake --install "$RUNNER_TEMP/taglib-ios"
+          xcrun lipo vendor/taglib-ios/lib/libtag.a -verify_arch arm64
+      - uses: actions/cache/save@v5
+        if: steps.cached.outputs.cache-hit != 'true'
+        with:
+          path: vendor/taglib-ios
+          key: ${{ steps.taglibkey.outputs.key }}
+      - name: Build Live Activity, App Intents and groups library
+        run: |
+          set -euo pipefail
+          scripts/build-extension.sh out/host-info.plist out/components/extension
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+          test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+          xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
+      - name: Test dependencies for package creation
+        run: |
+          set -euo pipefail
+          brew install make dpkg ldid
+          command -v ldid
+          command -v gmake
+          command -v dpkg-deb
+          test -x "$(brew --prefix openssl@3)/bin/openssl"
