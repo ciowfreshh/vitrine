@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Player redesign: the ⋯ opens the system menu (Redesigned/ContextMenu): Share, Add to playlist and Add to
 // queue in a row at its top, then the player's own items here, then More with the rest of Spotify's rows. The
 // player's items take over what Speed and pitch's block is on Spotify's sheet:
@@ -719,6 +720,12 @@ static NSArray<UIMenuElement *> *playerItems(UIView *more) {
     if (line) [items addObject:line];
     UIAction *lyrics = lyricsSourceItem(more);
     if (lyrics) [items addObject:lyrics];
+    NSString *track = SGKaraokePlayingTrack();
+    if (track.length && SGPersonalValidTrack(SGPersonalTrack(track))) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Add or edit personal lyrics") image:symbol(@"square.and.pencil") identifier:nil handler:^(__unused UIAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ SGPersonalOpen(track, NO); });
+        }]];
+    }
     UIMenu *timing = lyricsTimingItem(more, nil);
     if (timing) [items addObject:timing];
     UIAction *pip = SGLyricsPiPAction();

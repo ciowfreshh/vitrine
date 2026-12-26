@@ -1,8 +1,12 @@
+#import "Shared/LyricsLibrary/SGLyricExtras.h"
 #import "Core/SGCore.h"
 #import "Shared/AppIcon/AppIcon.h"
 #import "SGFontPreview.h"
 #import "Shared/Fonts/Fonts.h"
+#import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/LyricsTranslation/SGChatGPTSettings.h"
+#import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "Redesigned/Player/Player.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGMotion.h"
@@ -164,6 +168,9 @@ static UIViewController *lyricsPage(void) {
     SGModRow *sing = SGIndexedPageRow(@"Karaoke", ^UIViewController *{ return SGSingSettingsPage(); });
     sing.value = ^NSString *{ return SGSingSummary(); };
     NSMutableArray<SGModRow *> *first = [NSMutableArray arrayWithObject:SGWithTile(sing, @"music.mic", UIColor.systemRedColor)];
+    [first addObject:SGPageRow(@"Translation library", ^UIViewController *{ return SGLyricsLibraryPage(); })];
+    [first addObject:SGActionRow(@"Favorite lyrics", nil, ^{ SGR18ShowFavorites(); })];
+    [first addObject:SGActionRow(@"Search saved lyrics", nil, ^{ SGR18ShowLyricSearch(); })];
     // In Spotify's own look with nothing on that gets the lyrics, the window has none and is offered nowhere.
     if (SGKaraokeRuns()) [first addObject:SGWithTile(SGLyricsPiPSettingsRow(), @"pip", UIColor.systemTealColor)];
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
@@ -173,21 +180,29 @@ static UIViewController *lyricsPage(void) {
     SGModSection *timing = SGNotedSection(@"Timing", SGLyricsDelayRows(),
         @"Shows lyrics later, for Bluetooth headphones that play behind them. A custom delay replaces the general one whenever that output plays.");
     if (redesigned) {
+        SGModRow *reuse = SGSwitchRow(SGL(@"Reuse translations across sources"),
+            SGL(@"Show translations on lines matched to the new lyrics source"), SGKeyReuseTranslationsAcrossSources);
+        reuse.changed = ^(__unused BOOL on) {
+            [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:nil];
+        };
         [sections addObjectsFromArray:@[
-            SGSection(@"Display", @[SGRLyricsTextSizesRow(), SGLyricsWordTimingRow(), SGLyricsRomanisedRow(), SGLyricsRomanisedReplaceRow(), SGLyricsFuriganaRow(),
+            SGRLyricsTextSection(),
+            SGSection(@"Display", @[SGLyricsWordTimingRow(), SGLyricsRomanisedRow(), SGLyricsRomanisedReplaceRow(), SGLyricsFuriganaRow(),
                 SGLyricsRhymesRow(),
                 SGOptionRow(@"Show backing vocals on cue", @"Backing vocals come in as they are sung, then go", SGRKeyLyricsBackingOnCue)]),
             SGSection(@"While the lyrics are open", @[SGRLyricsHideRow(),
                 SGOptionRow(@"Keep lyrics open", @"Leave the lyrics open when the player minimizes", SGRKeyLyricsKeepOnMinimize),
                 SGSwitchRow(@"Keep screen on", @"While the lyrics are open and a song plays", SGRKeyLyricsKeepAwake)]),
             timing,
-            SGNotedSection(@"Translation", [[[@[SGLyricsTranslationLanguageRow(), SGTranslateEverySongRow()] arrayByAddingObjectsFromArray:SGOnDeviceTranslatorRows()]
+            SGNotedSection(@"Translation", [[[@[SGLyricsTranslationLanguageRow(), SGChatGPTSettingsRow(), SGTranslateEverySongRow()] arrayByAddingObjectsFromArray:SGOnDeviceTranslatorRows()]
                                           arrayByAddingObjectsFromArray:SGAITranslatorRows()] arrayByAddingObject:SGSavedTranslationsRow()],
-                @"A translator needs your own key, set in Vitrine settings under API keys."),
-            SGSection(nil, @[SGLyricsMeaningsRow()]),
+                @"Use a provider API key, or sign in to ChatGPT Account if your account grants inference access."),
+            SGSection(nil, @[SGLyricsMeaningsRow(),
+                SGSwitchRow(SGL(@"Remember lyrics source per song"), nil, SGKeyRememberLyricsSource), reuse]),
         ]];
     } else {
         [sections addObject:timing];
+        [sections addObject:SGSection(@"Translation", @[SGLyricsTranslationLanguageRow(), SGChatGPTSettingsRow(), SGSavedTranslationsRow()])];
     }
     [sections addObject:SGSection(@"Lock screen", lockScreen)];
     // The redesign's page leads with its lyrics playing in the look the page sets, and that look's presets.

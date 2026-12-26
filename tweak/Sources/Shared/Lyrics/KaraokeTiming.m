@@ -32,7 +32,7 @@ static NSString *ordinaryKanji(NSString *text) {
     copy.voice = _voice;
     copy.align = _align;
     copy.timing = _timing;
-    copy.backing = _backing;
+    copy.backing = [_backing copy];
     copy.pronunciation = _pronunciation;
     copy.translation = self.translation;
     copy.translationMade = _translationMade;
@@ -643,7 +643,7 @@ NSArray<SGKaraokeLine *> *SGKaraokeInTimeOrder(NSArray<SGKaraokeLine *> *lines) 
 
 BOOL SGKaraokeHasTranslations(NSArray<SGKaraokeLine *> *lines) {
     for (SGKaraokeLine *line in lines) {
-        if (line.translation.length) return YES;
+        if (line.translation.length || line.backing.translation.length) return YES;
     }
     return NO;
 }

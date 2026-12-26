@@ -1,3 +1,4 @@
+#import "SGPersonal.h"
 // Puts the sources' lines on Spotify's lyrics page. Spotify's own color-lyrics 200 gets them swapped in;
 // a track Spotify has none for is asked for as the donor track and its 200 carries them instead; the card
 // list gets a lyrics section, without which the player never asks for lyrics at all.
@@ -176,12 +177,17 @@ static NSString *timingName(NSArray<SGKaraokeLine *> *lines) {
 
 // Whether the lyrics view gets the sources' lines rather than these of Spotify's: they are as finely timed, or picked.
 static BOOL viewTakes(SGLyricsResult *chain, NSArray<SGKaraokeLine *> *spotifyLines) {
-    return chain.karaokeLines.count && (chain.picked || !spotifyLines.count || SGKaraokeLinesTiming(chain.karaokeLines) <= SGKaraokeLinesTiming(spotifyLines));
+    return chain.karaokeLines.count && (chain.picked || !spotifyLines.count || SGTimingRank(SGKaraokeLinesTiming(chain.karaokeLines)) <= SGTimingRank(SGKaraokeLinesTiming(spotifyLines)));
 }
 
 // Which lines Spotify's page and the lyrics view get, the view's kept and credited. Whether the page gets the
 // sources' (pageBody), in place of Spotify's. `spotifyLines` are what `spotifyBody` reads as.
 static BOOL decide(NSString *track, SGLyricsResult *chain, NSData *spotifyBody, NSArray<SGKaraokeLine *> *spotifyLines, BOOL donor) {
+    if (SGLyricsOff(track)) { SGKaraokeKeepLines(track, @[]); return NO; }
+    if (SGMode(SGLyricsChosenSource(track)) == SGSourcePersonal) {
+        chain = SGPersonalResult(track, SGLyricsChosenSource(track));
+        chain.picked = YES;
+    }
     if (!spotifyLines.count) spotifyLines = nil;
     SGKaraokeTiming spotifyTiming = SGKaraokeLinesTiming(spotifyLines);
     // A source picked for the track from the player's ⋯ stands over Spotify's own, however either is timed. Read

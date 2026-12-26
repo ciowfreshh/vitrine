@@ -1,0 +1,143 @@
+name: Synatify Beta 29 R18
+on:
+  push:
+    branches: [build/syna-vitrine-beta29-r18]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: synatify-r18-build
+  cancel-in-progress: true
+env:
+  THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ANALYTICS: 1
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: latest-stable
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          ref: cdc3404953920f96877a4701ed083f64616d7d4c
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+      - name: Check base, generate localized strings and host flag resource reader
+        run: |
+          set -euo pipefail
+          test "$(cat version.txt)" = 1.0.0-beta.29
+          mkdir -p out/components
+          python3 - <<'PY'
+          import plistlib
+          with open('out/host-info.plist','wb') as f:
+              plistlib.dump(dict(CFBundleIdentifier='com.spotify.client',CFBundleShortVersionString='9.2.4',CFBundleVersion='920402656'),f)
+          PY
+          cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
+          python3 scripts/synatify-language.py
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Verify source checks, compile against iPhone SDK, prepare tools and extensions
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          install_tools() (
+            set -euo pipefail
+            # Use the same signed MacPorts installation used successfully for R17.
+            if [[ ! -x /opt/local/bin/port ]]; then
+              pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
+              curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
+              pkgutil --check-signature "$pkg"
+              sudo installer -pkg "$pkg" -target /
+            fi
+            echo /opt/local/bin >> "$GITHUB_PATH"
+            echo /opt/local/sbin >> "$GITHUB_PATH"
+            export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+            sudo /opt/local/bin/port selfupdate
+            sudo /opt/local/bin/port -N install gmake dpkg ldid
+            command -v gmake; command -v dpkg-deb; command -v ldid
+          )
+          make_extension() (
+            set -euo pipefail
+            scripts/build-extension.sh out/host-info.plist out/components/extension
+            xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+            test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+            xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
+          )
+          source_tests() (
+            set -euo pipefail
+            # Upstream tool removes only entries whose known issue is no longer present; any new issue still fails.
+            python3 scripts/check-mistakes.py tweak/Sources --fixed
+            if ! scripts/check.sh sources > "$RUNNER_TEMP/checks.log" 2>&1; then
+              grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+              exit 1
+            fi
+            grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+            scratch="$(mktemp -d)"
+            xcrun clang++ -std=c++17 -I tweak/Sources harness/r18/portable.cpp tweak/Sources/Shared/LocalFiles/SGLocalZIP.cpp -lz -o "$scratch/portable"
+            "$scratch/portable" "$scratch"
+            rm -rf "$scratch"
+          )
+          check_sdk() (
+            set -euo pipefail
+            export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+            export CLANG="$(dirname "$(xcrun --sdk iphoneos --find clang)")"
+            substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+            test -n "$substrate"
+            export FRAMEWORKS="$(dirname "$substrate")"
+            export CHECKS="$RUNNER_TEMP/r18-sdk"
+            mkdir -p "$CHECKS"
+            git diff --name-only cd98a197c2706cc744967bf62894f271e0e70fd9 HEAD -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
+            echo tweak/Sources/Shared/Flags/SGFlagList.m >> "$CHECKS/list"
+            xargs -P 4 -n 1 bash harness/r18/sdk.sh < "$CHECKS/list"
+          )
+          install_tools & install_pid=$!
+          source_tests & test_pid=$!
+          check_sdk & sdk_pid=$!
+          make_extension & extension_pid=$!
+          status=0
+          wait "$test_pid" || status=1
+          wait "$sdk_pid" || status=1
+          wait "$extension_pid" || status=1
+          wait "$install_pid" || status=1
+          test "$status" = 0
+          echo 'Source checks, SDK, extension, tests and build tools passed'
+      - name: Compile the complete Vitrine and R18 arm64 modules
+        run: |
+          set -euo pipefail
+          env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
+          env -u MAKELEVEL gmake -C addons/haptics package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
+          cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
+          dpkg-deb -x out/components/Vitrine.deb "$RUNNER_TEMP/r18-check"
+          dylib="$(find "$RUNNER_TEMP/r18-check" -name spotifyglass.dylib -print -quit)"
+          test -n "$dylib"
+          xcrun lipo "$dylib" -verify_arch arm64
+          strings -a "$dylib" > "$RUNNER_TEMP/strings"
+          for tag in 'Synatify Beta 29 R18' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
+            grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
+          done
+          (cd out && zip -qr components.zip components)
+          unzip -tq out/components.zip
+          shasum -a 256 out/components.zip
+      - name: Encrypt compiled modules for private assembly
+        run: |
+          set -euo pipefail
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER -in out/components.zip -out out/components.zip.cms harness/r18/recipient.pem
+          shasum -a 256 out/components.zip.cms
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Synatify_R18_components_encrypted
+          path: out/components.zip.cms
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

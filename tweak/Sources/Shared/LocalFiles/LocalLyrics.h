@@ -46,3 +46,5 @@ SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *a
 extern NSNotificationName const SGImportedLRCDidChangeNotification;
 
 UIViewController *SGImportedLRCPage(void);
+
+NSURL *SGLocalLyricsLinkedURL(NSString *uri);

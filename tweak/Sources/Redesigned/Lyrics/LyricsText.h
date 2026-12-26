@@ -17,17 +17,19 @@ typedef NS_ENUM(NSInteger, SGRLyricsText) {
 // word, as Apple Music's do. Off until switched on: the row is then always under its line. Applies to the next song,
 // or when the lyrics are next laid out.
 #define SGRKeyLyricsBackingOnCue @"spotifyglass.redesign.lyrics.backingOnCue"
-// The three as the words "lyrics", "pronunciation" and "translation", largest first.
+// The three as the words "lyrics", "pronunciation" and "translation", top to bottom.
 #define SGRKeyLyricsTextOrder @"spotifyglass.redesign.lyricsTextOrder"
 
 // Either switch and the order post SGLyricsDisplayDidChangeNotification (Shared/Lyrics/Lyrics.h) as they change.
 
-// The order, SGRLyricsText values largest first; unset is Apple Music's: lyrics, pronunciation, translation.
+// Display order from top to bottom. Each role keeps its configured font size.
 NSArray<NSNumber *> *SGRLyricsTextOrder(void);
 void SGRSetLyricsTextOrder(NSArray<NSNumber *> *order);
 NSString *SGRLyricsTextName(SGRLyricsText text);
 void SGRSetLyricsTextShown(SGRLyricsText text, BOOL shown);
 
 // LyricsTextSettings.m: the Lyrics page's row for the order, which opens a list of the three to drag.
-@class SGModRow;
-SGModRow *SGRLyricsTextSizesRow(void);
+@class SGModRow, SGModSection;
+SGModSection *SGRLyricsTextSection(void);
+CGFloat SGRLyricsTextScale(SGRLyricsText text);
+#define SGRKeyLyricsHoldToShare @"spotifyglass.redesign.lyrics.holdToShare"

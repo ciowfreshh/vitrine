@@ -6,6 +6,7 @@
 // Apple Music lights such a line, unless the column asks for its estimated words to be swept; lyrics
 // with no timing at all are shown as plain text, every line lit, nothing following the clock.
 #import "KaraokeLines.h"
+#import "SGCueGeometry.h"
 
 static const CGFloat kRowTighten = 2;
 static const CGFloat kDimAlpha = 0.35, kFillEdge = 22, kLift = 2.5;
@@ -406,15 +407,30 @@ static const CGFloat kSecondShare = 0.67, kThirdShare = 0.54;
 
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised {
+    return [self initWithSize:size order:order pronunciation:pronunciation translation:translation
+        romanised:romanised lyricsScale:0 translationScale:0];
+}
+
+- (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
+                   romanised:(BOOL)romanised lyricsScale:(CGFloat)lyricsScale translationScale:(CGFloat)translationScale {
     if (!(self = [super init])) return nil;
     CGFloat sizes[3] = {size, round(size * kSecondShare), round(size * kThirdShare)};
     NSUInteger spoken = [order indexOfObject:@(SGKaraokeTextPronunciation)];
-    if (romanised) _romanised = [UIFont systemFontOfSize:spoken > 0 && spoken < 3 ? sizes[spoken] : sizes[1] weight:UIFontWeightSemibold];
+    BOOL independentSizes = lyricsScale > 0 && translationScale > 0;
+    if (romanised) {
+        CGFloat points = !independentSizes && spoken > 0 && spoken < 3 ? sizes[spoken] : sizes[1];
+        _romanised = [UIFont systemFontOfSize:points weight:UIFontWeightSemibold];
+    }
     NSMutableArray<NSNumber *> *shown = [NSMutableArray array];
     for (NSUInteger place = 0; place < order.count && place < 3; place++) {
         SGKaraokeText text = order[place].integerValue;
         if ((text == SGKaraokeTextPronunciation && !pronunciation) || (text == SGKaraokeTextTranslation && !translation)) continue;
         CGFloat points = shown.count ? sizes[place] : size;
+        if (independentSizes) {
+            if (text == SGKaraokeTextLyrics) points = round(size * lyricsScale);
+            else if (text == SGKaraokeTextTranslation) points = round(size * kThirdShare * translationScale);
+            else points = sizes[1];
+        }
         UIFont *font = [UIFont systemFontOfSize:points weight:text == SGKaraokeTextTranslation ? UIFontWeightSemibold : UIFontWeightBold];
         if (text == SGKaraokeTextLyrics) _lyrics = font;
         else if (text == SGKaraokeTextPronunciation) _pronunciation = font;
@@ -434,7 +450,13 @@ static const CGFloat kSecondShare = 0.67, kThirdShare = 0.54;
     backing->_lyrics = [UIFont systemFontOfSize:round(_lyrics.pointSize * kBackingScale) weight:UIFontWeightBold];
     if (_pronunciation) backing->_pronunciation = [UIFont systemFontOfSize:round(_pronunciation.pointSize * kBackingScale) weight:UIFontWeightBold];
     NSMutableArray<NSNumber *> *order = [_order mutableCopy];
-    [order removeObject:@(SGKaraokeTextTranslation)];
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    NSNumber *show = [prefs objectForKey:@"spotifyglass.lyrics.showBackingTranslation"];
+    if (_translation && (!show || show.boolValue)) {
+        CGFloat scale = [prefs doubleForKey:@"spotifyglass.lyrics.backingTranslationScale"];
+        if (scale < .65 || scale > 1.5) scale = .85;
+        backing->_translation = [UIFont systemFontOfSize:MAX(13, round(_translation.pointSize * scale)) weight:UIFontWeightSemibold];
+    } else [order removeObject:@(SGKaraokeTextTranslation)];
     backing->_order = order;
     backing.japanese = _japanese;
     backing.romanisedReplace = _romanisedReplace;
@@ -465,6 +487,7 @@ static const CGFloat kPairTighten = 2, kPairGap = 4, kPartGap = 6;
 @property (nonatomic) CGRect romanised;     // likewise
 @property (nonatomic, copy) NSString *romanisedText;
 @property (nonatomic, copy) NSString *translationRows, *romanisedRows;   // the two as they are set (inRows)
+@property (nonatomic) CGFloat translationRoom;
 @property (nonatomic) CGFloat backingTop;   // 0 without a backing row
 @property (nonatomic) CGFloat backingRoom;  // the height an on-cue backing row adds when shown, 0 for any other
 @end
@@ -1052,9 +1075,11 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
         SGKaraokeLine *romanised = SGLyricsRomanisedLine(line, style.japanese);
         if (romanised) activeLine = romanised;
     }
+    layout.lyricWords = activeLine.words;
     layout.right = right >= 0 ? right : SGKaraokeAlignsRight(activeLine);
     layout.translation = layout.romanised = CGRectNull;
     NSArray<SGKaraokeWord *> *spoken = (style.pronunciation && !style.romanisedReplace) ? line.pronunciation.words : nil;
+    layout.spokenWords = spoken;
     NSString *translation = style.translation ? activeLine.translation : nil;
     // A translator hands back a line already in the language as it was; the line says it once. It stays
     // translated, so it is not asked again.
@@ -1073,6 +1098,14 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
     }
     NSArray<SGLyricsReading *> *readings = [style.readings objectForKey:activeLine];   // none for a line shown in Latin letters
     NSArray<SGKaraokeWord *> *sung = activeLine.words;
+    // While the popup is enabled, keep the sung words anchored. Reordering the
+    // temporary copy leaves the user's normal order untouched. A backing row
+    // always owns its entire gloss and follows its own cue.
+    BOOL popup = right < 0 && style.translationOnCue && parts.count > 1 && [parts containsObject:@(SGKaraokeTextTranslation)];
+    if (popup) {
+        [parts removeObject:@(SGKaraokeTextTranslation)];
+        [parts addObject:@(SGKaraokeTextTranslation)];
+    }
     NSArray<NSValue *> *frames;
     NSArray<NSNumber *> *offsets;
     CGFloat y = 0, cued = 0;
@@ -1082,7 +1115,10 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
         if (text == SGKaraokeTextTranslation) {
             layout.translationRows = inRows(translation, style.translation, width);
             layout.translation = blockFrame(layout.translationRows, style.translation, width, y);
-            y = CGRectGetMaxY(layout.translation);
+                if (popup) {
+                    layout.translationRoom = kPartGap + CGRectGetHeight(layout.translation);
+                    y -= kPartGap;
+                } else y = CGRectGetMaxY(layout.translation);
             continue;
         }
         BOOL lyrics = text == SGKaraokeTextLyrics;
@@ -1114,14 +1150,14 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
             layout.romanised = blockFrame(layout.romanisedRows, style.romanised, width, y + kPartGap);
             y = CGRectGetMaxY(layout.romanised);
         }
-        if (lyrics && right < 0 && activeLine.backing.words.count) {
-            CGFloat tall = layOut(activeLine.backing, width, style.backing, layout.right).height;
-            if (style.backingOnCue) {
-                cued = tall;
-            } else {
-                layout.backingTop = y + kBackingGap;
-                y = layout.backingTop + tall;
-            }
+    }
+    // The backing row owns its translation. Measure the pair together, including wraps.
+    if (right < 0 && activeLine.backing.words.count) {
+        CGFloat tall = layOut(activeLine.backing, width, style.backing, layout.right).height;
+        if (style.backingOnCue) cued = tall;
+        else {
+            layout.backingTop = y + kBackingGap;
+            y = layout.backingTop + tall;
         }
     }
     layout.lyricWords = sung;
@@ -1140,6 +1176,11 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
 // player is opening, and a frame that measured every line then was a frame the animation lost.
 NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
                                        NSArray<NSNumber *> **rooms) {
+    return SGKaraokeCueTops(lines, width, style, gap, rooms, NULL);
+}
+NSArray<NSNumber *> *SGKaraokeCueTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
+                                      NSArray<NSNumber *> **rooms, NSArray<NSNumber *> **translationRooms) {
+    NSMutableArray<NSNumber *> *gloss = style.translationOnCue ? [NSMutableArray arrayWithCapacity:lines.count] : nil;
     NSMutableArray<NSNumber *> *tops = [NSMutableArray arrayWithCapacity:lines.count + 1];
     NSMutableArray<NSNumber *> *taller = style.backingOnCue ? [NSMutableArray arrayWithCapacity:lines.count] : nil;
     CGFloat top = 0;
@@ -1148,9 +1189,11 @@ NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat 
         SGKaraokeLayout *layout = layOut(line, width, style, -1);
         top += layout.height + gap;
         [taller addObject:@(layout.backingRoom)];
+        [gloss addObject:@(layout.translationRoom)];
     }
     [tops addObject:@(top)];
     if (rooms) *rooms = taller;
+    if (translationRooms) *translationRooms = gloss;
     return tops;
 }
 
@@ -1261,8 +1304,11 @@ static const CGFloat kTranslationLit = 0.6;
     NSArray<SGKaraokeSweep *> *_sweeps;   // the line's words, then their pronunciation's where shown
     NSArray<SGKaraokeWordView *> *_words;   // every word of both
     UILabel *_translation, *_romanised;
+    CALayer *_light;
+    BOOL _reverseLight;
     NSUInteger _generation;
     SGKaraokeLineView *_backing;
+    CGFloat _translationRoom, _closedHeight, _backingCenterY;
     CGFloat _backingRoom;   // what showing an on-cue backing row adds to the height, 0 for a row always there
 }
 
@@ -1341,6 +1387,28 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
 
     if (!CGRectIsNull(layout.translation)) _translation = [self asideAt:layout.translation font:style.translation text:layout.translationRows];
     if (!CGRectIsNull(layout.romanised)) _romanised = [self asideAt:layout.romanised font:style.romanised text:layout.romanisedRows];
+    _translationRoom = layout.translationRoom;
+    if (_translationRoom) {
+        _translation.layer.anchorPoint = CGPointMake(_right ? 1 : 0, 0);
+        _translation.frame = layout.translation;
+        _translation.alpha = 0;
+        _translation.transform = CGAffineTransformMakeScale(kBackingCueScale, kBackingCueScale);
+    }
+    if (_translation && line.timing == SGKaraokeTimingWords && line.end > line.start &&
+        [NSUserDefaults.standardUserDefaults boolForKey:@"synatify.lyrics.translationSweep"] && !UIAccessibilityIsReduceMotionEnabled()) {
+        _reverseLight = SGKaraokeReadsRightToLeft(_translation.text);
+        _light = [CALayer layer];
+        _light.frame = _translation.bounds;
+        CGFloat h = CGRectGetHeight(_light.bounds);
+        NSInteger rows = MAX(1, (NSInteger)round(h / MAX(1, _translation.font.lineHeight)));
+        for (NSInteger i = 0; i < rows; ++i) {
+            CAGradientLayer *strip = [CAGradientLayer layer];
+            strip.frame = CGRectMake(0, floor(i*h/rows), CGRectGetWidth(_light.bounds), ceil((i+1)*h/rows) - floor(i*h/rows));
+            strip.colors = @[(id)[UIColor colorWithWhite:1 alpha:.92].CGColor, (id)UIColor.whiteColor.CGColor,
+                             (id)[UIColor colorWithWhite:1 alpha:.44].CGColor];
+            [_light addSublayer:strip];
+        }
+    }
     if (layout.backingTop > 0) {
         _backing = [[SGKaraokeLineView alloc] initWithLine:activeLine.backing ?: line.backing width:width style:style.backing under:self blurred:NO
                                             sweepsEstimates:sweepsEstimates];
@@ -1357,8 +1425,11 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (_romanised.text.length) [asides addObject:layout.romanisedText];
     if (layout.spokenFrames.count && line.pronunciation && !style.romanisedReplace) [asides addObject:SGKaraokeLineText(line.pronunciation) ?: @""];
     if (activeLine.backing) [asides addObject:SGKaraokeLineText(activeLine.backing) ?: @""];
+    if (_backing.accessibilityValue.length && !_backingRoom) [asides addObject:_backing.accessibilityValue];
     self.accessibilityValue = [asides componentsJoinedByString:@". "];
     for (UIView *child in self.subviews) child.accessibilityElementsHidden = YES;
+    _closedHeight = layout.height;
+    _backingCenterY = _backing.center.y;
     self.frame = CGRectMake(0, 0, width, layout.height);
 
     // Scales toward the edge its text is aligned to, and a backing row rides its line's blur.
@@ -1407,12 +1478,26 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     [self.layer addAnimation:ease forKey:@"blur"];
 }
 
+- (void)placeCues {
+    SGCueGeometry layout = SGCueLayout(_closedHeight, _translationRoom, _backingRoom, _translationShown, _backingShown);
+    CGRect bounds = self.bounds;
+    bounds.size.height = layout.height;
+    self.bounds = bounds;
+    if (_backing) _backing.center = CGPointMake(_backing.center.x, _backingCenterY + layout.backingOffset);
+}
+
+- (void)setTranslationShown:(BOOL)shown {
+    if (!_translationRoom || shown == _translationShown) return;
+    _translationShown = shown;
+    [self placeCues];
+    _translation.alpha = shown ? kTranslationLit : 0;
+    _translation.transform = shown ? CGAffineTransformIdentity : CGAffineTransformMakeScale(kBackingCueScale, kBackingCueScale);
+}
+
 - (void)setBackingShown:(BOOL)shown {
     if (!_backingRoom || shown == _backingShown) return;
     _backingShown = shown;
-    CGRect bounds = self.bounds;
-    bounds.size.height += shown ? _backingRoom : -_backingRoom;
-    self.bounds = bounds;
+    [self placeCues];
     [self lookBackingShown:shown];
 }
 
@@ -1426,10 +1511,12 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _active = active;
     self.accessibilityTraits = (self.accessibilityTraits & ~UIAccessibilityTraitSelected) | (active ? UIAccessibilityTraitSelected : 0);
     _backing.active = active;
+    if (_light && !active) _translation.layer.mask = nil;
     NSUInteger generation = ++_generation;
     if (_translation || _romanised) {
         [UIView animateWithDuration:active ? 0.3 : 0.5 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
-            self->_translation.alpha = self->_romanised.alpha = active ? kTranslationLit : kDimAlpha;
+            if (!self->_translationRoom) self->_translation.alpha = active ? kTranslationLit : kDimAlpha;
+            self->_romanised.alpha = active ? kTranslationLit : kDimAlpha;
         } completion:nil];
     }
     if (active) {
@@ -1473,6 +1560,22 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
 
 - (void)showTime:(double)ms {
     for (SGKaraokeSweep *sweep in _sweeps) [sweep showTime:ms];
+    if (_light && _active && isfinite(ms)) {
+        CGFloat phase = MAX(0, MIN(1, (ms - _line.start) / (double)(_line.end - _line.start)));
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (_translation.layer.mask != _light) _translation.layer.mask = _light;
+        NSUInteger i = 0;
+        for (CAGradientLayer *strip in _light.sublayers) {
+            CGFloat x = 1.18 * MAX(0, MIN(1, phase * _light.sublayers.count - i)) - .09;
+            ++i;
+            if (_reverseLight) x = 1-x;
+            CGFloat r = _reverseLight ? -.085 : .085;
+            strip.startPoint = CGPointMake(x-r, .5);
+            strip.endPoint = CGPointMake(x+r, .5);
+        }
+        [CATransaction commit];
+    }
     [_backing showTime:ms];   // timed on its own, so it lags the line as it is sung
 }
 
@@ -1480,6 +1583,7 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     self.accessibilityTraits = UIAccessibilityTraitStaticText;
     for (SGKaraokeWordView *word in _words) [word showPlain];
     _translation.alpha = _romanised.alpha = kTranslationLit;
+    _translation.layer.mask = nil;
     [_backing showPlain];
 }
 

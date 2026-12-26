@@ -1,3 +1,4 @@
+#import "Core/SGRelease.h"
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "About.h"
@@ -95,7 +96,8 @@ UIViewController *SGAboutPage(void) {
     if (SGWhatsNewChanges().count) [links insertObject:withSymbol(SGActionRow(@"What's New", nil, ^{ SGShowWhatsNew(); }), @"sparkles") atIndex:links.count - 1];
     NSMutableArray<SGModRow *> *build = [NSMutableArray arrayWithObjects:updates, betas,
         SGStatRow(@"Version", ^NSString *{ return SG_BUILD_STAMP[0] ? @(SG_VERSION " (" SG_BUILD_STAMP ")") : @(SG_VERSION); }),
-        SGStatRow(@"Spotify", ^NSString *{ return spotify; }), nil];
+        SGStatRow(@"Spotify", ^NSString *{ return spotify; }),
+        SGStatRow(@"Synatify", ^NSString *{ return SGSynatifyBuildLabel; }), nil];
     SGModRow *signedUntil = SGSigningExpiryRow();
     if (signedUntil) [build addObject:signedUntil];
     __block __weak SGModPage *weakPage;

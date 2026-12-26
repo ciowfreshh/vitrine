@@ -1,3 +1,5 @@
+#import "Shared/Lyrics/Lyrics.h"
+// Drag the three texts into display order. Size is set separately for each text.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -13,7 +15,7 @@
 
 - (instancetype)init {
     if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = SGL(@"Text size order");
+    self.title = SGL(@"Display order");
     return self;
 }
 
@@ -27,7 +29,7 @@
 
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
-    SGFitNote(self.tableView, _footer, 8, 24);
+    SGFitNote(self.tableView, _footer, 16, 24);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -40,7 +42,7 @@
 }
 
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
-    return SGSectionHeader(table, @"Largest first");
+    return SGSectionHeader(table, SGL(@"Top to bottom"));
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
@@ -54,9 +56,8 @@
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = SGDequeueCell(table, @"text");
     SGRLyricsText text = _order[(NSUInteger)path.row].integerValue;
-    NSArray<NSString *> *sizes = @[@"Largest", @"Smaller", @"Smallest"];
     NSString *symbol = text == SGRLyricsTextLyrics ? @"music.mic" : text == SGRLyricsTextPronunciation ? @"character.phonetic" : @"character.bubble";
-    SGFillCell(cell, SGL(SGRLyricsTextName(text)), SGL(sizes[MIN((NSUInteger)path.row, sizes.count - 1)]), nil, symbol);
+    SGFillCell(cell, SGRLyricsTextName(text), nil, nil, symbol);
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     return cell;
 }
@@ -87,8 +88,47 @@
 
 @end
 
-SGModRow *SGRLyricsTextSizesRow(void) {
-    SGModRow *row = SGPageRow(@"Text size order", ^UIViewController *{ return [SGRLyricsTextPage new]; });
-    row.subtitle = @"Which is largest: lyrics, pronunciation or translation";
-    return SGFormerly(row, @"Text sizes");
+static NSString *sizeKey(SGRLyricsText text) {
+    return text == SGRLyricsTextLyrics ? @"spotifyglass.redesign.lyrics.originalScale" :
+        @"spotifyglass.redesign.lyrics.translationScale";
+}
+
+CGFloat SGRLyricsTextScale(SGRLyricsText text) {
+    NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:sizeKey(text)];
+    return [value isKindOfClass:NSNumber.class] && value.doubleValue >= 0.65 && value.doubleValue <= 1.5 ?
+        value.doubleValue : 1;
+}
+
+static SGModRow *sizeRow(NSString *title, SGRLyricsText text) {
+    return SGSliderRow(title, nil, 0.65, 1.5, 0.05, ^double{ return SGRLyricsTextScale(text); },
+        ^(double value) {
+            [NSUserDefaults.standardUserDefaults setDouble:value forKey:sizeKey(text)];
+            [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil];
+        }, ^NSString *(double value) {
+            return [NSString stringWithFormat:SGL(@"%.0f%%"), value * 100];
+        });
+}
+
+SGModSection *SGRLyricsTextSection(void) {
+    SGModRow *order = SGPageRow(SGL(@"Display order"), ^UIViewController *{ return [SGRLyricsTextPage new]; });
+    SGModRow *reset = SGActionRow(SGL(@"Default"), SGL(@"Reset original and translation sizes"), ^{
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        [prefs removeObjectForKey:sizeKey(SGRLyricsTextLyrics)];
+        [prefs removeObjectForKey:sizeKey(SGRLyricsTextTranslation)];
+        [prefs removeObjectForKey:@"spotifyglass.lyrics.backingTranslationScale"];
+        [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil];
+    });
+    SGModRow *backing = SGSwitchRow(SGL(@"Show backing vocal translations"), nil, @"spotifyglass.lyrics.showBackingTranslation");
+    backing.changed = ^(BOOL on) { (void)on; [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil]; };
+    SGModRow *light = SGOptionRow(@"Translation sweep", @"Follow the phrase in word-synced lyrics", @"synatify.lyrics.translationSweep");
+    light.changed = backing.changed;
+    SGModRow *popup = SGOptionRow(@"Show translation on cue", @"Expand below each line as it is sung", @"synatify.lyrics.translationOnCue");
+    popup.changed = backing.changed;
+    SGModRow *size = SGSliderRow(SGL(@"Backing translation size"), SGL(@"Relative to main translation size"), .65, 1.5, .05,
+      ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"spotifyglass.lyrics.backingTranslationScale"]; return n ? n.doubleValue : .85; },
+      ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"spotifyglass.lyrics.backingTranslationScale"];
+        [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil]; },
+      ^NSString *(double value){ return [NSString stringWithFormat:SGL(@"%.0f%%"), value * 100]; });
+    return SGSection(SGL(@"Lyric text size"), @[order, sizeRow(SGL(@"Original lyrics size"), SGRLyricsTextLyrics),
+        sizeRow(SGL(@"Translation size"), SGRLyricsTextTranslation), backing, size, popup, light, reset]);
 }

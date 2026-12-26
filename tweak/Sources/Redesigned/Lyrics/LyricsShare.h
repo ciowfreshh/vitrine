@@ -19,3 +19,5 @@ NSString *SGRLyricsCopyText(SGKaraokeLine *line, BOOL translated);
 BOOL SGRLyricsShareToggle(NSMutableIndexSet *chosen, NSUInteger row);
 // The picture. `cover` may be nil; `ground` is dark enough for white text.
 UIImage *SGRLyricsCard(NSArray<NSString *> *lines, NSString *title, NSString *artist, UIImage *cover, UIColor *ground);
+
+void SGRShareLyricsInSpotify(NSString *trackID);

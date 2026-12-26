@@ -731,3 +731,10 @@ BOOL SGDeleteImportedLRC(NSString *name) {
     changed(unlinked);
     return YES;
 }
+
+// Read-only migration bridge: preserve the upstream LRC/TTML importer and parser.
+NSURL *SGLocalLyricsLinkedURL(NSString *uri) {
+    NSString *name = SGImportedLRCLinkedTo(uri);
+    if (!name.length || ![name isEqual:name.lastPathComponent] || [name hasPrefix:@"."]) return nil;
+    return [NSURL fileURLWithPath:[directory() stringByAppendingPathComponent:name]];
+}

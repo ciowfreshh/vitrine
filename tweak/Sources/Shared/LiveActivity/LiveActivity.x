@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Sends the activity a new state only when what its view shows changes: the lyrics' line, what is up
 // next, the control menu's tab, track, shuffle, repeat or sleep timer, or a pause. A tick runs at each
 // player change and seek, and a one-shot timer wakes it at the next lyric line, when a resend is due, and
@@ -205,9 +206,9 @@ static NSInteger repeatModeOf(SPTPlayerOptions *options) {
 // EeveeSpotify answering the lyrics, leaves the track in the note's place without the line saying so.
 // `changeMs` is the song ms until the line can next change, left as it is while paused or with nothing to follow.
 static NSString *lyricsLine(NSString *trackID, NSString **next, NSString **translation, BOOL *none, NSInteger *changeMs) {
-    NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(trackID);
+    NSArray<SGKaraokeLine *> *lines = SGPresentationLyrics(trackID);
     if (!lines) {
-        SGKaraokeRequestLyrics(trackID);
+        SGPresentationRequest(trackID);
         if (trackID && ![trackID isEqualToString:sg_missingLyrics]) {
             sg_missingLyrics = trackID;
             SGLog(@"live activity: no lyrics yet for %@", trackID);
@@ -421,7 +422,7 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     // send() would send nothing yet, so nothing is worked out for it.
     // The lyrics are still asked for, so they are there when it sends again.
     if (heldBack()) {
-        if (view == SGLiveActivityLyrics && !SGKaraokeLinesForTrack(trackID)) SGKaraokeRequestLyrics(trackID);
+        if (view == SGLiveActivityLyrics && !SGPresentationLyrics(trackID)) SGPresentationRequest(trackID);
         return changeMs;
     }
     NSString *line = @"", *next = @"", *translation = nil;

@@ -193,3 +193,67 @@ void SGRShareLyrics(NSArray<SGKaraokeLine *> *lines, SGKaraokeLine *chosen, NSSt
     sheet.prefersEdgeAttachedInCompactHeight = YES;
     SGPresentAfterMenu(nav);
 }
+
+// This bridge uses the existing Spotify route and controls rather than recreating its UI.
+// Spotify supplies its own lyrics and selection. No automatic posting/sharing takes place.
+#import "Shared/Navigation/Links.h"
+#import "Shared/LyricsSources/SGPersonal.h"
+static NSUInteger sgNativeShareRequest;
+static UIView *nativeShareControl(UIView *view) {
+    if (!view.window || view.hidden || view.alpha < 0.01) return nil;
+    NSString *identifier = view.accessibilityIdentifier;
+    if ([identifier isEqual:@"Components.UI.LyricsControlsView.ShareButton"] ||
+        [identifier isEqual:@"Components.UI.LyricsControlsView.ShareChip"]) return view;
+    for (UIView *child in view.subviews.reverseObjectEnumerator) {
+        UIView *result = nativeShareControl(child);
+        if (result) return result;
+    }
+    return nil;
+}
+static void openNativeControl(NSString *trackID, NSUInteger request, NSUInteger tries) {
+    if (request != sgNativeShareRequest || ![trackID isEqual:SGKaraokePlayingTrack()]) return;
+    UIViewController *host = SGTopController();
+    UIView *view = nativeShareControl(host.viewIfLoaded);
+    if (view && view.userInteractionEnabled) {
+        if ([view isKindOfClass:UIControl.class] && ((UIControl *)view).enabled) {
+            UIControl *control = (UIControl *)view;
+            UIControlEvents supported = control.allControlEvents;
+            UIControlEvents event = supported & UIControlEventPrimaryActionTriggered ? UIControlEventPrimaryActionTriggered :
+                                    supported & UIControlEventTouchUpInside ? UIControlEventTouchUpInside : 0;
+            if (event) { [control sendActionsForControlEvents:event]; return; }
+        }
+        if ([view accessibilityActivate]) return;
+    }
+    if (tries) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{ openNativeControl(trackID,request,tries-1); });
+    else if (host.viewIfLoaded.window) SGShowNotice(host,SGL(@"Spotify lyrics sharing"),SGL(@"Spotify did not expose its sharing control for this track. Use Spotify's lyrics page, or choose Share as image in Vitrine."));
+}
+void SGRShareLyricsInSpotify(NSString *trackID) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *track = SGPersonalTrack(trackID);
+        UIViewController *host = SGTopController();
+        if (!track.length || !SGPersonalValidTrack(track) || [track hasPrefix:@"spotify:local:"] ||
+            ![trackID isEqual:SGKaraokePlayingTrack()]) {
+            SGShowNotice(host,SGL(@"Spotify lyrics sharing"),SGL(@"Spotify sharing needs the current Spotify track. Use Share as image for local or custom lyrics."));
+            return;
+        }
+        NSUInteger request = ++sgNativeShareRequest;
+        void (^start)(void) = ^{
+            if (request != sgNativeShareRequest || ![trackID isEqual:SGKaraokePlayingTrack()]) return;
+            NSURL *route = [NSURL URLWithString:@"spotify:lyrics:fullscreen"];
+            if (SGSpotifyURIRoute(route,NULL) == SGLinkRouteNone || !SGOpenSpotifyURI(route)) {
+                SGShowNotice(SGTopController(),SGL(@"Spotify lyrics sharing"),SGL(@"The native lyrics route is unavailable in this Spotify version."));
+                return;
+            }
+            openNativeControl(trackID,request,24);
+        };
+        // Never silently substitute the original words for the user's personal version.
+        NSString *key = SGLyricsChosenSource(trackID);
+        if (key.length || ![SGLyricsCreditFor(trackID) isEqual:@"Spotify"]) {
+            UIAlertController *confirm = [UIAlertController alertControllerWithTitle:SGL(@"Share in Spotify") message:SGL(@"Spotify uses its own lyrics. Select the lines again in Spotify. For your personal or translated words, choose Share as image.") preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Continue") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a){ dispatch_async(dispatch_get_main_queue(),start); }]];
+            [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+            SGPresentDark(confirm);
+            [host presentViewController:confirm animated:YES completion:nil];
+        } else start();
+    });
+}

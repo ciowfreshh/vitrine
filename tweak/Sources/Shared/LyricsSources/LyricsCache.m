@@ -1,4 +1,4 @@
-// The walk's answers kept on disk: one binary plist a track in Caches/Vitrine/Lyrics, so a song played before
+// The walk's answers kept on disk: one binary plist a track in Application Support/Vitrine/Lyrics, so a song played before
 // shows its lyrics after a relaunch without a source being asked, and offline. LyricsSources.m decides what is
 // saved and when a file is read; this is the files.
 //
@@ -20,7 +20,6 @@
 #import "LyricsSources.h"
 #import "Shared/Lyrics/Lyrics.h"
 
-static const NSUInteger kKept = 500;
 static const NSTimeInterval kFresh = 30 * 24 * 3600;
 static const NSUInteger kKeptNone = 1000;
 static const NSTimeInterval kFreshNone = 7 * 24 * 3600;
@@ -30,10 +29,50 @@ static NSURL *sg_folder;
 void SGLyricsCacheUseFolder(NSURL *folder);
 void SGLyricsCacheUseFolder(NSURL *folder) { sg_folder = folder; }
 
+// Non-destructive upgrade: R17 support files have precedence and cache files are never moved or removed.
+static BOOL SGR18CopyMissing(NSURL *source, NSURL *destination) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if (![fm fileExistsAtPath:source.path]) return YES;
+    if (![fm createDirectoryAtURL:destination withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
+    NSArray<NSURL *> *entries = [fm contentsOfDirectoryAtURL:source includingPropertiesForKeys:@[NSURLIsDirectoryKey, NSURLIsSymbolicLinkKey] options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    if (!entries) return NO;
+    BOOL complete = YES;
+    for (NSURL *entry in entries) {
+        NSNumber *directory = nil, *symlink = nil;
+        if (![entry getResourceValue:&directory forKey:NSURLIsDirectoryKey error:nil] ||
+            ![entry getResourceValue:&symlink forKey:NSURLIsSymbolicLinkKey error:nil]) { complete = NO; continue; }
+        if (symlink.boolValue) continue;
+        NSURL *target = [destination URLByAppendingPathComponent:entry.lastPathComponent isDirectory:directory.boolValue];
+        if (directory.boolValue) { if (!SGR18CopyMissing(entry, target)) complete = NO; }
+        else if (![fm fileExistsAtPath:target.path]) {
+            NSURL *temporary = [destination URLByAppendingPathComponent:[@"." stringByAppendingString:NSUUID.UUID.UUIDString]];
+            BOOL copied = [fm copyItemAtURL:entry toURL:temporary error:nil] &&
+                          [fm moveItemAtURL:temporary toURL:target error:nil];
+            if (!copied) {
+                [fm removeItemAtURL:temporary error:nil];
+                if (![fm fileExistsAtPath:target.path]) complete = NO;
+            }
+        }
+    }
+    return complete;
+}
+
 static NSURL *folder(void) {
     if (sg_folder) return sg_folder;
-    NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    return [[caches URLByAppendingPathComponent:@"Vitrine" isDirectory:YES] URLByAppendingPathComponent:@"Lyrics" isDirectory:YES];
+    static NSURL *chosen;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSURL *cache = [[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"Vitrine/Lyrics" isDirectory:YES];
+        NSURL *target = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"Vitrine/Lyrics" isDirectory:YES];
+        if ([fm createDirectoryAtURL:target withIntermediateDirectories:YES attributes:nil error:nil]) {
+            chosen = target;
+            NSString *marker = @"synatify.r18.migration.Lyrics";
+            if (![NSUserDefaults.standardUserDefaults boolForKey:marker] && SGR18CopyMissing(cache,target))
+                [NSUserDefaults.standardUserDefaults setBool:YES forKey:marker];
+        } else chosen = cache;
+    });
+    return chosen;
 }
 
 static NSURL *noneFolder(void) { return [folder() URLByAppendingPathComponent:@"None" isDirectory:YES]; }
@@ -254,10 +293,22 @@ void SGLyricsCacheRead(NSString *trackID, NSString *order, void (^done)(SGLyrics
     dispatch_async(queue(), ^{
         id plist = plistIn(file);
         SGLyricsResult *result = resultFrom(plist, trackID, order);
+        BOOL legacyOrder = NO;
+        if (!result && [plist isKindOfClass:NSDictionary.class] && [plist[@"order"] isKindOfClass:NSString.class]) {
+            NSString *prior = plist[@"order"];
+            // R17 prepended a timing-order permutation to Vitrine's source signature.
+            // The old lyrics remain a fallback while Beta 29 refreshes the original order.
+            if (prior.length > 6 && [prior characterAtIndex:5] == '/' &&
+                [[prior substringFromIndex:6] isEqual:order] &&
+                [@[@"0,1,2",@"0,2,1",@"1,0,2",@"1,2,0",@"2,0,1",@"2,1,0"] containsObject:[prior substringToIndex:5]]) {
+                result = resultFrom(plist, trackID, prior);
+                legacyOrder = result != nil;
+            }
+        }
         if (!language.length) dropForeignTranslations(result);
         BOOL expired = NO;
         if (result) {
-            expired = expiredIn(file, plist, result, language);
+            expired = legacyOrder || expiredIn(file, plist, result, language);
             [file setResourceValue:[NSDate date] forKey:NSURLContentAccessDateKey error:nil];
         } else {
             result = noneIn(fileIn(noneFolder(), trackID), trackID, order);
@@ -278,7 +329,6 @@ void SGLyricsCacheSave(NSString *trackID, NSString *order, SGLyricsResult *resul
         writePlist(plist, file);
         // The sources have it now, whatever they said before.
         [NSFileManager.defaultManager removeItemAtURL:fileIn(noneFolder(), trackID) error:nil];
-        trim(folder(), kKept);
         changed();
     }));
 }
@@ -352,7 +402,6 @@ void SGLyricsCacheSavePick(NSString *trackID, NSString *source, SGLyricsResult *
     plist[@"seconds"] = @(asked.seconds);
     dispatch_async(queue(), dispatch_block_create_with_qos_class(0, QOS_CLASS_UTILITY, 0, ^{
         writePlist(plist, file);
-        trim(pickedFolder(), kKept);
         changed();
     }));
 }
@@ -405,7 +454,6 @@ void SGLyricsCacheSaveTranslations(NSString *trackID, NSString *language, NSDict
     NSDictionary *plist = @{@"track": trackID, @"language": language, @"byLine": byLine};
     dispatch_async(queue(), dispatch_block_create_with_qos_class(0, QOS_CLASS_UTILITY, 0, ^{
         writePlist(plist, file);
-        trim(translationsFolder(), kKept);
         changed();
     }));
 }
@@ -577,3 +625,28 @@ SGModRow *SGSavedLyricsRow(void) {
     });
     return SGWithStyle(SGFormerly(row, @"Saved lyrics"), SGActionStyleErase);
 }
+
+NSArray<NSString *> *SGLyricsCachedTrackIDs(void) {
+    NSMutableArray *trackIDs = [NSMutableArray array];
+    dispatch_sync(queue(), ^{
+        for (NSURL *url in files(folder())) {
+            if ([url.pathExtension isEqual:@"plist"])
+                [trackIDs addObject:url.lastPathComponent.stringByDeletingPathExtension];
+        }
+    });
+    return trackIDs;
+}
+
+SGLyricsResult *SGLyricsCachedResultForTrack(NSString *trackID) {
+    NSURL *url = fileFor(trackID);
+    if (!url) return nil;
+    __block SGLyricsResult *result;
+    dispatch_sync(queue(), ^{
+        NSData *data = [NSData dataWithContentsOfURL:url];
+        id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil] : nil;
+        NSString *order = [plist isKindOfClass:NSDictionary.class] ? plist[@"order"] : nil;
+        if ([order isKindOfClass:NSString.class]) result = resultFrom(plist, trackID, order);
+    });
+    return result;
+}
+
