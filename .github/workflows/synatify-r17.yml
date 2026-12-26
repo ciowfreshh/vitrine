@@ -80,58 +80,69 @@ jobs:
           set -euo pipefail
           cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
           python3 scripts/synatify-language.py
-      - name: Verify layers, preferences, traps and language tables
-        run: |
-          set -euo pipefail
-          if ! scripts/check.sh sources > "$RUNNER_TEMP/checks.log" 2>&1; then
-            grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
-            exit 1
-          fi
-          grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
-      - name: Test lyrics, archive round trips, gestures and playback
-        if: ${{ !cancelled() }}
-        run: bash harness/r17/check.sh
-      - name: Validate all changed sources against the iPhone SDK
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          export CLANG="$(dirname "$(xcrun --sdk iphoneos --find clang)")"
-          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
-          test -n "$substrate"
-          export FRAMEWORKS="$(dirname "$substrate")"
-          export CHECKS="$RUNNER_TEMP/r17-sdk"
-          mkdir -p "$CHECKS"
-          git diff --name-only a30f29636051bc702cd21a977cba174a456f2650 HEAD -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
-          echo tweak/Sources/Shared/Flags/SGFlagList.m >> "$CHECKS/list"
-          wc -l "$CHECKS/list"
-          xargs -P 4 -n 1 bash harness/r17/sdk.sh < "$CHECKS/list"
-      - name: Build Live Activity, App Intents and groups library
-        run: |
-          set -euo pipefail
-          scripts/build-extension.sh out/host-info.plist out/components/extension
-          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
-          test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
-          xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
-      - name: Install tools
+      - name: Check sources and SDK, build extension, install package tools
         timeout-minutes: 35
         run: |
           set -euo pipefail
-          if [[ ! -x /opt/local/bin/port ]]; then
-            pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
-            curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
-            pkgutil --check-signature "$pkg"
-            sudo installer -pkg "$pkg" -target /
-          fi
-          echo /opt/local/bin >> "$GITHUB_PATH"
-          echo /opt/local/sbin >> "$GITHUB_PATH"
-          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
-          sudo /opt/local/bin/port selfupdate
-          sudo /opt/local/bin/port -N install gmake dpkg ldid
-          command -v gmake
-          command -v dpkg-deb
-          command -v ldid
-          test -x "$(brew --prefix openssl@3)/bin/openssl"
+          install_tools() (
+            set -euo pipefail
+            if [[ ! -x /opt/local/bin/port ]]; then
+              pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
+              curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
+              pkgutil --check-signature "$pkg"
+              sudo installer -pkg "$pkg" -target /
+            fi
+            echo /opt/local/bin >> "$GITHUB_PATH"
+            echo /opt/local/sbin >> "$GITHUB_PATH"
+            export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+            sudo /opt/local/bin/port selfupdate
+            sudo /opt/local/bin/port -N install gmake dpkg ldid
+            command -v gmake
+            command -v dpkg-deb
+            command -v ldid
+            test -x "$(brew --prefix openssl@3)/bin/openssl"
+          )
+          make_extension() (
+            set -euo pipefail
+            scripts/build-extension.sh out/host-info.plist out/components/extension
+            xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+            test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+            xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
+          )
+          source_tests() (
+            set -euo pipefail
+            if ! scripts/check.sh sources > "$RUNNER_TEMP/checks.log" 2>&1; then
+              grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+              exit 1
+            fi
+            grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+            bash harness/r17/check.sh
+          )
+          check_sdk() (
+            set -euo pipefail
+            export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+            export CLANG="$(dirname "$(xcrun --sdk iphoneos --find clang)")"
+            substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+            test -n "$substrate"
+            export FRAMEWORKS="$(dirname "$substrate")"
+            export CHECKS="$RUNNER_TEMP/r17-sdk"
+            mkdir -p "$CHECKS"
+            git diff --name-only a30f29636051bc702cd21a977cba174a456f2650 HEAD -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
+            echo tweak/Sources/Shared/Flags/SGFlagList.m >> "$CHECKS/list"
+            wc -l "$CHECKS/list"
+            xargs -P 4 -n 1 bash harness/r17/sdk.sh < "$CHECKS/list"
+          )
+          install_tools & install_pid=$!
+          source_tests & test_pid=$!
+          check_sdk & sdk_pid=$!
+          wait "$test_pid"
+          echo 'Source and behaviour checks passed'
+          make_extension
+          echo 'Live Activity and App Intents compiled'
+          wait "$sdk_pid"
+          echo 'iPhone SDK checks passed'
+          wait "$install_pid"
+          echo 'Packaging tools ready'
 
       - name: Compile and package the arm64 modules
         run: |
