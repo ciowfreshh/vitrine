@@ -15,7 +15,7 @@ env:
   HOMEBREW_NO_ANALYTICS: 1
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
@@ -52,18 +52,12 @@ jobs:
           set -euo pipefail
           install_tools() (
             set -euo pipefail
-            # Use the same signed MacPorts installation used successfully for R17.
-            if [[ ! -x /opt/local/bin/port ]]; then
-              pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
-              curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
-              pkgutil --check-signature "$pkg"
-              sudo installer -pkg "$pkg" -target /
+            # Match Beta 29's upstream Mac runner and tool installation.
+            command -v gmake >/dev/null && command -v dpkg-deb >/dev/null || brew install make dpkg
+            if ! command -v ldid >/dev/null; then
+              python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+              install -m 755 "$(python3 -c 'import cyan; print(cyan.__path__[0])')/tools/Darwin/$(uname -m)/ldid" /usr/local/bin/ldid
             fi
-            echo /opt/local/bin >> "$GITHUB_PATH"
-            echo /opt/local/sbin >> "$GITHUB_PATH"
-            export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
-            sudo /opt/local/bin/port selfupdate
-            sudo /opt/local/bin/port -N install gmake dpkg ldid
             command -v gmake; command -v dpkg-deb; command -v ldid
           )
           make_extension() (
