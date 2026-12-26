@@ -32,6 +32,12 @@ jobs:
           path: theos
           submodules: recursive
           persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: asdfzxcvbn/pyzule-rw
+          ref: 740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+          path: signing-tools
+          persist-credentials: false
       - name: Check base, generate localized strings and host flag resource reader
         run: |
           set -euo pipefail
@@ -52,13 +58,14 @@ jobs:
           set -euo pipefail
           install_tools() (
             set -euo pipefail
-            # Match Beta 29's upstream Mac runner and tool installation.
-            command -v gmake >/dev/null && command -v dpkg-deb >/dev/null || brew install make dpkg
-            if ! command -v ldid >/dev/null; then
-              python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
-              install -m 755 "$(python3 -c 'import cyan; print(cyan.__path__[0])')/tools/Darwin/$(uname -m)/ldid" /usr/local/bin/ldid
-            fi
-            command -v gmake; command -v dpkg-deb; command -v ldid
+            # The upstream pinned ldid needs no Python installation or external git clone.
+            command -v gmake >/dev/null || brew install make
+            ldid_file="signing-tools/cyan/tools/Darwin/$(uname -m)/ldid"
+            test "$(git hash-object "$ldid_file")" = 0c8968ec7045ac5fff299f3fc267a8468178037a
+            install -m 755 "$ldid_file" /usr/local/bin/ldid
+            command -v gmake; command -v ldid
+            test -x "$THEOS/bin/dm.pl" || test -x "$THEOS/vendor/dm.pl/dm.pl"
+            command -v ar; command -v tar; command -v gzip
           )
           make_extension() (
             set -euo pipefail
@@ -108,11 +115,13 @@ jobs:
       - name: Compile the complete Vitrine and R18 arm64 modules
         run: |
           set -euo pipefail
-          env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
           cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
-          env -u MAKELEVEL gmake -C addons/haptics package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
+          env -u MAKELEVEL gmake -C addons/haptics package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
           cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
-          dpkg-deb -x out/components/Vitrine.deb "$RUNNER_TEMP/r18-check"
+          mkdir -p "$RUNNER_TEMP/r18-check"
+          ar -t out/components/Vitrine.deb
+          ar -p out/components/Vitrine.deb data.tar.gz | tar -xzf - -C "$RUNNER_TEMP/r18-check"
           dylib="$(find "$RUNNER_TEMP/r18-check" -name spotifyglass.dylib -print -quit)"
           test -n "$dylib"
           xcrun lipo "$dylib" -verify_arch arm64

@@ -396,8 +396,6 @@ static BOOL hasWords(SGKaraokeLine *line);
 // Karaoke's settings switched the mic off or on: hidden at once, Karaoke itself as it was.
 - (void)singButtonChanged {
     _sing.hidden = !SGSingButtonShown();
-    _sing.tucked = _extrasHidden && (!_keepsSing || SGFlag(SGKeySingButtonAutoHide, NO));
-    [self clearBottomRow];
 }
 
 - (void)refreshCreditStyle {
@@ -752,7 +750,7 @@ static BOOL hasWords(SGKaraokeLine *line);
         _extras.alpha = hidden ? 0 : 1;
         _extrasBox.userInteractionEnabled = !hidden;
     }
-    [self singButtonChanged];
+    _sing.tucked = hidden && !_keepsSing;
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {

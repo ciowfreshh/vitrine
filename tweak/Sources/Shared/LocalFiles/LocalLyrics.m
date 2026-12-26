@@ -9,6 +9,7 @@
 #import "Headers/SPTPlayer.h"
 #import "LocalFiles.h"
 #import "LocalLyrics.h"
+#import "Shared/LyricsSources/SGPersonal.h"
 
 NSString *const SGImportedLRCKey = @"importedLRC";
 NSNotificationName const SGImportedLRCDidChangeNotification = @"spotifyglass.localFiles.lrcDidChange";
@@ -174,6 +175,20 @@ static SGLRCSheet *sheetFrom(NSString *lrc) {
         wordStamp = [NSRegularExpression regularExpressionWithPattern:@"(?<=^|\\s)<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>\\s*|<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>" options:0 error:nil];
     });
     SGLRCSheet *sheet = [SGLRCSheet new];
+    // The R17 personal text marker preserves literal labels such as [Chorus].
+    if ([lrc hasPrefix:@"[syna:plain]\n"]) {
+        NSString *body = [lrc substringFromIndex:[@"[syna:plain]\n" length]];
+        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        for (NSString *line in [body componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+            if (line.length) [lines addObject:line];
+        }
+        sheet.lines = SGKaraokeStaticLines(lines);
+        sheet.texts = lines;
+        NSMutableArray<NSNumber *> *zeros = [NSMutableArray array];
+        for (NSUInteger i = 0; i < lines.count; i++) [zeros addObject:@0];
+        sheet.starts = zeros;
+        return sheet;
+    }
     NSString *title = nil, *artist = nil;
     NSInteger offset = 0;
     NSMutableArray<NSArray *> *stamped = [NSMutableArray array];   // [ms, text]
@@ -737,4 +752,26 @@ NSURL *SGLocalLyricsLinkedURL(NSString *uri) {
     NSString *name = SGImportedLRCLinkedTo(uri);
     if (!name.length || ![name isEqual:name.lastPathComponent] || [name hasPrefix:@"."]) return nil;
     return [NSURL fileURLWithPath:[directory() stringByAppendingPathComponent:name]];
+}
+
+
+// R17 personal entries keep their original source format; parse with Beta 29's
+// native LRC and TTML readers instead of maintaining a second lyrics engine.
+SGLyricsResult *SGPersonalParse(NSString *text, NSString *name, NSString **format) {
+    NSString *ext = nil;
+    NSString *normalized = SGPersonalNormalize(text, &ext);
+    if (!normalized) return nil;
+    BOOL ttml = [ext isEqual:@"ttml"];
+    SGLRCSheet *sheet = ttml ? sheetFromTTML(normalized) : sheetFrom(normalized);
+    SGLyricsResult *result = resultOf(sheet, nil, nil, YES);
+    if (!result.karaokeLines.count) return nil;
+    if (ttml) {
+        SGKaraokeTiming timing = SGKaraokeLinesTiming(result.karaokeLines);
+        result.synced = timing != SGKaraokeTimingNone;
+        result.wordTimed = timing == SGKaraokeTimingWords;
+    }
+    if ([ext isEqual:@"lrc"] && !result.synced) return nil;
+    result.provider = name;
+    if (format) *format = ext;
+    return result;
 }

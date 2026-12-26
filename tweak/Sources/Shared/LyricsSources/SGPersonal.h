@@ -4,6 +4,7 @@
 #import "LyricsSources.h"
 NSString *SGPersonalTrack(NSString *track);
 NSArray<NSDictionary *> *SGPersonalVersions(NSString *track);
+SGLyricsResult *SGPersonalParse(NSString *text, NSString *name, NSString **format);
 SGLyricsResult *SGPersonalResult(NSString *track, NSString *key);
 void SGPersonalOpen(NSString *track, BOOL add);
 UIViewController *SGPersonalPage(void);
