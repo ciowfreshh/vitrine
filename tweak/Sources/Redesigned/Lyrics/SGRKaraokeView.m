@@ -371,7 +371,6 @@ static BOOL hasWords(SGKaraokeLine *line);
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restyle) name:SGLyricsDisplayDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(translationsChanged:) name:SGLyricsTranslationsDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(offerExtras) name:kTranslatingChanged object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restyle) name:SGRLyricsTextDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryChanged:) name:SGLibraryDidChange object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(libraryPlaybackChanged:) name:SGKaraokeLinesKeptNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playerTranslationChanged:) name:SGChatGPTPlayerJobDidChange object:nil];

@@ -1,3 +1,4 @@
+#import "Core/SGGlass.h"
 #import <SafariServices/SafariServices.h>
 #import <Security/Security.h>
 #import "SGChatGPTAccount.h"
@@ -260,7 +261,9 @@ static NSDictionary *clearTokens(NSDictionary *record) {
         }
         current.browser = [[SFSafariViewController alloc] initWithURL:url];
         current.browser.delegate = self;
-        [presenter presentViewController:current.browser animated:YES completion:nil];
+        UIViewController *browser = current.browser;
+        SGPresentDark(browser);
+        [presenter presentViewController:browser animated:YES completion:nil];
     } accept:^BOOL(NSURL *url) {
         SGChatGPTAccount *self = weakSelf;
         SGChatGPTAttempt *current = pending;

@@ -144,7 +144,7 @@ UIView *SGRPlayerEncoreGlyphIn(SGRGlyphButton *button, NSString *name) {
     if (encore.superview != button) [button addSubview:encore];
     encore.center = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     BOOL lyricsQuote = [name isEqualToString:@"quote"] || [name isEqualToString:@"quoteActive"];
-    encore.foregroundColor = lyricsQuote && !playingEpisode() && !SGRPlayerLyricsAvailable() ? [SGRSecondary() colorWithAlphaComponent:.35] : lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
+    encore.foregroundColor = lyricsQuote && !playingEpisode() && !SGRPlayerLyricsCanOpen() ? [SGRSecondary() colorWithAlphaComponent:.35] : lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
     // Encore's quote icon is 24pt; match the neighbouring footer glyphs
     // without resizing the button's hit target or the Apple fallback.
     CGAffineTransform scale = lyricsQuote ? CGAffineTransformMakeScale(kSpotifyQuoteVisualScale, kSpotifyQuoteVisualScale)
@@ -185,7 +185,9 @@ void SGRPlayerLyricsButtonFollow(SGRGlyphButton *glyph) {
     if (!glyph) return;
     BOOL episode = playingEpisode() != nil;
     glyph.accessibilityLabel = glyph.largeContentTitle = SGL(episode ? @"Transcript" : @"Lyrics");
-    BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
+    BOOL enabled = SGRPlayerLyricsCanOpen() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
+    BOOL available = episode || SGRPlayerLyricsAvailable();
+    BOOL active = open && available;
     BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
     UIColor *ink = available ? (active ? SGRPrimary() : SGRSecondary()) : [SGRSecondary() colorWithAlphaComponent:.35];
     if (glyph.enabled == enabled && wasOpen == active && [glyph.glyph.tintColor isEqual:ink]) return;

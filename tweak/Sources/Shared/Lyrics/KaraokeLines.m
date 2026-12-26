@@ -480,7 +480,6 @@ static const CGFloat kPairTighten = 2, kPairGap = 4, kPartGap = 6;
 @property (nonatomic) BOOL right;
 @property (nonatomic) CGFloat height;
 @property (nonatomic, copy) NSArray<NSValue *> *lyricFrames, *spokenFrames;
-@property (nonatomic, copy) NSArray<SGKaraokeWord *> *lyricWords, *spokenWords;
 @property (nonatomic, copy) NSArray<NSNumber *> *lyricOffsets, *spokenOffsets;
 // The words the frames are of: the line's own, but for one wider than a row, which is cut (cutToFit).
 @property (nonatomic, copy) NSArray<SGKaraokeWord *> *lyricWords, *spokenWords;

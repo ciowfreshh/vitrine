@@ -2056,7 +2056,7 @@ NSArray<SGModRow *> *SGAITranslatorRows(void) {
     // Any key will do: with one, a translator that has it can be picked.
     for (SGModRow *row in keyed) row.lacks = ^BOOL { return !anyKey(); };
     // The iPhone's own translators need no key, and they skip saved songs too.
-    return [keyed arrayByAddingObject:skipSavedRow];
+    return [@[provider] arrayByAddingObjectsFromArray:[keyed arrayByAddingObject:skipSavedRow]];
 }
 
 static void openPromptEditor(BOOL batch, BOOL chatGPT) {

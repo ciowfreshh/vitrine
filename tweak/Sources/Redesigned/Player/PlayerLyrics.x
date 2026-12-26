@@ -967,7 +967,7 @@ static void setOpen(BOOL open, BOOL animated) {
 }
 
 void SGRPlayerToggleLyricsLock(void) {
-    if (sg_open && !sg_moving && sg_host.window && !coveredBySheet()) SGRLyricsControlToggle(sg_alone);
+    if (sg_open && !sg_moving && sg_host.window && !SGRPlayerCoveredBySheet()) SGRLyricsControlToggle(sg_alone);
 }
 
 void SGRPlayerToggleLyrics(void) {

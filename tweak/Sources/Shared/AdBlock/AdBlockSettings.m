@@ -81,10 +81,7 @@ UIViewController *SGAdsSettingsPage(void) {
     [ads addObject:SGFormerly(SGWithSymbol(SGIndexedPageRow(@"Ad and offer flags", ^UIViewController *{ return adFlagsPage(); }), @"flag"), @"Ad and upsell flags")];
 
     return [[SGModPage alloc] initWithTitle:@"Premium, ads & privacy" intro:SGRestartNote sections:@[
-        SGNotedSection(@"Ads", ads, @"To block audio ads between songs, also turn on Spoof Premium."),
-        SGNotedSection(@"Premium", @[
-            SGWithSymbol(fakePremium, @"crown"),
-        ], @"Free accounts only."),
+        SGSection(@"Ads", ads),
         SGPrivacySection(),
         SGSection(nil, @[SGWithSymbol(SGIndexedPageRow(@"Blocked so far", ^UIViewController *{ return blockedPage(); }), @"number")]),
     ] footer:nil];

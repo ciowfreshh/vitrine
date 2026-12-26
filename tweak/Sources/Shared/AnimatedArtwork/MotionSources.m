@@ -195,6 +195,6 @@ void SGMotionProbe(NSString *uri, NSString *artist, NSDictionary *metadata) {
         if ([order containsObject:kAppleMusic]) SGMotionAlbumProbe(artist, metadata[@"album_title"], SGMotionTall, SGMotionPixels());
     };
     if ([order containsObject:kCanvas]) {
-        if (!SGMotionCanvasIn(metadata)) canvasFromService(uri, ^(NSURL *url) { if (!url && sg_answers[uri] == NSNull.null) album(); });
+        if (!SGMotionCanvasIn(metadata)) SGMotionServiceCanvas(uri, ^(NSURL *url) { if (!url && sg_answers[uri] == NSNull.null) album(); });
     } else album();
 }

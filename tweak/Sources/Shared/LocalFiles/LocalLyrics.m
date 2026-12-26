@@ -679,7 +679,7 @@ static NSString *storeLyrics(NSString *text,NSString *givenName,NSString *uri,NS
     NSError *writeError = nil;
     [NSFileManager.defaultManager createDirectoryAtPath:directory() withIntermediateDirectories:YES attributes:nil error:&writeError];
     if (![text writeToFile:[directory() stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&writeError]) {
-        SGLog(@"lrc: %@ not written: %@", name, writeError);
+        SGLog(@"lrc: not written: %@", SGErrorCode(writeError));
         if (error) *error = writeError;
         return nil;
     }

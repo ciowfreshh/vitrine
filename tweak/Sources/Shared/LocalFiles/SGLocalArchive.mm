@@ -1,3 +1,4 @@
+#import "Core/SGGlass.h"
 #import "Core/SGLanguage.h"
 // Private, user-selected local audio only; no access to Spotify's native download cache.
 #import <UIKit/UIKit.h>
@@ -37,6 +38,7 @@ static NSSet *ownedSet(){return [NSSet setWithArray:[SGLocalOwnedAudioFiles() va
 static void alert(UIViewController *host,NSString *title,NSString *body){
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:body preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(a);
     if(host.viewIfLoaded.window)[host presentViewController:a animated:YES completion:nil];
 }
 typedef std::vector<std::pair<std::string,std::string>> Files;
@@ -218,7 +220,7 @@ static SGLocalArchiveController *activeArchive;
                 NSString *uri=record[@"uri"];
                 if(!SGLocalFileBindIdentity(uri,uri)){incomplete++;continue;}
                 UIImage *cover=record[@"cover"]?[UIImage imageWithContentsOfFile:[record[@"cover"] path]]:nil;
-                SGLocalFileSaveEdit(uri,@{@"title":record[@"title"],@"artist":record[@"artist"],@"album":record[@"album"]},cover,YES);
+                SGLocalFileSaveEdit(uri,@{@"title":record[@"title"],@"artist":record[@"artist"],@"album":record[@"album"]},cover ? SGLocalFileCoverData(cover) : nil,YES);
                 BOOL ok=YES;if(record[@"static"]&&!SGLocalFileAttachStaticArtwork(uri,[UIImage imageWithContentsOfFile:[record[@"static"] path]]))ok=NO;
                 if(record[@"video"]){
                     NSString *owner=videoOwners[record[@"video"]];
@@ -238,7 +240,8 @@ static SGLocalArchiveController *activeArchive;
 @end
 void SGLocalFileArchiveExport(UIViewController *presenter){
     if(!presenter||activeArchive)return;SGLocalArchiveController *p=[[SGLocalArchiveController alloc]initWithStyle:UITableViewStyleInsetGrouped];p.files=SGLocalOwnedAudioFiles();p.host=presenter;activeArchive=p;
-    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:p];nav.modalPresentationStyle=UIModalPresentationFormSheet;nav.modalInPresentation=YES;[presenter presentViewController:nav animated:YES completion:nil];
+    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:p];nav.modalPresentationStyle=UIModalPresentationFormSheet;nav.modalInPresentation=YES;SGPresentDark(nav);
+    [presenter presentViewController:nav animated:YES completion:nil];
 }
 void SGLocalFileArchiveImport(UIViewController *presenter){
     if(!presenter||activeArchive)return;SGLocalArchiveController *p=[SGLocalArchiveController new];p.host=presenter;activeArchive=p;

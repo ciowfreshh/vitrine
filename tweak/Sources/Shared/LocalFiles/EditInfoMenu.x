@@ -284,7 +284,7 @@ static NSString *trimmed(NSString *text) {
     if (!_directFile) {
         if (_ratio != _initialRatio) SGLocalSetCoverChoice(_uri,_ratio);
         if (_artworkDirty) SGLocalFileArtworkFinish(_artworkDraft,_uri,YES);
-        SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? _cover : nil, _coverChange != SGCoverRemoved);
+        SGLocalFileSaveEdit(_uri, self.names, _coverChange == SGCoverPicked ? SGLocalFileCoverData(_cover) : nil, _coverChange != SGCoverRemoved);
         [self dismissViewControllerAnimated:YES completion:nil]; return;
     }
     if (_writing) return;
@@ -303,6 +303,7 @@ static NSString *trimmed(NSString *text) {
         preferredStyle:UIAlertControllerStyleAlert];
     [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self writeMetadata]; }]];
+    SGPresentDark(confirm);
     [self presentViewController:confirm animated:YES completion:nil];
 }
 
@@ -323,9 +324,9 @@ static NSString *trimmed(NSString *text) {
             [self changed];
             if (result && newURI) {
                 NSString *root=self->_uri?:newURI;
-                if (SGLocalFileBindIdentity(root,newURI)) SGLocalFileSaveEdit(root,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
+                if (SGLocalFileBindIdentity(root,newURI)) SGLocalFileSaveEdit(root,names,change==SGCoverPicked?SGLocalFileCoverData(cover):nil,change!=SGCoverRemoved);
             } else if (result && SGLocalFileIs(self->_uri)) {
-                SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?cover:nil,change!=SGCoverRemoved);
+                SGLocalFileSaveEdit(self->_uri,names,change==SGCoverPicked?SGLocalFileCoverData(cover):nil,change!=SGCoverRemoved);
             }
             if (result && self->_ratio != self->_initialRatio) SGLocalSetCoverChoice(self->_uri?:newURI,self->_ratio);
             if (result && self->_artworkDirty) SGLocalFileArtworkFinish(self->_artworkDraft,self->_uri?:newURI,YES);
@@ -335,6 +336,7 @@ static NSString *trimmed(NSString *text) {
             [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                 if (result) [self dismissViewControllerAnimated:YES completion:nil];
             }]];
+            SGPresentDark(alert);
             [self presentViewController:alert animated:YES completion:nil];
         });
     });
@@ -352,6 +354,7 @@ static NSString *trimmed(NSString *text) {
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Keep editing") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.barButtonItem = self.navigationItem.leftBarButtonItem;
+    SGPresentDark(sheet);
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -394,10 +397,11 @@ static NSString *trimmed(NSString *text) {
         [self useCover:image];
         return;
     }
-    SGLog(@"local files: %@ is not an image", urls.firstObject.lastPathComponent);
+    SGLog(@"local files: selected file is not an image");
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Not an image") message:SGL(@"Pick a JPEG, PNG or HEIC file.")
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+    SGPresentDark(alert);
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -517,6 +521,7 @@ static void openEditor(UIViewController *presenter, NSString *uri, NSURL *url, N
                 message:SGL(@"Audio detected, but the track is ambiguous. Open it from the player to avoid editing a different file.")
                 preferredStyle:UIAlertControllerStyleAlert];
             [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+            SGPresentDark(a);
             [topOf(presenter) presentViewController:a animated:YES completion:nil];
             return;
         }
@@ -627,7 +632,8 @@ static BOOL matchesFile(NSString *uri, NSURL *file, NSDictionary *tags) {
             if (!self.view.window) return;
             if (!tags) {
                 UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not edit audio file") message:SGL(@"No readable audio track. Check the format, file access and the 500 MB limit.") preferredStyle:UIAlertControllerStyleAlert];
-                [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; return;
+                [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]]; SGPresentDark(a);
+                [self presentViewController:a animated:YES completion:nil]; return;
             }
             BOOL same=matchesFile(uri,file,tags);
             // User explicitly selected a real file. Only attach the previous URI's override when it matches.
@@ -786,7 +792,7 @@ static void install(UIViewController *menu) {
         objc_setAssociatedObject(menu, &kRowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         table.tableFooterView = row;
         [table invalidateIntrinsicContentSize];
-        SGLog(@"local files: Edit info offered for %@", uri);
+        SGLog(@"local files: Edit info offered");
         return;
     }
     // Spotify replaced the footer, or the table changed width: put it back at the table's width.

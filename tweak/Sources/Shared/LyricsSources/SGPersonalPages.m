@@ -11,6 +11,7 @@ static void message(UIViewController *owner, NSString *text) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Personal lyrics library")
         message:SGL(text) preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
     [owner presentViewController:alert animated:YES completion:nil];
 }
 
@@ -259,6 +260,7 @@ static UITableViewCell *cell(NSString *title, NSString *subtitle, NSString *symb
         else failed(self);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)options:(NSDictionary *)row {
@@ -279,9 +281,11 @@ static UITableViewCell *cell(NSString *title, NSString *subtitle, NSString *symb
         UIAlertController *confirm = [UIAlertController alertControllerWithTitle:SGL(@"Delete custom lyrics") message:row[@"name"] preferredStyle:UIAlertControllerStyleAlert];
         [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *choice){ [self change:row patch:nil]; }]];
         [confirm addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(confirm);
         [self presentViewController:confirm animated:YES completion:nil];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(a);
     [self presentViewController:a animated:YES completion:nil];
 }
 - (void)tableView:(UITableView *)table accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)path {

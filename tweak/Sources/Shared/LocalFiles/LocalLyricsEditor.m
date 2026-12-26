@@ -32,7 +32,8 @@
 - (void)cancel { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)alert:(NSString *)message {
     UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Could not import the file") message:message preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];
+    [a addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];SGPresentDark(a);
+    [self presentViewController:a animated:YES completion:nil];
 }
 - (void)removeLyrics {
     UIAlertController *a=[UIAlertController alertControllerWithTitle:SGL(@"Delete custom lyrics") message:nil preferredStyle:UIAlertControllerStyleAlert];
@@ -41,6 +42,7 @@
         if (SGDeleteLinkedLyrics(self->_uri)) [self dismissViewControllerAnimated:YES completion:nil];
         else [self alert:SGL(@"Could not delete custom lyrics")];
     }]];
+    SGPresentDark(a);
     [self presentViewController:a animated:YES completion:nil];
 }
 - (void)save {

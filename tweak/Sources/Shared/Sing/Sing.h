@@ -43,6 +43,7 @@
 // Whether the redesign's lyrics show the mic in their corner (issue #12); until switched, on where Karaoke can run
 // and off below iOS 18, where the mic could only say it cannot (SGSingButtonShown). Karaoke itself stays on its own
 // switch, which this does not touch.
+#define SGKeySingButtonAutoHide @"spotifyglass.sing.buttonAutoHide"
 #define SGKeySingButton @"spotifyglass.sing.button"
 extern NSNotificationName const SGSingButtonDidChangeNotification;
 BOOL SGSingButtonShown(void);

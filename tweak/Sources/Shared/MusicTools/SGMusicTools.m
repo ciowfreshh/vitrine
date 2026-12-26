@@ -57,6 +57,7 @@ void SGMusicMessage(NSString *text) {
     if (!host || [host isKindOfClass:UIAlertController.class]) return;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:SGL(@"Synatify") message:SGL(text) preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
     [host presentViewController:alert animated:YES completion:nil];
 }
 void SGMusicPresent(UIViewController *page) {
@@ -91,10 +92,10 @@ static void put(NSString *key, NSDictionary *item, BOOL remove) {
     }
     [NSUserDefaults.standardUserDefaults setObject:rows forKey:key];
 }
-static NSArray *week(void) {
+static NSArray *week(NSArray<SGPlay *> *plays) {
     NSTimeInterval cutoff=NSDate.date.timeIntervalSince1970-7*86400;
     NSMutableDictionary *counts=[NSMutableDictionary dictionary], *recent=[NSMutableDictionary dictionary];
-    for (SGPlay *entry in SGListeningLog().plays) {
+    for (SGPlay *entry in plays) {
         if (entry.end<cutoff || !validURI(entry.uri)) continue;
         counts[entry.uri]=@([counts[entry.uri] integerValue]+1);
         recent[entry.uri]=entry;
@@ -178,8 +179,18 @@ static void showShelf(SGMusicExperiment kind) {
     SGMusicShelf *page=[[SGMusicShelf alloc] initWithStyle:UITableViewStyleInsetGrouped];
     page.title=SGL(features()[kind][1]);
     page.key=kind==SGMusicPins?pinKey:kind==SGMusicQuotes?quoteKey:kind==SGMusicQueue?queueKey:nil;
-    page.rows=page.key ? saved(page.key) : week();
-    SGMusicPresent(page);
+    if (page.key) {
+        page.rows = saved(page.key);
+        SGMusicPresent(page);
+        return;
+    }
+    [SGListeningLog() withPlays:^(NSArray<SGPlay *> *plays) {
+        NSArray *rows = week(plays);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            page.rows = rows;
+            SGMusicPresent(page);
+        });
+    }];
 }
 
 static void saveQueue(void) {

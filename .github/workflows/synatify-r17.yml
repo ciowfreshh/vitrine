@@ -113,18 +113,30 @@ jobs:
           xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
           test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
           xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
-      - name: Test dependencies for package creation
+      - name: Install tools
+        timeout-minutes: 35
         run: |
           set -euo pipefail
-          brew install make dpkg ldid
-          command -v ldid
+          if [[ ! -x /opt/local/bin/port ]]; then
+            pkg="$RUNNER_TEMP/MacPorts-2.12.7-15-Sequoia.pkg"
+            curl --fail --location --retry 3 --connect-timeout 25 -o "$pkg" "https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-15-Sequoia.pkg"
+            pkgutil --check-signature "$pkg"
+            sudo installer -pkg "$pkg" -target /
+          fi
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          sudo /opt/local/bin/port selfupdate
+          sudo /opt/local/bin/port -N install gmake dpkg ldid
           command -v gmake
           command -v dpkg-deb
+          command -v ldid
           test -x "$(brew --prefix openssl@3)/bin/openssl"
+
       - name: Compile and package the arm64 modules
         run: |
           set -euo pipefail
-          env -u MAKELEVEL gmake -C tweak -k -j4 package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1
           cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
           env -u MAKELEVEL gmake -C addons/haptics package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
           cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb

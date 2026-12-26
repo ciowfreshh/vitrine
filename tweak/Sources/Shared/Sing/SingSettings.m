@@ -68,6 +68,9 @@ UIViewController *SGSingSettingsPage(void) {
     button.defaultOn = SGSingOSSupported();
     button.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGSingButtonDidChangeNotification object:nil]; };
     button.visible = ^BOOL { return SGRedesignedUIStored(); };
+    SGModRow *autoHide = SGOptionRow(@"Hide karaoke mic with playback controls", nil, SGKeySingButtonAutoHide);
+    autoHide.visible = button.visible;
+    autoHide.changed = button.changed;
     SGModRow *heat = SGOptionRow(@"Ignore heat warnings", @"Keeps Karaoke going on a hot iPhone, which then gets hotter", SGKeySingIgnoreHeat);
     SGModRow *memory = SGOptionRow(@"Ignore memory warnings", @"Keeps Karaoke going when iOS is low on memory, which may then close Spotify",
                                    SGKeySingIgnoreMemory);
@@ -120,7 +123,7 @@ UIViewController *SGSingSettingsPage(void) {
     SGModRow *prepare = SGSwitchRow(@"Prepare after updates",
                                     @"Readies the Neural Engine in the background after Vitrine or iOS updates, so Karaoke starts at full speed", SGKeySingPrepareAhead);
     SGSingPage *made = [[SGSingPage alloc] initWithTitle:@"Karaoke" intro:nil sections:@[
-        SGSection(nil, @[sing, button, heat, memory]),
+        SGSection(nil, @[sing, button, autoHide, heat, memory]),
         SGNotedSection(@"With the lyrics", @[part, backing, breaks],
                        @"These follow the song's lyrics, so they need lyrics with times. The first two also need them to mark the singers or the "
                        @"backing vocals. Two people singing at the same moment cannot be told apart."),

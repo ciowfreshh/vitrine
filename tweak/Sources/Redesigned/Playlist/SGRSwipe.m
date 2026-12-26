@@ -60,6 +60,7 @@ static void apply(NSInteger choice, NSString *track) {
         [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Remove") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
             if (!SGSaveTrackURI(uri,YES)) notice(@"Spotify could not update Liked Songs.",@"exclamationmark.circle");
         }]];
+        SGPresentDark(alert);
         [host presentViewController:alert animated:YES completion:nil];
     }
 }
@@ -206,6 +207,7 @@ static void enterColor(NSString *key) {
         SGSetInt(key,value);
         dispatch_async(dispatch_get_main_queue(), ^{ [SGTopController().navigationController popViewControllerAnimated:YES]; });
     }]];
+    SGPresentDark(alert);
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 static UIViewController *colorPage(BOOL left) {

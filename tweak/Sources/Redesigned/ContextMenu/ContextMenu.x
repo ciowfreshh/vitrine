@@ -91,7 +91,8 @@ static SGRMenuSession *sg_pendingSpecial;
 static __weak SGRMenuSession *sg_dispatchingSpecial;
 static CFTimeInterval sg_requestedAt;
 // The session whose sheet is in the mod's own window, and the presentation the mod is making itself.
-static __weak SGRMenuSession *sg_hosted, *sg_visiblePlayer;
+static __weak SGRMenuSession *sg_hosted;
+static __weak SGRMenuSession *sg_visiblePlayer;
 static BOOL sg_redirecting;
 static __weak UIView *sg_playlistSortSource;
 static CFTimeInterval sg_playlistSortAt;

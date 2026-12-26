@@ -273,10 +273,8 @@ static void nameSongs(NSArray<NSString *> *trackIDs, dispatch_block_t done) {
 }
 
 void SGBatchFetchTrackLyrics(NSString *trackID, void (^done)(NSArray<SGKaraokeLine *> *)) {
-    SGSpclientHeaders(^(NSDictionary<NSString *, NSString *> *headers) {
-        fetchLyricsForTrack(trackID, headers, ^(NSArray<SGKaraokeLine *> *lines) {
-            dispatch_async(dispatch_get_main_queue(), ^{ done(lines); });
-        });
+    fetchLyricsForTrack(trackID, ^(NSArray<SGKaraokeLine *> *lines, __unused BOOL failed) {
+        dispatch_async(dispatch_get_main_queue(), ^{ done(lines); });
     });
 }
 

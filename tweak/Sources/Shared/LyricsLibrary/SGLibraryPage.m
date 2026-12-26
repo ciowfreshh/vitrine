@@ -284,6 +284,7 @@ static NSString *statusTitle(NSString *status) {
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel translation queue") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         [SGChatGPTBatch.shared cancel];
     }]];
+    SGPresentDark(alert);
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -333,6 +334,7 @@ static NSString *statusTitle(NSString *status) {
         if (address.length) [NSUserDefaults.standardUserDefaults setObject:parts.URL.absoluteString forKey:SGLibrarySourcePreference];
         else [NSUserDefaults.standardUserDefaults removeObjectForKey:SGLibrarySourcePreference];
     }]];
+    SGPresentDark(alert);
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -530,6 +532,7 @@ static NSString *statusTitle(NSString *status) {
             });
         });
     }]];
+    SGPresentDark(alert);
     [self presentViewController:alert animated:YES completion:nil];
 }
 

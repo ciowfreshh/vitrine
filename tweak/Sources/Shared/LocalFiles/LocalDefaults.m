@@ -94,7 +94,7 @@ NSURL *SGLocalDefaultsApplyToAudio(NSURL *file,BOOL isNew){
     NSString *uri=SGLocalUniqueURIForFile(result,SGLocalReadMetadata(result));if(!uri)return result;
     dispatch_async(dispatch_get_main_queue(), ^{
         if(!SGLocalFileBindIdentity(old,uri))return;
-        SGLocalFileSaveEdit(old,names,cover,YES);
+        SGLocalFileSaveEdit(old,names,cover ? SGLocalFileCoverData(cover) : nil,YES);
         if([config[@"artwork"] boolValue]){
             NSURL *image=SGLocalFileStaticArtworkURL(kProfile);if(image)setStaticName(uri,image.lastPathComponent);
             SGLocalFileReuseVideo(uri,kProfile);
@@ -147,7 +147,8 @@ NSURL *SGLocalDefaultsApplyToAudio(NSURL *file,BOOL isNew){
     [a addAction:[UIAlertAction actionWithTitle:SGL(@"Apply") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){self.view.userInteractionEnabled=NO;self.navigationItem.rightBarButtonItem.enabled=NO;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{for(NSURL *file in SGLocalOwnedAudioFiles()){@autoreleasepool{SGLocalDefaultsApplyToAudio(file,NO);}}
             dispatch_async(dispatch_get_main_queue(),^{self.view.userInteractionEnabled=YES;self.navigationItem.rightBarButtonItem.enabled=YES;[self statusText];});});
-    }]];[self presentViewController:a animated:YES completion:nil];
+    }]];SGPresentDark(a);
+    [self presentViewController:a animated:YES completion:nil];
 }
 - (void)statusText{[self updateStatus];}
 @end

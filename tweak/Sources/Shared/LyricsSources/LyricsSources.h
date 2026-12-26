@@ -11,6 +11,7 @@
 
 // The sources in the order they are asked, as their keys. Unset means the order below, so a source
 // added in a later version joins the end of everyone's list instead of shuffling it.
+#define SGKeyRememberLyricsSource @"spotifyglass.lyrics.rememberSource"
 #define SGKeyLyricsProviders @"spotifyglass.lyricsProviders"
 // Offers the lyrics card on tracks Spotify itself has no lyrics for.
 #define SGKeyLyricsAllTracks @"spotifyglass.lyricsAllTracks"

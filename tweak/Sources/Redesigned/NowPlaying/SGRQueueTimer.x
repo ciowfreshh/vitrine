@@ -27,6 +27,7 @@ static void timerAlert(UIViewController *host) {
             } else dispatch_async(dispatch_get_main_queue(),^{
                 UIAlertController *error=[UIAlertController alertControllerWithTitle:SGL(@"Invalid minutes") message:SGL(@"Enter a positive whole number.") preferredStyle:UIAlertControllerStyleAlert];
                 [error addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+                SGPresentDark(error);
                 if (host.viewIfLoaded.window && !host.presentedViewController) [host presentViewController:error animated:YES completion:nil];
             });
         }]];
