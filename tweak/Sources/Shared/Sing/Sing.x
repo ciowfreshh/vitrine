@@ -71,6 +71,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
+#import "Core/SGRelease.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -1101,6 +1102,66 @@ BOOL SGSingCanRetry(void) {
 NSString *SGStageStatusDetail(void) {
     // The same engine and the same reasons, told under the name the user switched on.
     return [detailOf(SGStageCurrentState()) stringByReplacingOccurrencesOfString:@"Karaoke" withString:@"Stage"];
+}
+
+// Snapshot only on explicit request. No audio, track identifiers or output device names.
+NSString *SGSingDiagnosticReport(void) {
+    AudioStreamBasicDescription f = {0};
+    BOOL known = SGPlayerMusicClientFormat(&f);
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    SGSingEngineStats st = engine ? SGSingEngineReadStats(engine) : (SGSingEngineStats){0};
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSMutableArray *routes = [NSMutableArray array];
+    for (AVAudioSessionPortDescription *port in session.currentRoute.outputs) [routes addObject:port.portType ?: @"unknown"];
+    NSString *bundleVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown";
+    NSDictionary *report = @{
+        @"format": @"syna-karaoke-diagnostic-2",
+        @"build": SGSynatifyBuildLabel,
+        @"spotify_version": bundleVersion,
+        @"ios": UIDevice.currentDevice.systemVersion,
+        @"karaoke": @{
+            @"enabled": @(SGSingOn()), @"status_code": @(SGSingCurrentState()),
+            @"compatibility_48k": @(SGSingEngineTakesRate(48000)), @"engine_rate_hz": @(engine ? SGSingEngineRate(engine) : 0),
+            @"model_rate_hz": @(kSGSingRate), @"model_kind": @(SGSingChosenModel()),
+            @"model_download_state": @(SGSingModelCurrentState()), @"loader_state": @(SGSingLoaderCurrentState()),
+            @"neural_state": @(SGSingLoaderFastState()), @"loader_error_present": @(SGSingLoaderError() != nil),
+            @"engine_error_present": @(engine && SGSingEngineError(engine) != nil),
+            @"thermal_state": @(NSProcessInfo.processInfo.thermalState),
+            @"playback_stopped": @(sg_stopped != nil), @"standing_aside": @(sg_refused != nil),
+        },
+        @"client_format": @{
+            @"known": @(known), @"rate_hz": @(f.mSampleRate), @"format_id": @(f.mFormatID),
+            @"pcm": @(f.mFormatID == kAudioFormatLinearPCM), @"flags": @(f.mFormatFlags),
+            @"float": @((f.mFormatFlags & kAudioFormatFlagIsFloat) != 0),
+            @"non_interleaved": @((f.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0),
+            @"channels": @(f.mChannelsPerFrame), @"bits": @(f.mBitsPerChannel),
+            @"bytes_per_frame": @(f.mBytesPerFrame), @"frames_per_packet": @(f.mFramesPerPacket),
+            @"bytes_per_packet": @(f.mBytesPerPacket), @"watcher_rate_hz": @(atomic_load(&sg_rate)),
+            @"format_taken": @(atomic_load(&sg_formatTaken)),
+        },
+        @"audio_session": @{
+            @"rate_hz": @(session.sampleRate), @"preferred_rate_hz": @(session.preferredSampleRate),
+            @"output_channels": @(session.outputNumberOfChannels), @"route_types": routes,
+            @"io_buffer_seconds": @(session.IOBufferDuration),
+        },
+        @"render": @{
+            @"watcher_reachable": @(sg_outputReachable), @"output_started": @(atomic_load(&sg_outputStarted)),
+            @"speed_chain_allowed": @(SGPlayerSpeedAllowed()), @"stage_seen": @(atomic_load(&sg_staged)),
+            @"last_refused": @(atomic_load(&sg_formatRefused)),
+            @"refused_rate_hz": @(atomic_load(&sg_refusedRate)),
+            @"refused_channels": @(atomic_load(&sg_refusedChannels)),
+            @"frames_written": @(st.written), @"frames_played": @(st.played),
+            @"ahead_stops": @(st.aheadStops),
+        },
+        @"engine": @{
+            @"windows": @(st.windows), @"failures": @(st.failures), @"mean_window_ms": @(st.averageMS),
+            @"lead_seconds": @(st.lead), @"target_lead_seconds": @(st.targetLead),
+            @"vocals_ready_seconds": @(st.ready), @"dry_frames": @(st.dryFrames),
+            @"mixing": @(st.mixing), @"budget_seconds": @(st.budgetSpent), @"budget_held": @(st.budgetHeld),
+        },
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:NULL];
+    return json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : SGL(@"Could not create Karaoke report.");
 }
 
 NSString *SGSingSummary(void) {

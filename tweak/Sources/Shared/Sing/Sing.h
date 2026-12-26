@@ -191,6 +191,7 @@ UIViewController *SGStageSettingsPage(BOOL linksToKaraoke);
 // Runs on changed: the Neural Engine copy loaded or dropped as it now says, the CPU's kept.
 void SGSingComputeUnitsChanged(void);
 // What the main page's Sing row reads out: On, Off, or how far the model has come.
+NSString *SGSingDiagnosticReport(void);
 NSString *SGSingSummary(void);
 UIViewController *SGSingSettingsPage(void);
 

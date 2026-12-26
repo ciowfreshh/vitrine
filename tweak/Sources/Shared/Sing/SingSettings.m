@@ -122,6 +122,18 @@ UIViewController *SGSingSettingsPage(void) {
     units.chosen = ^(NSInteger index) { SGSingComputeUnitsChanged(); };
     SGModRow *prepare = SGSwitchRow(@"Prepare after updates",
                                     @"Readies the Neural Engine in the background after Vitrine or iOS updates, so Karaoke starts at full speed", SGKeySingPrepareAhead);
+    SGModRow *diagnostic = SGActionRow(SGL(@"Karaoke diagnostics"), SGL(@"Copy a JSON report about format, model and buffers"), ^{
+        NSString *report = SGSingDiagnosticReport();
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Karaoke diagnostics")
+            message:SGL(@"The report contains no account, song title or Bluetooth device name. Copy and send it after trying Karaoke.")
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Copy report") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            UIPasteboard.generalPasteboard.string = report;
+        }]];
+        SGPresentDark(alert);
+        [SGTopController() presentViewController:alert animated:YES completion:nil];
+    });
     SGSingPage *made = [[SGSingPage alloc] initWithTitle:@"Karaoke" intro:nil sections:@[
         SGSection(nil, @[sing, button, autoHide, heat, memory]),
         SGNotedSection(@"With the lyrics", @[part, backing, breaks],
@@ -136,7 +148,7 @@ UIViewController *SGSingSettingsPage(void) {
                        @"How loud each part plays while Karaoke is on: 0% takes it out, 100% leaves it as recorded. Other is "
                        @"everything but the vocals, the drums and the bass."),
         SGSection(nil, @[stage]),
-        SGNotedSection(@"Advanced", @[units, prepare],
+        SGNotedSection(@"Advanced", @[units, prepare, diagnostic],
                        @"Karaoke turns a song's vocals down to sing over, or the rest down to hear the vocals alone, with a voice model that "
                        @"runs only on this iPhone: no audio leaves it. It listens a few seconds ahead of what plays, so the vocals change a "
                        @"few seconds after a song starts or after a seek."),
