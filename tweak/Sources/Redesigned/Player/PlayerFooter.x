@@ -40,6 +40,7 @@
 #import "Headers/SPTEncoreIconView.h"
 #import "Player.h"
 #import "Redesigned/Theme/PlayerSkin.h"
+#import "SGRRouteIcons.h"
 #import "Shared/Navigation/TabIcons.h"
 #import "Shared/Navigation/Links.h"
 #import "Shared/Navigation/TabItems.h"
@@ -72,6 +73,7 @@ static NSString *const kConnectSymbol = @"airplayaudio", *const kQueueSymbol = @
 // What the system shows for Shared Audio, a route split between two sets of headphones (MRUNowPlayingController).
 static NSString *const kSharedAudioSymbol = @"person.2.fill";
 
+static NSString *playingEpisode(void);
 static char kEncoreKey, kEncoreNameKey;
 static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueIconKey, kLyricsGlyphKey, kReachKey, kRowKey;
 static __weak SGRGlyphButton *sg_lyricsGlyph;
@@ -142,7 +144,7 @@ UIView *SGRPlayerEncoreGlyphIn(SGRGlyphButton *button, NSString *name) {
     if (encore.superview != button) [button addSubview:encore];
     encore.center = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     BOOL lyricsQuote = [name isEqualToString:@"quote"] || [name isEqualToString:@"quoteActive"];
-    encore.foregroundColor = lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
+    encore.foregroundColor = lyricsQuote && !playingEpisode() && !SGRPlayerLyricsAvailable() ? [SGRSecondary() colorWithAlphaComponent:.35] : lyricsQuote ? SGRPrimary() : (button.glyph.tintColor ?: SGRPrimary());
     // Encore's quote icon is 24pt; match the neighbouring footer glyphs
     // without resizing the button's hit target or the Apple fallback.
     CGAffineTransform scale = lyricsQuote ? CGAffineTransformMakeScale(kSpotifyQuoteVisualScale, kSpotifyQuoteVisualScale)
@@ -185,18 +187,19 @@ void SGRPlayerLyricsButtonFollow(SGRGlyphButton *glyph) {
     glyph.accessibilityLabel = glyph.largeContentTitle = SGL(episode ? @"Transcript" : @"Lyrics");
     BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
     BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
-    if (glyph.enabled == enabled && wasOpen == open) return;
+    UIColor *ink = available ? (active ? SGRPrimary() : SGRSecondary()) : [SGRSecondary() colorWithAlphaComponent:.35];
+    if (glyph.enabled == enabled && wasOpen == active && [glyph.glyph.tintColor isEqual:ink]) return;
     // Lyrics turn up once the player has fetched them, well after the footer laid out: a fade, not a pop.
     // While the player opens or closes the glyph and the lyrics come and go together, so nothing animates.
     BOOL animated = glyph.window && !SGRPlayerIsTransitioning();
-    [glyph.glyph setSymbol:open ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
+    [glyph.glyph setSymbol:active ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
     void (^mark)(void) = ^{
         glyph.enabled = enabled;
         // After -setEnabled:, which writes the traits afresh: VoiceOver hears the open lyrics as the filled glyph shows them.
         glyph.accessibilityTraits = (glyph.accessibilityTraits & ~UIAccessibilityTraitSelected) | (open ? UIAccessibilityTraitSelected : 0);
-        glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
+        glyph.glyph.tintColor = ink;
         if (SGRPlayerSpotifyIcons())
-            SGRPlayerEncoreGlyphIn(glyph, open ? @"quoteActive" : @"quote");
+            SGRPlayerEncoreGlyphIn(glyph, active ? @"quoteActive" : @"quote");
     };
     if (animated) SGRAnimate(SGRMotionFade, mark, nil);
     else mark();
@@ -218,7 +221,7 @@ SGRGlyphButton *SGRPlayerLyricsGlyphIn(UIView *host) {
     }
     if (glyph.superview != host) [host addSubview:glyph];
     if (SGRPlayerSpotifyIcons()) {
-        SGRPlayerEncoreGlyphIn(glyph, SGRPlayerLyricsOpen() ? @"quoteActive" : @"quote");
+        SGRPlayerEncoreGlyphIn(glyph, SGRPlayerLyricsOpen() && SGRPlayerLyricsAvailable() ? @"quoteActive" : @"quote");
     } else {
         UIView *encore = objc_getAssociatedObject(glyph, &kEncoreKey);
         if (encore) {
@@ -377,7 +380,11 @@ static void refreshRouteSymbol(void) {
     NSString *pt = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.portType;
     sg_routeIsLocalAccessory = pt && ![pt isEqualToString:AVAudioSessionPortBuiltInSpeaker] && ![pt isEqualToString:AVAudioSessionPortBuiltInReceiver];
     // The system's own name for the glyph outranks the port's; the phone's own speaker keeps AirPlay's glyph.
-    sg_routeSymbol = sg_appleRouteSymbol.length && sg_routeIsLocalAccessory ? sg_appleRouteSymbol : routeSymbolForPort(pt);
+    NSString *manual=SGRRouteIconOverride();
+    NSString *automatic=SGRRouteIconGuess();
+    sg_routeSymbol = manual.length && symbolDraws(manual) ? manual :
+        sg_appleRouteSymbol.length && sg_routeIsLocalAccessory && ![sg_appleRouteSymbol isEqual:kSpeakerSymbol] ? sg_appleRouteSymbol :
+        automatic.length && symbolDraws(automatic) ? automatic : routeSymbolForPort(pt);
 }
 
 // Whether Spotify plays on another device. Without the aggregator the glyph follows the route.
@@ -388,16 +395,14 @@ static BOOL isRemoteConnectTarget(void) {
 
 // What Connect's glyph shows: the device Spotify plays on while it is lit and elsewhere, else what the audio plays through.
 static NSString *connectTargetSymbol(BOOL lit) {
-    if (lit && isRemoteConnectTarget()) {
-        NSString *device = connectEntitySymbol();
-        if (device) return device;
-    }
+    // The mini bar may use neutral ink even while Connect plays remotely.
+    if (isRemoteConnectTarget()) return connectEntitySymbol() ?: kConnectSymbol;
     return sg_routeSymbol ?: kConnectSymbol;
 }
 
 static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit, UIColor *ink, BOOL animated, BOOL forceRedraw) {
     if (!glyph) return;
-    BOOL showLit = lit && SGEnabled(SGRKeyPlayerLitDevice);
+    BOOL showLit = (sg_routeIsLocalAccessory || isRemoteConnectTarget()) && SGEnabled(SGRKeyPlayerLitDevice);
     NSString *target = connectTargetSymbol(lit);
     NSNumber *shownLit = objc_getAssociatedObject(drawn, &kConnectShownLitKey);
     if (!forceRedraw && shownLit && showLit == shownLit.boolValue && [glyph.symbol isEqualToString:target] && glyph.image) return;
@@ -412,7 +417,7 @@ static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit
     objc_setAssociatedObject(drawn, &kConnectShownLitKey, @(showLit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [glyph setSymbol:target animated:NO];   // the Kit sets a public symbol's image at once and clears the image for any other
     if (showLit) {
-        glyph.image = litImage(glyph, symbol, ink ?: SGRPrimary());
+        glyph.image = litImage(glyph, symbol, lit && ink ? ink : SGRAccent());
         SGRPlayerPaintCover(glyph);
     } else {
         UIColor *footerColor = SGRSecondary();
@@ -430,16 +435,39 @@ static void applyConnectSymbol(UIImageView *drawn, SGRGlyphView *glyph, BOOL lit
 
 NSNotificationName const SGRPlayerRouteDidChangeNotification = @"SGRPlayerRouteDidChange";
 
+// For the compact player the symbol is rendered into the existing image view.
+// The helper stays detached, even when Spotify replaces a template/vector image.
+static char kCompactOutput, kCompactInput;
+static void writeCompactSymbol(UIImageView *drawn, SGRGlyphView *glyph) {
+    UIImage *original = objc_getAssociatedObject(drawn, &kCompactInput);
+    if (!original || !glyph.image || original.size.width <= 0 || original.size.height <= 0) return;
+    if (original.size.width > 160 || original.size.height > 160) return;
+    UIImage *next = glyph.image;
+    if (next.renderingMode != UIImageRenderingModeAlwaysOriginal)
+        next = [next imageWithTintColor:glyph.tintColor ?: UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    CGSize box = original.size;
+    CGFloat scale = MIN(box.width / MAX(1, next.size.width), box.height / MAX(1, next.size.height));
+    CGSize size = CGSizeMake(next.size.width * scale, next.size.height * scale);
+    UIImage *result = [[[UIGraphicsImageRenderer alloc] initWithSize:box] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [next drawInRect:CGRectMake((box.width-size.width)/2, (box.height-size.height)/2, size.width, size.height)];
+    }];
+    result = [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    objc_setAssociatedObject(drawn, &kCompactOutput, result, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    drawn.image = result;
+}
+
 static void reapplyRouteSymbols(BOOL animated) {
     for (UIImageView *drawn in sg_connectViews.allObjects) {
         SGRGlyphView *glyph = objc_getAssociatedObject(drawn, &kStandInKey);
         BOOL lit = [objc_getAssociatedObject(drawn, &kConnectLitKey) boolValue];
-        applyConnectSymbol(drawn, glyph, lit, objc_getAssociatedObject(drawn, &kConnectInkKey), animated, NO);
+        applyConnectSymbol(drawn, glyph, lit, objc_getAssociatedObject(drawn, &kConnectInkKey), animated, YES);
+        if (objc_getAssociatedObject(drawn, &kCompactInput)) writeCompactSymbol(drawn, glyph);
     }
     [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerRouteDidChangeNotification object:nil];
 }
 
 void SGRPlayerRefreshConnect(void) {
+    refreshRouteSymbol();
     reapplyRouteSymbols(NO);
 }
 
@@ -488,7 +516,9 @@ static void ensureRouteObserver(void) {
         sg_routeUID = [AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.UID copy];
         refreshRouteSymbol();
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        for (NSString *event in @[AVAudioSessionRouteChangeNotification, UISceneDidActivateNotification,
+                                 @"MPAVRoutingControllerActiveSystemRouteDidChangeNotification"]) {
+            [center addObserverForName:event object:nil queue:nil usingBlock:^(NSNotification *note) {
             (void)note;
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSString *uid = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.UID;
@@ -500,11 +530,8 @@ static void ensureRouteObserver(void) {
                 reapplyRouteSymbols(YES);
                 fetchAppleRouteSymbol();
             });
-        }];
-        [center addObserverForName:@"MPAVRoutingControllerActiveSystemRouteDidChangeNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
-            (void)note;
-            dispatch_async(dispatch_get_main_queue(), ^{ fetchAppleRouteSymbol(); });
-        }];
+            }];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ fetchAppleRouteSymbol(); });
     });
 }
@@ -540,16 +567,43 @@ static BOOL takeConnectImage(UIImageView *drawn) {
 // tells the stand-in; the clear image set back in reports too, and stops there. Each pass looks too, at the cost of a
 // compare, for a view the image cannot be watched on. The glyph is worked out again only when Spotify's image, the route
 // (reapplyRouteSymbols) or the device's name changes; the name is a change key only, so a pass costs one compare.
-static void standInForConnect(UIImageView *drawn, NSString *connectName) {
+static void standInForConnect(UIImageView *drawn, NSString *connectName, UIView *miniBar) {
     if (SGRPlayerSpotifyIcons()) return;
     ensureRouteObserver();
     BOOL made = objc_getAssociatedObject(drawn, &kStandInKey) != nil;
     NSString *prevName = objc_getAssociatedObject(drawn, &kConnectNameKey);
     BOOL nameChanged = (connectName != prevName) && ![connectName isEqualToString:prevName];
     if (nameChanged) objc_setAssociatedObject(drawn, &kConnectNameKey, connectName, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    // Made with a public symbol: the Kit sizes the glyph from the image it loads and loads no private one.
-    // applyConnectSymbol puts the route's own on it.
-    SGRGlyphView *glyph = standIn(drawn, kConnectSymbol);
+    SGRGlyphView *glyph = objc_getAssociatedObject(drawn, &kStandInKey);
+    if (miniBar) {
+        UIImage *input = drawn.image;
+        if (!input || drawn.isAnimating) return;
+        if (!glyph) {
+            glyph = [[SGRGlyphView alloc] initWithSymbol:kConnectSymbol pointSize:kLyricsGlyphSize weight:UIImageSymbolWeightRegular];
+            objc_setAssociatedObject(drawn, &kStandInKey, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (glyph.superview) [glyph removeFromSuperview];
+        if (!made) {
+            [sg_connectViews addObject:drawn];
+            __weak UIView *weakBar = miniBar;
+            SGRObserveImage(drawn, NULL, ^(UIImageView *view) {
+                if (view.image != objc_getAssociatedObject(view, &kCompactOutput)) SGRPlayerAppleMiniConnectIn(weakBar);
+            });
+        }
+        if (input == objc_getAssociatedObject(drawn, &kCompactOutput)) {
+            if (!nameChanged) return;
+            input = objc_getAssociatedObject(drawn, &kCompactInput);
+        }
+        UIColor *ink = inkOf(drawn, input) ?: drawn.tintColor;
+        BOOL lit = SGRPlayerAccentLike(ink);
+        objc_setAssociatedObject(drawn, &kCompactInput, input, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(drawn, &kConnectLitKey, @(lit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(drawn, &kConnectInkKey, ink, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        applyConnectSymbol(drawn, glyph, lit, ink, NO, YES);
+        writeCompactSymbol(drawn, glyph);
+        return;
+    }
+    glyph = standIn(drawn, kConnectSymbol);
     if (!glyph) return;
     if (![sg_connectViews containsObject:drawn]) [sg_connectViews addObject:drawn];
     BOOL handled = takeConnectImage(drawn);
@@ -608,6 +662,27 @@ static UIView *connectGlyphIn(UIView *holder) {
     return SGFirstView(holder, ^BOOL(UIView *view) {
         return [view isKindOfClass:UIImageView.class] && ![view isKindOfClass:SGRGlyphView.class] &&
                view.bounds.size.width > 0 && view.bounds.size.width <= kGlyphMaxWidth;
+    });
+}
+
+// Spotify lays out the compact player while building its tab hierarchy. Query
+// the route and change the glyph only after UIKit has returned from that pass.
+void SGRPlayerAppleMiniConnectIn(UIView *bar) {
+    static char kMiniConnectKey, kPending;
+    if (!bar.window || SGRPlayerSpotifyIcons() || objc_getAssociatedObject(bar, &kPending)) return;
+    objc_setAssociatedObject(bar, &kPending, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakBar = bar;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *live = weakBar;
+        if (!live) return;
+        UIWindowScene *scene = live.window.windowScene;
+        if (scene && scene.activationState == UISceneActivationStateForegroundActive && !live.hidden) {
+            UIView *connect = SGRFindByIdentifier(live, @"Components.ConnectButtonOutputSwitcher", &kMiniConnectKey);
+            UIImageView *image = connect ? (UIImageView *)connectGlyphIn(connect) : nil;
+            if ([image isKindOfClass:UIImageView.class] && image.window == live.window &&
+                !CGRectIsEmpty(image.bounds)) standInForConnect(image, connect.accessibilityLabel, live);
+        }
+        objc_setAssociatedObject(live, &kPending, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     });
 }
 
@@ -688,7 +763,7 @@ UIView *SGRPlayerConnectGlyphIn(UIView *host, UIView *connect) {
         if ([view isKindOfClass:UILabel.class] || SGClassNamed(view.class, @"MarqueeLabel")) SGRPlayerVanish(view);
     });
     NSString *name = connectName(connect);
-    if (glyph) standInForConnect((UIImageView *)glyph, name);
+    if (glyph) standInForConnect((UIImageView *)glyph, name, nil);
     // Another device of the same kind has the same glyph, and only its name says so.
     static NSString *lastName;
     if (name != lastName && ![name isEqualToString:lastName]) {
@@ -1018,6 +1093,9 @@ static char kGlyphSeenKey;
 - (void)aggregator:(id)aggregator didUpdateActiveConnectEntity:(id)entity {
     %orig;
     SGRPlayerConnectEntityChanged(aggregator, entity);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (sg_connectViews.count) SGRPlayerRefreshConnect();
+    });
 }
 %end
 

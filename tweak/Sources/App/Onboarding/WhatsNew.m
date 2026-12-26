@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGRelease.h"
 #import "Settings/SGPageStyle.h"
 #import "Onboarding.h"
 #import "App/About/About.h"
@@ -13,7 +14,13 @@ static NSString *const SGWhatsNewNotes = @"";
 NSArray<SGUpdateChange *> *SGWhatsNewChanges(void) {
     static NSArray<SGUpdateChange *> *changes;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ changes = SGUpdateChangesIn(SGWhatsNewNotes); });
+    dispatch_once(&once, ^{ NSString *notes = [NSString stringWithFormat:@"### Features\n* %@\n* %@\n* %@\n* %@",
+            SGL(@"Watch lyrics in Picture in Picture and highlight rhymes."),
+            SGL(@"Try the landscape player and switch player styles."),
+            SGL(@"Use word timing from AMLL and combine Musixmatch with NetEase."),
+            SGL(@"Personal lyrics, swipe colors and experimental tools are still available.")];
+        changes = SGUpdateChangesIn(notes);
+        if (!changes.count) changes = SGUpdateChangesIn(SGWhatsNewNotes); });
     return changes;
 }
 
@@ -75,10 +82,10 @@ static UILabel *label(NSString *text, UIFontTextStyle style, UIFontWeight weight
     // iOS 26 gives a sheet its own material; before it the sheet takes the mod's page color.
     if (@available(iOS 26.0, *)) {} else self.view.backgroundColor = SGPageBackground();
 
-    UILabel *title = label(@"What's New in Vitrine", UIFontTextStyleLargeTitle, UIFontWeightBold, UIColor.whiteColor);
+    UILabel *title = label(SGL(@"What's new in Synatify"), UIFontTextStyleLargeTitle, UIFontWeightBold, UIColor.whiteColor);
     title.textAlignment = NSTextAlignmentCenter;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
-    UILabel *version = label([NSString stringWithFormat:@"Version %s", SG_VERSION], UIFontTextStyleSubheadline, UIFontWeightRegular, SGGrey());
+    UILabel *version = label([NSString stringWithFormat:@"%@ · %s", SGSynatifyBuildLabel, SG_VERSION], UIFontTextStyleSubheadline, UIFontWeightRegular, SGGrey());
     version.textAlignment = NSTextAlignmentCenter;
 
     UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[title, version]];
@@ -89,7 +96,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style, UIFontWeight weight
     for (SGUpdateChange *change in SGWhatsNewChanges()) {
         if (![change.kind isEqualToString:kind]) {
             kind = change.kind;
-            UILabel *heading = label(kind, UIFontTextStyleTitle3, UIFontWeightSemibold, UIColor.whiteColor);
+            UILabel *heading = label(SGL(kind), UIFontTextStyleTitle3, UIFontWeightSemibold, UIColor.whiteColor);
             heading.accessibilityTraits = UIAccessibilityTraitHeader;
             if (column.arrangedSubviews.count > 2) [column setCustomSpacing:28 afterView:column.arrangedSubviews.lastObject];
             [column addArrangedSubview:heading];

@@ -276,6 +276,7 @@ BOOL SGLyricsStandAsideForEevee(void);
 NSString *SGKaraokePlayingTrack(void);
 // The same of a state reported. As a song begins, observers are told before the player itself names it.
 NSString *SGKaraokeTrackIn(SPTPlayerState *state);
+NSString *SGKaraokeCollectionContext(void);  // current liked-song playback context, if loaded
 NSInteger SGKaraokePositionMs(void);     // negative when unknown
 // The Lyrics page's General delay: every line shows this many ms later than the song, for headphones that play
 // behind it. Whatever times lines against the position compares them with the position less this, and a

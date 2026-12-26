@@ -7,6 +7,10 @@
 // A code of SGLanguageCodes(), or "en"; unset follows the language Spotify itself runs in.
 #define SGKeyLanguage @"spotifyglass.language"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // `english` in the app language, or `english` itself (nil for nil). Exact text only: a format string is looked
 // up before it is filled in.
 NSString *SGL(NSString *english);
@@ -27,3 +31,7 @@ NSString *SGLanguageName(NSString *code);
 NSString *SGLanguageTranslatedName(NSString *code);
 // The table Spotify's own language picks, nil when there is none for it (English is shown then).
 NSString *SGLanguageOfSpotify(void);
+
+#ifdef __cplusplus
+}
+#endif

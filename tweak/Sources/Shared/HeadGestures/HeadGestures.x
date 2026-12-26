@@ -34,6 +34,7 @@
 #import "HeadGestures.h"
 
 @protocol SGCollectionPlatform <NSObject>
+- (void)removeURL:(NSURL *)url showUIConfirmation:(BOOL)show completion:(id)completion;
 - (void)addURL:(NSURL *)url showUIConfirmation:(BOOL)show completion:(id)completion;
 @end
 
@@ -186,7 +187,10 @@ void SGSetHeadGestureAction(SGHeadGesture gesture, SGHeadAction action) {
 }
 
 BOOL SGLikePlayingTrack(void) {
-    NSString *uri = SGURIString(SGPlayerState().track.URI);
+    return SGSaveTrackURI(SGURIString(SGPlayerState().track.URI), NO);
+}
+
+BOOL SGSaveTrackURI(NSString *uri, BOOL remove) {
     id platform = sg_platform;
     // Only a track: an episode is saved another way, and an ad is nothing to save.
     if (![uri hasPrefix:@"spotify:track:"] || !platform) {
@@ -195,6 +199,11 @@ BOOL SGLikePlayingTrack(void) {
     }
     BOOL inFront = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
     // A block that reads no arguments: whatever the completion is called with, it is safe to ignore.
+    if (remove) {
+        if (![platform respondsToSelector:@selector(removeURL:showUIConfirmation:completion:)]) return NO;
+        [(id<SGCollectionPlatform>)platform removeURL:[NSURL URLWithString:uri] showUIConfirmation:inFront completion:^{}];
+        return YES;
+    }
     [(id<SGCollectionPlatform>)platform addURL:[NSURL URLWithString:uri] showUIConfirmation:inFront completion:^{
         SGLog(@"head gestures: liked %@", uri);
     }];

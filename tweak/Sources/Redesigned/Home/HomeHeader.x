@@ -1186,7 +1186,13 @@ static BOOL keepTitle(void) {
 }
 
 static void shapeEdge(UIScrollView *feed) {
-    SGRHardTopEdge(feed);
+    if (SGFlag(SGRKeyHomeCleanHeader,NO)) {
+        if (@available(iOS 26.0,*)) {
+            // The system's soft fading edge remains visible when content scrolls behind it.
+            feed.topEdgeEffect.hidden = feed.contentOffset.y <= -feed.adjustedContentInset.top + 2;
+            feed.topEdgeEffect.style = UIScrollEdgeEffectStyle.softStyle;
+        }
+    } else SGRHardTopEdge(feed);
     if (@available(iOS 26.0, *)) {
         UIView *header = sg_header;
         if (!header) return;
@@ -1206,6 +1212,7 @@ static void followFeed(UIScrollView *feed) {
     insetFeed(feed);
     if (keepTitle()) {
         shapeEdge(feed);
+        if (SGFlag(SGRKeyHomeCleanHeader,NO)) SGRFollowOffset(feed,&kFollowerKey,^(UIScrollView *scroll){ shapeEdge(scroll); });
         return;
     }
     SGRFollowOffset(feed, &kFollowerKey, ^(UIScrollView *scroll) { followScroll(scroll); });
@@ -1268,7 +1275,7 @@ static void insetFeed(UIScrollView *feed) {
     }
     // Legacy already restores Spotify's original first-content position.
     // Do not add a second spacer above the first cards.
-    CGFloat gap = SGBelowiOS26() && SGUseLegacyGlass() ? 0 : kFeedGap;
+    CGFloat gap = SGBelowiOS26() && SGUseLegacyGlass() ? 0 : kFeedGap + (SGFlag(SGRKeyHomeCleanHeader,NO)?8:0);
     CGFloat extra = MAX(0, sg_firstTop - feed.safeAreaInsets.top) + gap;
     CGFloat added = [objc_getAssociatedObject(feed, &kExtraKey) doubleValue];
     NSNumber *written = objc_getAssociatedObject(feed, &kWrittenKey);
@@ -1279,13 +1286,31 @@ static void insetFeed(UIScrollView *feed) {
         inside = NO;
         return;
     }
-    BOOL atRest = feed.contentOffset.y <= -feed.adjustedContentInset.top + 1;
+    if (feed.tracking || feed.dragging || feed.decelerating) {
+        static char kRetry;
+        if (!objc_getAssociatedObject(feed, &kRetry)) {
+            objc_setAssociatedObject(feed, &kRetry, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            __weak UIScrollView *weak = feed;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                UIScrollView *v = weak;
+                if (!v) return;
+                objc_setAssociatedObject(v, &kRetry, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (v.window) insetFeed(v);
+            });
+        }
+        inside = NO;
+        return;
+    }
+    CGPoint anchor = feed.contentOffset;
+    BOOL atRest = fabs(anchor.y + feed.adjustedContentInset.top) <= 1;
     inset.top += extra - added;
     // What is written is noted before it is written, so that a pass that does run inside the write reads it as ours.
     objc_setAssociatedObject(feed, &kExtraKey, @(extra), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(feed, &kWrittenKey, @(inset.top), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     feed.contentInset = inset;
-    if (atRest) feed.contentOffset = CGPointMake(feed.contentOffset.x, -feed.adjustedContentInset.top);
+    if (atRest) anchor.y = -feed.adjustedContentInset.top;
+    if (anchor.y >= -feed.adjustedContentInset.top && fabs(feed.contentOffset.y - anchor.y) > .5)
+        feed.contentOffset = anchor;
     inside = NO;
 }
 

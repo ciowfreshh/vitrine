@@ -158,5 +158,13 @@ NSString *SGL(NSString *english) {
         return [NSString stringWithFormat:@"[%@]", english];
     }
 #endif
-    return line ?: english;
+    NSString *result = line ?: english;
+    // Only text selected for presentation. Identifiers, links and user data stay untouched.
+    if ([result containsString:@"Vitrine"] && ![result containsString:@"My-Name-Is-Jeff"] &&
+        ![result containsString:@"whoeevee"] && ![result containsString:@"checkpoint"] &&
+        ![result containsString:@"float16"])
+        result = [result stringByReplacingOccurrencesOfString:@"Vitrine" withString:@"Synatify"];
+    if ([result containsString:@"Mod Settings"]) result = [result stringByReplacingOccurrencesOfString:@"Mod Settings" withString:@"Advanced Features"];
+    if ([result containsString:@"Cài đặt Mod"]) result = [result stringByReplacingOccurrencesOfString:@"Cài đặt Mod" withString:@"Tính năng nâng cao"];
+    return result;
 }

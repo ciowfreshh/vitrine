@@ -19,6 +19,7 @@
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 #import "LocalFiles.h"
+#import "SGLocalMetadata.h"
 
 // The edit is taken from `edits`, the table the caller keeps its result with.
 static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri, NSDictionary *edits) {
@@ -50,8 +51,12 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri, NSDictionar
 // player's track and the file's own when it did not, so the artwork rides on either.
 - (void)show:(SPTPlayerState *)state {
     NSString *uri = SGURIString(state.track.URI);
+    // Only an edited cover belongs in the compact artwork slot. MotionSources handles
+    // both personal stills and videos in the separate animated-artwork channel.
     NSString *path = SGLocalFileCoverPath(SGLocalFileEditFor(uri));
     UIImage *cover = path ? [UIImage imageWithContentsOfFile:path] : nil;
+    if (!cover && SGLocalFileIs(uri)) cover = SGLocalFileFallbackCover(state.track);
+    cover = SGLocalCoverForDisplay(cover, uri);
     if (!cover) {
         SGNowPlayingSetExtras(@"localFiles", nil, nil);
         SGNowPlayingSetExtras(@"localFiles.tags", nil, nil);
@@ -89,6 +94,14 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri, NSDictionar
 @end
 
 %hook SPTPlayerTrack
+- (NSString *)trackTitle {
+    NSString *value=SGLocalFileEditFor(SGURIString(self.URI))[@"title"];
+    return value.length ? value : %orig;
+}
+- (NSString *)artistName {
+    NSString *value=SGLocalFileEditFor(SGURIString(self.URI))[@"artist"];
+    return value.length ? value : %orig;
+}
 - (NSDictionary *)metadata {
     NSDictionary *metadata = %orig;
     if (!SGHasLocalFileEdits()) return metadata;
@@ -119,6 +132,17 @@ static NSDictionary *withEdit(NSDictionary *metadata, NSString *uri, NSDictionar
 - (void)loadLocalFileImage {
     NSString *path = SGLocalFileCoverInURL(self.URL.absoluteString);
     if (!path) {
+        NSString *prefix=@"spotify:localfileimage:";
+        NSString *address=self.URL.absoluteString;
+        if ([address hasPrefix:prefix]) {
+            NSString *audio=[address substringFromIndex:prefix.length].stringByRemovingPercentEncoding;
+            if ([audio hasPrefix:@"/"]) {
+                NSDictionary *tags=SGLocalReadMetadata([NSURL fileURLWithPath:audio]);
+                UIImage *image=tags[@"image"];
+                NSData *embedded=image?UIImageJPEGRepresentation(image,0.9):nil;
+                if (embedded.length) { [self dispatchSuccess:embedded]; return; }
+            }
+        }
         %orig;
         return;
     }

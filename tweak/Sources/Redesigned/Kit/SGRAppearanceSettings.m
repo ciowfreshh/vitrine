@@ -1,3 +1,4 @@
+#import "Redesigned/Navbar/Navbar.h"
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -82,8 +83,20 @@ SGModSection *SGRGlassSection(void) {
         SGRestartWillChange(SGRKeyGlassStyle, ^id { return @(SGRGlassStyle()); });
         SGSetInt(SGRKeyGlassStyle, index);
     });
+    SGModRow *opacity = SGSliderRow(SGL(@"Tab bar transparency"), SGL(@"Adjust the glass bar background layer"), 0, 1, .05,
+        ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarGlassTint]; return n ? n.doubleValue : 1; },
+        ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:SGRKeyTabBarGlassTint]; SGRRefreshTabBar(); },
+        ^NSString *(double value){ return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    SGModRow *fade = SGSliderRow(SGL(@"Darkness below the tab bar"), SGL(@"Separate from the glass layer"), 0, 1, .05,
+        ^double{ NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarFadeStrength]; return n ? n.doubleValue : 1; },
+        ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:SGRKeyTabBarFadeStrength]; SGRRefreshTabBar(); },
+        ^NSString *(double value){ return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    SGModRow *reset = SGActionRow(SGL(@"Reset tab bar"), nil, ^{
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyTabBarGlassTint];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyTabBarFadeStrength]; SGRRefreshTabBar();
+    });
     return SGNotedSection(@"Liquid Glass", @[
-        SGWithSymbol(style, @"circle.lefthalf.filled"),
+        SGWithSymbol(style, @"circle.lefthalf.filled"), opacity, fade, reset,
         SGWithSymbol(SGOptionRow(@"Tint glass", @"A light tint of the accent color", SGRKeyGlassTint), @"drop"),
         SGWithSymbol(SGOptionRow(@"Glass reacts to touch", @"The skip and Add to Queue notices swell and shimmer under a finger", SGRKeyGlassTouch), @"hand.tap"),
     ], @"Clear lets more of the page through. It can make text harder to read. The tab bar keeps the system's glass. Its color is on the Tab bar & mini player page.");

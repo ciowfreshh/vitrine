@@ -90,6 +90,13 @@ NSArray<SGModRow *> *SGRNowPlayingBarRows(void) {
         motion,
         connect,
         inlineConnect,
+        SGSliderRow(@"Glass opacity", nil, 0, 90, 5, ^double{ return SGInt(SGRKeyMiniOpacity, 35); },
+            ^(double value) {
+                if (SGInt(SGRKeyMiniOpacity, 35) != (NSInteger)value) SGSetInt(SGRKeyMiniOpacity, (NSInteger)value);
+                SGRNowPlayingBarFollowTabBar();
+            }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value]; }),
+        SGPickRow(@"Mini player blur", nil, SGRKeyMiniBlur, @[@"Liquid Glass", @"Soft blur", @"Strong blur"], 0),
+        SGSwitchRow(@"Adaptive contrast", @"Darken the glass over bright content", SGRKeyMiniContrast),
         like,
     ]];
     return rows;

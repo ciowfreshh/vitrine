@@ -705,11 +705,14 @@ static void placeFade(UIView *stockBar, CGRect glass, BOOL minimized) {
         fade.userInteractionEnabled = NO;
         CAGradientLayer *layer = (CAGradientLayer *)fade.layer;
         // Eased rather than straight, so the fade has no edge where it starts.
-        layer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.3].CGColor,
-                         (id)[UIColor colorWithWhite:0 alpha:0.5].CGColor];
-        layer.locations = @[@0, @0.5, @1];
+        layer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.57].CGColor,
+                         (id)[UIColor colorWithWhite:0 alpha:0.80].CGColor];
+        layer.locations = @[@0, @0.42, @1];
         objc_setAssociatedObject(stockBar, &kFadeKey, fade, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    NSNumber *strength = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarFadeStrength];
+    CGFloat alpha = strength ? MIN(1, MAX(0, strength.doubleValue)) : 1;
+    if (fabs(fade.alpha - alpha) > .005) fade.alpha = alpha;
     CGFloat top = CGRectGetMinY(glass) - kFadeAbove - (minimized ? 0 : SGRNowPlayingStripHeight());
     // As wide as the page and down to its foot: on an iPad Spotify's bar is an island in it, in a stack of its own.
     UIView *container = stockBar.superview.superview;
@@ -944,6 +947,26 @@ static UIView *autoSplitTrailingSource(NSArray<UIView *> *sources) {
     return sources.lastObject;
 }
 
+static char kTabTintKey;
+static void placeTabTint(UIView *host, UITabBar *bar, CGRect frame, BOOL shown) {
+    if (!bar) return;
+    NSNumber *opacity = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarGlassTint];
+    UIView *tint = objc_getAssociatedObject(bar, &kTabTintKey);
+    CGFloat alpha = opacity ? (1 - MIN(1, MAX(0, opacity.doubleValue))) * .6 : 0;
+    if (!shown || alpha < .005) { [tint removeFromSuperview]; return; }
+    if (!tint) {
+        tint = [UIView new]; tint.userInteractionEnabled = NO;
+        tint.accessibilityElementsHidden = YES;
+        objc_setAssociatedObject(bar, &kTabTintKey, tint, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    CGFloat side = MIN(62, frame.size.height);
+    CGRect rect = CGRectMake(frame.origin.x + kPlatterInset, frame.origin.y, MAX(0, frame.size.width - 2*kPlatterInset), side);
+    if (!CGRectEqualToRect(tint.frame, rect)) tint.frame = rect;
+    tint.layer.cornerRadius = side * .5;
+    if (fabs(tint.alpha - alpha) > .005 || tint.backgroundColor == nil) { tint.backgroundColor = UIColor.blackColor; tint.alpha = alpha; }
+    if (tint.superview != host) [host insertSubview:tint belowSubview:bar];
+}
+
 static BOOL (*sg_localSearchActive)(void);
 static void (*sg_localSearchLayout)(void);
 
@@ -1136,6 +1159,8 @@ static void syncBarCore(UIView *stockBar, NSArray<UIView *> *sources, UIView *ac
     CGAffineTransform transform = CGAffineTransformMakeScale(scale, scale);
     if (!CGAffineTransformEqualToTransform(bar.transform, transform)) bar.transform = transform;
     if (apartBar && !CGRectEqualToRect(apartBar.frame, apartFrame)) apartBar.frame = apartFrame;
+    placeTabTint(host, bar, bar.frame, YES);
+    placeTabTint(host, apartBar, apartFrame, apart.count > 0);
 
     // The items go in once the bars are laid out at their frames. UIKit sizes an item's title by the platter it
     // is made in and never again when the bar grows, so items made while a bar was still a circle kept "…" for

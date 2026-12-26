@@ -1,8 +1,9 @@
 #import "Settings/SGModPage.h"
+#import "Core/SGLanguage.h"
 #import "Playlist.h"
 
 UIViewController *SGPlaylistSettingsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Playlists" intro:nil sections:@[
+    return [[SGModPage alloc] initWithTitle:SGL(@"Playlists") intro:nil sections:@[
         SGSection(@"Header", @[
             SGOptionRow(@"Artwork background", nil, SGKeyPlaylistBackdrop),
             SGShownRow(@"Cover artwork", nil, SGHidePlaylistArtwork),

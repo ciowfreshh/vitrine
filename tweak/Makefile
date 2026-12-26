@@ -33,15 +33,25 @@ TWEAK_NAME := spotifyglass
 
 # Every source under Sources/, so a new feature needs no Makefile edit. Shared/Flags/SGFlagList.m
 # is generated from the IPA by scripts/extract-flags.py.
-spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.x' -o -name '*.swift' | sort)
+spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.x' -o -name '*.swift' -o -name '*.mm' -o -name '*.cpp' | sort)
 spotifyglass_CFLAGS := -fobjc-arc -ISources -DSG_VERSION=\"$(SG_VERSION)\"
 # The phone driver (Diagnostics/Driver.m) goes only into builds that carry FLEX: scripts/pipeline.sh sets
 # SG_DRIVER=1 for those, and every other build (make release, the release workflow's .deb) leaves it out.
 SG_DRIVER ?= 0
 spotifyglass_CFLAGS += -DSG_DRIVER=$(SG_DRIVER)
-spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer CoreImage AudioToolbox AVFoundation AVKit CoreMedia CoreVideo CoreHaptics Accelerate CoreMotion CoreML CoreText OSLog PhotosUI ImageIO Vision NaturalLanguage Network Metal
+SG_FLAG_RESOURCE ?= 0
+spotifyglass_CFLAGS += -DSG_FLAG_RESOURCE=$(SG_FLAG_RESOURCE)
+spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer CoreImage AudioToolbox AVFoundation AVKit CoreMedia CoreVideo CoreHaptics Accelerate CoreMotion CoreML CoreText OSLog PhotosUI ImageIO Vision NaturalLanguage Network Metal Photos Security SafariServices
 # zlib unpacks KuGou's KRC lyrics (Shared/LyricsSources/KuGou.m).
-spotifyglass_LIBRARIES := z sqlite3
+spotifyglass_LIBRARIES := z sqlite3 c++
+SG_TAGLIB := ../vendor/taglib-ios
+# Keep C++ flags out of Swift's Objective-C clang importer.
+SG_TAGLIB_CXXFLAGS := -std=c++17 -fexceptions -I$(SG_TAGLIB)/include -DTAGLIB_STATIC
+Sources/Shared/LocalFiles/SGLocalTagIO.cpp_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
+Sources/Shared/LocalFiles/SGLocalZIP.cpp_CFLAGS := -std=c++17
+Sources/Shared/LocalFiles/SGLocalArchive.mm_CFLAGS := -std=c++17
+Sources/Shared/LyricsSources/SGPersonalArchive.mm_CFLAGS := -std=c++17
+Sources/Shared/LocalFiles/SGLocalMetadata.mm_CFLAGS := $(SG_TAGLIB_CXXFLAGS)
 # Logos hooks go through the Objective-C runtime, not Substrate. The dylib still links CydiaSubstrate,
 # for the MSHookMessageEx call in Redesigned/Player/PlayerFooter.x.
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
@@ -51,7 +61,7 @@ spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
 # vendor/audio/build/ios/, which `clean` leaves alone and later builds only update. Listed as an object file
 # it is a prerequisite of the link and linked in; only the two files using it see its headers.
 SG_AUDIO := ../vendor/audio
-spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a
+spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a $(SG_TAGLIB)/lib/libtag.a
 Sources/Shared/AudioEffects/SGDSPCrossfeed.m_CFLAGS := -isystem $(SG_AUDIO)/libbs2b
 Sources/Shared/AudioEffects/SGDSPLiveprog.m_CFLAGS := -isystem $(SG_AUDIO)/wdl/eel2
 

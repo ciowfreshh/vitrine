@@ -134,6 +134,7 @@ void SGLyricsFetch(NSString *trackID, void (^done)(SGLyricsResult *result));
 void SGLyricsFetchForPage(NSString *trackID, void (^done)(SGLyricsResult *result));
 // Whether the sources are being asked for the track right now, so that SGLyricsFetch joins that walk. Main thread.
 BOOL SGLyricsFetching(NSString *trackID);
+void SGLyricsFetchForQuery(SGLyricsQuery *query, void (^done)(SGLyricsResult *result));
 // NO once every source has said it has nothing for the track; safe from any thread.
 BOOL SGLyricsMayHave(NSString *trackID);
 uint64_t SGLyricsMissingEpoch(void);
@@ -480,5 +481,7 @@ void SGLyricsCacheDropPick(NSString *trackID);
 // they are due to be asked for again. A track's are deleted with its lyrics.
 void SGLyricsCacheReadTranslations(NSString *trackID, NSString *language, void (^done)(NSDictionary<NSString *, NSString *> *byLine, BOOL expired));
 void SGLyricsCacheSaveTranslations(NSString *trackID, NSString *language, NSDictionary<NSString *, NSString *> *byLine);
+NSArray<NSString *> *SGLyricsCachedTrackIDs(void);
+SGLyricsResult *SGLyricsCachedResultForTrack(NSString *trackID);
 // The Lyrics page's row: how many songs are saved and their size, and a tap that deletes them.
 SGModRow *SGSavedLyricsRow(void);

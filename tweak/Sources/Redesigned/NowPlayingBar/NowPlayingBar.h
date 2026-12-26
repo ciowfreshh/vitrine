@@ -7,6 +7,9 @@
 
 @class SGModRow;
 
+#define SGRKeyMiniOpacity @"spotifyglass.redesign.mini.opacity"
+#define SGRKeyMiniContrast @"spotifyglass.redesign.mini.autoContrast"
+#define SGRKeyMiniBlur @"spotifyglass.redesign.mini.blur"
 #define SGRHideBarConnect @"spotifyglass.redesign.hide.barConnect"   // the device button on the card
 // The device button kept on the card in the minimized tab bar's row (NowPlayingBar.x), off unless set: by
 // default the row has the cover, the title and play alone, as the Music app's. Read each time the card goes

@@ -73,9 +73,6 @@ static UIViewController *blockedPage(void) {
 }
 
 UIViewController *SGAdsSettingsPage(void) {
-    SGModRow *fakePremium = SGOptionRow(@"Spoof Premium", nil, SGKeyFakePremium);
-    fakePremium.warning = SGFakePremiumWarning;
-
     // The redesign's Search keeps only its category cards, so the video carousel switch is the native look's.
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithObjects:
         SGWithSymbol(SGOptionRow(@"Hide ads", nil, SGKeyHideAds), @"speaker.slash"),

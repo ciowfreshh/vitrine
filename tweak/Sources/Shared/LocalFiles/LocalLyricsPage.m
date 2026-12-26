@@ -131,7 +131,9 @@ static NSString *importInfo(void) {
         SGFillCell(cell, SGL(@"No imported files"), nil, SGGrey(), nil);
         return cell;
     }
-    SGFillCell(cell, _files[(NSUInteger)path.row], nil, nil, nil);
+    NSString *name=_files[(NSUInteger)path.row];
+    NSString *label=SGImportedLRCDisplayName(name);
+    SGFillCell(cell,label,[name isEqual:label]?nil:name,nil,nil);
     return cell;
 }
 

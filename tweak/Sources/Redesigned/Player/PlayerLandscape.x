@@ -358,7 +358,7 @@ static id<SPTPlayer> player(void) {
 // The rows under the cover, on their side of a wide screen.
 - (void)layOutSides {
     CGFloat left = _sides.column, column = _sides.cover, right = left + column, foot = _sides.coverTop + column;
-    _cover.frame = CGRectMake(left, _sides.coverTop, column, column);
+    _cover.frame = CGRectMake(left, SGInt(SGRKeyLandscapeCenteredCover, 0) && [self linesOverControls] ? MAX(_sides.coverTop, round((self.view.bounds.size.height - column) / 2)) : _sides.coverTop, column, column);
     [self placeHead:foot + SGRSideHead left:left right:right];
     [self placeBar:foot + SGRSideBar left:left right:right];
     [self placePlay:foot + (_volume ? SGRSidePlay : SGRSidePlayAlone) left:left right:right];
@@ -744,7 +744,12 @@ static id<SPTPlayer> player(void) {
     for (UIView *view in fading) view.alpha = shown ? 1 : 0;
     // Its own mark of whether there are lyrics to open, over the alpha just written.
     if (shown && !_lyricsButton.enabled) _lyricsButton.enabled = NO;
-    _lyrics.extrasHidden = !shown;
+    if (!shown) {
+        if (SGInt(SGRKeyLandscapeKeepTitle, 1)) _title.alpha = 1;
+        if (SGInt(SGRKeyLandscapeKeepArtist, 1)) _artist.alpha = 1;
+        if (SGInt(SGRKeyLandscapeKeepClose, 0)) _refuse.alpha = 1;
+    }
+    _lyrics.extrasHidden = !shown && !SGInt(SGRKeyLandscapeKeepExtras, 0);
 }
 
 - (void)setAlone:(BOOL)alone {

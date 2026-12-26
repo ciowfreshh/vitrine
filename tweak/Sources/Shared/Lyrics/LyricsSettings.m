@@ -5,7 +5,7 @@
 #import "Shared/AudioEffects/AudioEffectsPresets.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
 #import "Shared/LockScreenLyrics/LockScreenLyrics.h"
-#import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsSources/SGPersonal.h"
 
 SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
     SGModRow *sources = SGFormerly(SGPageRow(@"Lyrics sources", ^UIViewController *{ return SGLyricsSourcesPage(); }), @"Sources");
@@ -24,6 +24,8 @@ SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
         NSUInteger count = SGImportedLRCFiles().count;
         return count ? @(count).stringValue : @"None";
     };
+    SGModRow *personal = SGPageRow(@"Personal lyrics library", ^UIViewController *{ return SGPersonalPage(); });
+    SGModRow *priority = SGPageRow(@"Lyrics type priority", ^UIViewController *{ return SGTimingPage(); });
     SGModRow *words = SGAppliesAtOnce(SGOptionRow(@"Prefer word-by-word timing", @"Tries every source for it before settling for whole lines", SGKeyLyricsPreferWordTiming));
     words.changed = ^(BOOL on) { SGLyricsWordTimingChanged(); };
     SGModRow *joined = SGAppliesAtOnce(SGOptionRow(@"Musixmatch's words on NetEase's timing", @"Corrects misheard words in NetEase's lyrics", SGKeyLyricsJoinPair));
@@ -34,7 +36,7 @@ SGModSection *SGLyricsSourcesSection(BOOL namingSource) {
     joined.changed = ^(BOOL on) { SGLyricsWordTimingChanged(); };
     SGModRow *starred = SGAppliesAtOnce(SGSwitchRow(@"Fill in censored words", @"Takes starred-out words from another source", SGKeyLyricsFillWords));
     starred.changed = ^(BOOL on) { SGLyricsFillWordsChanged(); };
-    NSMutableArray<SGModRow *> *rows = [NSMutableArray arrayWithObjects:sources, words, joined, starred, imported,
+    NSMutableArray<SGModRow *> *rows = [NSMutableArray arrayWithObjects:personal, sources, priority, words, joined, starred, imported,
         SGNeedsRestart(SGSwitchRow(@"Lyrics for every track", @"Even where Spotify has none", SGKeyLyricsAllTracks)),
         SGSavedLyricsRow(), nil];
     // Spicy Lyrics' terms ask for its credit wherever its lines show (Shared/LyricsSources/SpicyLyrics.m), so the switch

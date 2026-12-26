@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Where the karaoke page gets its lines and its clock. The color-lyrics body is copied as it passes
 // the same URLSession delegates AdBlock/AdNetwork.x reads, untouched, and kept per track, since the
 // page may open long after the request finished. The clock is SPTEsperantoPlayer's state, asked for on
@@ -12,6 +13,10 @@
 #import "Shared/LockScreenLyrics/LockScreenLyrics.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/LyricsLibrary/SGLibraryModel.h"
+#import "Shared/LyricsLibrary/SGLibraryOriginal.h"
+#import "Shared/LyricsLibrary/SGLibraryStore.h"
+#import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/PlayerVoice.h"
@@ -205,11 +210,55 @@ BOOL SGKaraokeLooking(NSString *trackID) {
     return trackID && ([sg_looking containsObject:trackID] || ([trackID isEqualToString:sg_video] && [sg_looking containsObject:sg_videoSong]));
 }
 
+static void saveOffline(NSString *track, NSArray<SGKaraokeLine *> *lines) {
+    SPTPlayerTrack *playing = playerState().track;
+    if (!SGLibraryTrackID(track) || ![idOf(playing) isEqual:track] || !lines.count ||
+        !playing.trackTitle.length || !playing.artistName.length) return;
+    NSString *source = SGLyricsCreditFor(track) ?: @"Spotify";
+    NSString *sourceKey = SGLyricsChosenSource(track);
+    NSMutableDictionary *song = [@{@"trackId": track, @"uri": [@"spotify:track:" stringByAppendingString:track],
+        @"title": playing.trackTitle, @"artists": @[playing.artistName]} mutableCopy];
+    SGLyricsResult *kept = SGLyricsKeptAnswer(track);
+    if (sourceKey && ([SGLyricsProviderFor(sourceKey).name isEqual:source] || (kept.picked && [kept.provider isEqual:source])))
+        song[@"sourceKey"] = sourceKey;
+    NSDictionary *original = SGLibraryOriginalFromLines(song, lines, source);
+    if (!SGLibraryHasNamedLyrics(original)) return;
+    dispatch_async(SGLibraryQueue(), ^{
+        SGLibraryStore *store = SGLibraryLocalStore();
+        NSDictionary *existing = [store track:track error:nil];
+        if ([original isEqual:existing]) return;
+        if ([existing[@"status"] isEqual:@"translated"]) {
+            // Imported translations are attached to their exact source. Keep them when another source plays.
+            NSDictionary *merged = SGLibraryMerge(existing, original, nil);
+            if (!merged || [existing isEqual:merged] || ![store save:merged error:nil]) return;
+        } else if ([existing[@"sourceKey"] length] && ![original[@"sourceKey"] length]) {
+            return;
+        } else if (!original[@"sourceKey"] && SGLibraryHasNamedLyrics(existing) &&
+            SGKaraokeLinesTiming(SGLibraryKaraokeLines(existing)) < SGKaraokeLinesTiming(lines)) {
+            return;
+        } else if (![store save:original error:nil]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:SGLibraryDidChange object:track];
+        });
+    });
+}
+
 // Main queue only. Past kKeptTracks the track used least recently goes, but never the track playing, the one up
 // next or one still being asked for (sg_lyrics.spare); what goes is no longer requested, so it can be asked for again.
 static void keep(NSString *track, NSArray<SGKaraokeLine *> *lines) {
+    NSString *choice = SGLyricsChosenSource(track);
+    if (SGMode(choice) == SGSourceDisabled) lines = @[];
+    if (SGMode(choice) == SGSourcePersonal) lines = SGPersonalResult(track, choice).karaokeLines ?: @[];
+    BOOL custom = !choice && SGImportedLyricsLinkFor(track) != nil;
+    if (custom) {
+        SGLyricsResult *manual=SGImportedLRCFor(track,nil,nil);
+        if (manual.karaokeLines.count) { lines=manual.karaokeLines; SGLyricsSetCredit(track,manual.provider); }
+    }
     sg_lyrics[track] = SGKaraokeInTimeOrder(lines);
-    if (lines.count) translate(track);
+    if (lines.count) {
+        if (SGRedesignedUI() && !custom && SGMode(choice) != SGSourcePersonal && SGMode(choice) != SGSourceDisabled) saveOffline(track, sg_lyrics[track]);
+        translate(track);
+    }
     announce(track);
 }
 
@@ -395,8 +444,8 @@ static BOOL requestFromSpotify(NSString *trackID) {
                 id answer = SGLyricsKeptAnswer(trackID);
                 BOOL picked = [answer isKindOfClass:SGLyricsResult.class] && [(SGLyricsResult *)answer picked];
                 if (lines && !picked && !(kept && SGKaraokeLinesTiming(kept) <= SGKaraokeLinesTiming(lines))) {
-                    keep(trackID, lines);
                     SGLyricsSetCredit(trackID, @"Spotify");
+                    keep(trackID, lines);
                     return;
                 }
             }
@@ -481,7 +530,7 @@ static void askSpotifyNext(NSString *trackID) {
 }
 
 // Main queue only.
-void SGKaraokeRequestLyrics(NSString *trackID) {
+static void requestLyricsFromSources(NSString *trackID) {
     if ([trackID isEqualToString:sg_video]) SGKaraokeRequestLyrics(sg_videoSong);
     if (!trackID || sg_lyrics[trackID] || [sg_requested containsObject:trackID]) return;
     NSNumber *nothingAt = sg_nothingAt[trackID];
@@ -489,10 +538,10 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
     // spclient has nothing for a local file, which only the sources can name. A file of the user's own,
     // linked to it or matching its names, comes before every source.
     BOOL local = SGLocalFileIs(trackID);
-    SGLyricsResult *imported = local ? SGImportedLRCFor(trackID, nil, nil) : nil;
+    SGLyricsResult *imported = local && !SGLyricsChosenSource(trackID) ? SGImportedLRCFor(trackID, nil, nil) : nil;
     if (imported) {
-        keep(trackID, imported.karaokeLines);
         SGLyricsSetCredit(trackID, imported.provider);
+        keep(trackID, imported.karaokeLines);
         return;
     }
     if (!sg_ownSources && !local) {
@@ -518,8 +567,8 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         if (lyrics.karaokeLines) {
             [sg_asking removeObject:trackID];
             [sg_losses removeObjectForKey:trackID];
-            keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
             SGLyricsSetCredit(trackID, lyrics.provider);
+            keep(trackID, lyrics.karaokeLines);   // on the main queue, where the sources answer
             // Plain text is shown while Spotify is asked whether it has the song timed; it has no local file.
             if (local || SGKaraokeLinesTiming(lyrics.karaokeLines) != SGKaraokeTimingNone) return;
         } else if (local) {
@@ -563,6 +612,54 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
     }
 }
 
+void SGKaraokeRequestLyrics(NSString *trackID) {
+    if (!trackID || sg_lyrics[trackID] || [sg_requested containsObject:trackID]) return;
+    NSString *manualChoice = SGLyricsChosenSource(trackID);
+    if (SGMode(manualChoice) == SGSourceDisabled) { keep(trackID, @[]); return; }
+    if (SGMode(manualChoice) == SGSourcePersonal) {
+        SGLyricsResult *own = SGPersonalResult(trackID, manualChoice);
+        if (own) { SGLyricsSetCredit(trackID,own.provider); keep(trackID,own.karaokeLines); return; }
+    }
+    if (!manualChoice && SGImportedLyricsLinkFor(trackID)) {
+        SGLyricsResult *manual=SGImportedLRCFor(trackID,nil,nil);
+        if (manual.karaokeLines.count) { SGLyricsSetCredit(trackID,manual.provider); keep(trackID,manual.karaokeLines); return; }
+    }
+    if (!SGRedesignedUI() || !SGLibraryTrackID(trackID)) {
+        requestLyricsFromSources(trackID);
+        return;
+    }
+    [sg_requested addObject:trackID];
+    [sg_asking addObject:trackID];
+    [sg_looking addObject:trackID];
+    dispatch_async(SGLibraryQueue(), ^{
+        NSDictionary *record = [SGLibraryLocalStore() track:trackID error:nil];
+        NSArray *lines = SGLibraryHasNamedLyrics(record) ? SGLibraryTranslationLines(record, NULL) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [sg_requested removeObject:trackID];
+            [sg_asking removeObject:trackID];
+            [sg_looking removeObject:trackID];
+            if (sg_lyrics[trackID]) return;
+            NSString *chosen = SGLyricsChosenSource(trackID);
+            if (lines.count && ((!chosen && !record[@"sourceKey"]) || [record[@"sourceKey"] isEqual:chosen])) {
+                SGLyricsSetCredit(trackID, record[@"source"]);
+                keep(trackID, lines);
+            } else if (lines.count && sg_ownSources) {
+                [sg_requested addObject:trackID];
+                [sg_looking addObject:trackID];
+                SGLyricsFetch(trackID, ^(SGLyricsResult *result) {
+                    [sg_looking removeObject:trackID];
+                    if (sg_lyrics[trackID]) return;
+                    SGLyricsSetCredit(trackID, result.karaokeLines.count ? result.provider : record[@"source"]);
+                    keep(trackID, result.karaokeLines.count ? result.karaokeLines : lines);
+                });
+            } else if (lines.count) {
+                SGLyricsSetCredit(trackID, record[@"source"]);
+                keep(trackID, lines);
+            } else requestLyricsFromSources(trackID);
+        });
+    });
+}
+
 id SGKaraokePlayer(void) {
     return sg_player;
 }
@@ -573,6 +670,11 @@ static SPTPlayerState *playerState(void) {
 }
 
 // Neither names a song while the DJ speaks in its place (PlayerVoice.h).
+NSString *SGKaraokeCollectionContext(void) {
+    NSString *context = SGURIString(playerState().contextURI);
+    return [context hasPrefix:@"spotify:user:"] && [context hasSuffix:@":collection"] ? context : nil;
+}
+
 NSString *SGKaraokePlayingTrack(void) {
     return SGPlayerVoice() ? nil : idOf(playerState().track);
 }
@@ -776,6 +878,12 @@ static void seen(SPTPlayerState *state) {
     noteVideo(track, trackID);
     if (!renamed) prefetch(track, trackID, state);
     else if (sg_ownSources && !SGLocalFileIs(trackID)) SGLyricsPlaying(trackID, track);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!SGRedesignedUI() || !SGLibraryTrackID(trackID) || !SGLyricsEnabled()) return;
+        NSArray *cached = SGKaraokeLinesForTrack(trackID);
+        if (cached.count && !SGImportedLRCLinkedTo(trackID)) saveOffline(trackID, cached);
+        else if (!cached.count) SGKaraokeRequestLyrics(trackID);
+    });
 }
 
 // The -state hook runs only when something asks the player, which nothing may do with the app in the
@@ -913,7 +1021,7 @@ static void askForPlaying(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:SGImportedLRCDidChangeNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {
         for (NSString *track in [sg_requested setByAddingObjectsFromArray:sg_lyrics.allKeys]) {
-            if (!SGLocalFileIs(track) || [sg_looking containsObject:track]) continue;
+            if (!SGLocalFileIs(track) && ![track isEqual:SGKaraokePlayingTrack()]) continue;
             [sg_lyrics removeObjectForKey:track];
             [sg_requested removeObject:track];
             [sg_asking removeObject:track];
@@ -921,7 +1029,7 @@ static void askForPlaying(void) {
             [sg_pauses removeObjectForKey:track];
         }
         NSString *playing = SGKaraokePlayingTrack();
-        if (!SGLocalFileIs(playing)) return;
+        if (!playing.length) return;
         SGKaraokeRequestLyrics(playing);
         announce(playing);
     }];

@@ -30,7 +30,7 @@ static BOOL headTracking(void) {
 
 static NSString *learnedValue(void) {
     BOOL nod = SGInt(SGKeyHeadNod, 0) > 0, shake = SGInt(SGKeyHeadShake, 0) > 0;
-    return nod && shake ? @"Learned" : nod ? @"Nod learned" : shake ? @"Shake learned" : @"";
+    return nod && shake ? SGL(@"Learned") : nod ? SGL(@"Nod learned") : shake ? SGL(@"Shake learned") : @"";
 }
 
 static BOOL anythingLearned(void) {
@@ -89,12 +89,12 @@ UIViewController *SGHeadGesturesSettingsPage(void) {
     SGModRow *tryRow = SGStatActionRow(@"Try it", @"Listens after the tone and says what it picked up", ^NSString *{ return tried; }, ^{
         if (trying || !headTracking()) return;
         trying = YES;
-        tried = @"Listening…";
+        tried = SGL(@"Listening…");
         [page.tableView reloadData];
         SGHeadGesturesCue(SGHeadCueReady);
         SGHeadGesturesTry(kTrySeconds, ^(SGHeadGesture gesture, BOOL heard) {
             trying = NO;
-            tried = gesture == SGHeadGestureDoubleNod ? @"Nod twice" : gesture == SGHeadGestureShake ? @"Head shake" : heard ? @"Nothing" : @"No motion";
+            tried = gesture == SGHeadGestureDoubleNod ? @"Nod twice" : gesture == SGHeadGestureShake ? SGL(@"Head shake") : heard ? @"Nothing" : SGL(@"No motion");
             SGHeadGesturesCue(gesture != SGHeadGestureNone ? SGHeadCueWorked : SGHeadCueFailed);
             NSString *spoken = gesture != SGHeadGestureNone ? [NSString stringWithFormat:SGL(@"Picked up: %@"), SGL(tried)]
                              : heard ? SGL(@"Picked up nothing. Try a bigger move, or raise Sensitivity.")
@@ -108,7 +108,7 @@ UIViewController *SGHeadGesturesSettingsPage(void) {
     forgetRow.visible = ^BOOL { return anythingLearned(); };
     for (SGModRow *row in @[nodAction, shakeAction, chime, teach, sensitivity, tryRow, forgetRow]) row.waitsOn = SGKeyHeadGestures;
 
-    SGModPage *shown = [[SGModPage alloc] initWithTitle:@"AirPods gestures" intro:nil sections:@[
+    SGModPage *shown = [[SGModPage alloc] initWithTitle:SGL(@"AirPods gestures") intro:nil sections:@[
         SGSection(nil, @[SGWithSymbol(toggle, @"airpods.pro")]),
         SGNotedSection(@"Gestures", @[nodAction, shakeAction, chime],
             @"Needs AirPods Pro, AirPods Max, AirPods 3 or later, or some Beats. iOS asks once for Motion & Fitness access."),

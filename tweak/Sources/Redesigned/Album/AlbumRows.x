@@ -43,6 +43,7 @@
 // which also asks for a pass: Spotify can show a cached row again at the same size without one, and the last
 // row's state would stay on it.
 #import "Core/SGCore.h"
+#import "Redesigned/Playlist/SGRSwipe.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Album.h"
 
@@ -87,7 +88,7 @@ static void applyHairline(UIView *row, UIView *cell, CGFloat inset, CGFloat end)
 
 static BOOL hidesCredits(void) {
     static NSInteger on = -1;
-    if (on < 0) on = SGEnabled(SGRKeyAlbumHideTrackArtists);
+    if (on < 0) on = SGFlag(SGRKeyAlbumHideTrackArtists, NO);
     return on;
 }
 
@@ -567,7 +568,7 @@ static BOOL isTrackContent(UIView *content) {
     UICollectionViewCell *cell = (UICollectionViewCell *)self;
     if (!isTrackContent(cell.contentView.subviews.firstObject)) return;
     UIView *page = SGRAlbumPageOf(cell);
-    if (page) applyRow(cell, page);
+    if (page) { SGRSwipeWatch(cell); applyRow(cell, page); }
 }
 
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {

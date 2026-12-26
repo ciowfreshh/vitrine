@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: synatify-r17-build
+  group: synatify-r17-integration
   cancel-in-progress: true
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
         with:
@@ -67,6 +68,44 @@ jobs:
         with:
           path: vendor/taglib-ios
           key: ${{ steps.taglibkey.outputs.key }}
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          ref: cdc3404953920f96877a4701ed083f64616d7d4c
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+      - name: Include language tables and host resource reader
+        run: |
+          set -euo pipefail
+          cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
+          python3 scripts/synatify-language.py
+      - name: Verify layers, preferences, traps and language tables
+        run: |
+          set -euo pipefail
+          if ! scripts/check.sh sources > "$RUNNER_TEMP/checks.log" 2>&1; then
+            grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+            exit 1
+          fi
+          grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
+      - name: Test lyrics, archive round trips, gestures and playback
+        if: ${{ !cancelled() }}
+        run: bash harness/r17/check.sh
+      - name: Validate all changed sources against the iPhone SDK
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export CLANG="$(dirname "$(xcrun --sdk iphoneos --find clang)")"
+          substrate="$(find theos -name CydiaSubstrate.framework -print -quit)"
+          test -n "$substrate"
+          export FRAMEWORKS="$(dirname "$substrate")"
+          export CHECKS="$RUNNER_TEMP/r17-sdk"
+          mkdir -p "$CHECKS"
+          git diff --name-only a30f29636051bc702cd21a977cba174a456f2650 HEAD -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
+          echo tweak/Sources/Shared/Flags/SGFlagList.m >> "$CHECKS/list"
+          wc -l "$CHECKS/list"
+          xargs -P 4 -n 1 bash harness/r17/sdk.sh < "$CHECKS/list"
       - name: Build Live Activity, App Intents and groups library
         run: |
           set -euo pipefail
@@ -82,3 +121,35 @@ jobs:
           command -v gmake
           command -v dpkg-deb
           test -x "$(brew --prefix openssl@3)/bin/openssl"
+      - name: Compile and package the arm64 modules
+        run: |
+          set -euo pipefail
+          env -u MAKELEVEL gmake -C tweak -k -j4 package SG_DRIVER=0 SG_FLAG_RESOURCE=1
+          cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
+          env -u MAKELEVEL gmake -C addons/haptics package THEOS_PACKAGE_SCHEME=rootless SG_FLAG_RESOURCE=1
+          cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
+          cp vendor/taglib-src/COPYING.MPL out/components/TagLib-LICENSE.txt || cp vendor/taglib-src/COPYING.LGPL out/components/TagLib-LICENSE.txt
+          dpkg-deb -x out/components/Vitrine.deb "$RUNNER_TEMP/r17-check"
+          dylib="$(find "$RUNNER_TEMP/r17-check" -name spotifyglass.dylib -print -quit)"
+          test -n "$dylib"
+          xcrun lipo "$dylib" -verify_arch arm64
+          strings -a "$dylib" > "$RUNNER_TEMP/strings"
+          for tag in 'Synatify R17' 'SGPersonalLibrary' 'SGRSongSwipe' 'SGChatGPTAccount' 'SGMusicShelf' 'SGRLyricsControlsLockView' 'spotifyglass.redesign.player.savedRouteIcons' 'synatify.experiment.'; do
+            grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
+          done
+          (cd out && zip -qr components.zip components)
+          unzip -tq out/components.zip
+          shasum -a 256 out/components.zip
+      - name: Encrypt compiled modules for private assembly
+        run: |
+          set -euo pipefail
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER \
+            -in out/components.zip -out out/components.zip.cms harness/r17/recipient.pem
+          shasum -a 256 out/components.zip.cms
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Synatify_R17_components_encrypted
+          path: out/components.zip.cms
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

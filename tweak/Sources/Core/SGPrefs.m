@@ -54,6 +54,7 @@ void SGPrefsWriteUnmemoized(void (^write)(void)) {
 }
 
 BOOL SGFlag(NSString *key, BOOL fallback) {
+    if ([key isEqualToString:@"spotifyglass.adblock.premium"]) return NO;
     id value = storedScalar(key);
     if (value) return [value boolValue];
     return fallback && ![storedScalar(SGKeyStock) boolValue];
@@ -187,6 +188,11 @@ BOOL SGPrefsKeyIsInstallState(NSString *key) {
         // The phone's own, whoever is signed in.
         NSArray<NSString *> *phones = @[
             // Counters and what they add up.
+            // Device-specific file references, route identifiers and cached menu titles.
+            @"spotifyglass.redesign.player.menuCatalogR8", @"spotifyglass.redesign.player.savedRouteIcons",
+            @"spotifyglass.localFiles.staticArtwork", @"spotifyglass.localFiles.defaultProfile",
+            @"spotifyglass.localFiles.identityAliases", @"spotifyglass.localFiles.videoArtwork",
+            @"spotifyglass.lyrics.sourceByTrack", @"spotifyglass.synatify.preferences.r16",
             @"spotifyglass.adblock.counts", @"spotifyglass.privacy.counts",
             @"spotifyglass.sponsorblock.skipCount", @"spotifyglass.sponsorblock.timeSaved",
             @"spotifyglass.trimSilence.saved",

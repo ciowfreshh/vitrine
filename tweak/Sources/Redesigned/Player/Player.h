@@ -47,6 +47,10 @@
 
 // What is behind the player, chosen on the Player page (PlayerSettings.m).
 // SGRKeyPlayerMotion is the switch the choice replaced: until a choice is stored, it picks Still or Colors.
+#define SGRKeyKeepMenu @"spotifyglass.redesign.player.keepMenu"
+#define SGRKeyHideMissing @"spotifyglass.redesign.player.hideMissingMotion"
+#define SGRKeyFallback @"spotifyglass.redesign.player.motionFallback"
+#define SGRKeyShareMode @"spotifyglass.redesign.player.lyricsShareMode"
 #define SGRKeyPlayerBackground @"spotifyglass.redesign.player.background"
 #define SGRKeyPlayerMotion @"spotifyglass.redesign.player.movingBackground"
 typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
@@ -60,6 +64,8 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
 };
 // Applies at once (SGRPlayerMenuSetBackground).
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
+SGRPlayerBackgroundKind SGREffectiveBackground(void);
+BOOL SGRNoMotionForCurrentTrack(void);
 // The names of the choices, in order.
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 // A small drawing of one, filling `size`, into the current context.
@@ -136,6 +142,9 @@ void SGRPlayerSetCoverHidden(BOOL hidden);
 #pragma mark - the lyrics in the player (PlayerLyrics.x)
 
 BOOL SGRPlayerLyricsAvailable(void);
+BOOL SGRPlayerLyricsCanOpen(void);
+// Whether the playing track has none: its grace is over and nothing is looking for them any more.
+void SGRPlayerAppleMiniConnectIn(UIView *bar);
 BOOL SGRPlayerLyricsOpen(void);
 // The listener touched the player: lyrics that the DJ's words put away do not come back with the song.
 void SGRPlayerLyricsStayAway(void);
@@ -152,6 +161,7 @@ BOOL SGRPlayerLyricsThumbShown(void);
 BOOL SGRPlayerLyricsFadeView(UIView *view, BOOL fits);
 // Shows them, or puts the cover back; does nothing when there are none to show.
 void SGRPlayerToggleLyrics(void);
+void SGRPlayerToggleLyricsLock(void);
 // Called by PlayerLyrics.x whenever either of those two changed, so the footer's lyrics glyph follows
 // (PlayerFooter.x). It returns at once when nothing changed.
 void SGRPlayerLyricsChanged(void);
@@ -189,9 +199,14 @@ static inline Class SGRDJClass(NSString *name) {
 #define SGRKeyLyricsAutoHide @"spotifyglass.redesign.lyrics.autoHide"
 typedef NS_ENUM(NSInteger, SGRLyricsHide) { SGRLyricsHideOff, SGRLyricsHideAll, SGRLyricsHideControls };
 SGRLyricsHide SGRLyricsHideMode(void);
-@class SGModRow;
+@class SGModRow, SGModSection;
 // The Lyrics page's choice of it (PlayerSettings.m).
 SGModRow *SGRLyricsHideRow(void);
+SGModSection *SGRLyricsControlsLockSection(void);
+SGModSection *SGRLandscapeLyricsSection(void);
+extern NSString *const SGRKeyLandscapeCenteredCover, *const SGRKeyLandscapeKeepTitle,
+    *const SGRKeyLandscapeKeepArtist, *const SGRKeyLandscapeKeepClose, *const SGRKeyLandscapeKeepPlayback,
+    *const SGRKeyLandscapeKeepExtras;
 
 // A volume slider under the controls (PlayerVolume.m): this iPhone's, or the Connect device's.
 // On until switched off. Placed by the footer's layout, between the controls (`controls`) and the footer row
@@ -302,6 +317,7 @@ void SGRPlayerMotionCoverLaidOut(void);
 BOOL SGRPlayerMotionShowing(void);
 // Lets the playing track's clip go, and looks it up again when the background is now Animated. For the ⋯ menu's
 // switches, after they store the background.
+void SGRPlayerEnsureMotion(void);
 void SGRPlayerMotionFollowBackground(void);
 // A view of its own playing that clip, drawn as the player draws it (its foot, the blur under the controls),
 // for the Player page's showcase. It plays only in a window, like the player's. While the player has no clip

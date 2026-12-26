@@ -28,6 +28,7 @@
 #import "Shared/LockScreenLyrics/SGLyricsClip.h"
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 
 // How far a clip's width over height may be from its key's and still be taken as it is.
 static const CGFloat kSameShape = 0.02;
@@ -50,6 +51,7 @@ static const CGFloat kSameShape = 0.02;
 static NSString *sg_uri;       // the track walked last, and when it came
 static CFAbsoluteTime sg_changedAt;
 static NSString *sg_title;
+static BOOL sg_localTrack;
 static NSString *sg_picture;   // the picture the track names, for the cover's clip
 static BOOL sg_coverWanted;    // the track has no moving artwork, so its cover's clip shows
 static SGLockClip *sg_shown;   // the clip handed over, nil for none, and the title it is for
@@ -337,6 +339,7 @@ static void showCover(void) {
             sg_coverWanted = NO;
             NSDictionary *metadata = [state.track.metadata isKindOfClass:NSDictionary.class] ? state.track.metadata : nil;
             sg_title = state.track.trackTitle;
+            sg_localTrack=SGLocalFileIs(uri);
             sg_picture = pictureOf(state.track, metadata);
             sg_choice = SGLockScreenArtwork();
             if (!motionOn(sg_choice)) {

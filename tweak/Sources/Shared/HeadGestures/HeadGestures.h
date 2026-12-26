@@ -61,6 +61,7 @@ void SGHeadGesturesCue(SGHeadCue cue);
 // nod's Like, and the Like shortcut's (Shared/LiveActivity). NO when what plays is no track or the platform
 // was not reached yet. Spotify's toast shows only with Spotify in front.
 BOOL SGLikePlayingTrack(void);
+BOOL SGSaveTrackURI(NSString *uri, BOOL remove);
 
 // From the switch, the sensitivity, the actions and learning: listens or stops, and reads the thresholds again.
 void SGHeadGesturesSettingsChanged(void);

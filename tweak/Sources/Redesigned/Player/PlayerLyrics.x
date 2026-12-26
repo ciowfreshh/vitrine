@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // Player redesign: the lyrics come to the player itself, the way the Music app shows them. The player
 // is one screen and does not scroll (PlayerScroll.x), so the footer's lyrics glyph is the only way to
 // them: it shrinks the cover into a thumbnail at the top of the artwork band, lifts the track's title
@@ -46,6 +47,7 @@
 #import "Shared/Player/PlayerVoice.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 #import "Player.h"
+#import "SGRLyricsControlsLock.h"
 
 static const CGFloat kThumbSide = 72;          // the cover once the lyrics are up
 static const CGFloat kThumbGap = 11;           // between the thumbnail and the title beside it
@@ -84,6 +86,8 @@ static BOOL sg_alone;                       // the lines have the player to them
 static BOOL sg_touching;                    // a finger is on the player, which holds the clock (SGRPlayerTouchWatcher)
 static NSTimer *sg_rest;
 static __weak UIGestureRecognizer *sg_wake; // on the player, on while alone: the tap that brings the controls back
+static SGRLyricsControlMode sg_appliedControlMode = SGRLyricsControlsAutomatic;
+static void applyControlLock(BOOL animated);
 static BOOL sg_thumbKeptHidden;             // hidden by PlayerMorph while a stand-in cover flies to/from it
 static BOOL sg_playerVisible;               // YES while the player view controller is presented on screen
 static BOOL sg_closedLeaving;               // the lines were put away as the player began to leave
@@ -97,7 +101,7 @@ SGRLyricsHide SGRLyricsHideMode(void) {
 // Alone, the lines leave the header row, the thumbnail and the title row where they are, the way the Music
 // app keeps its title over the lyrics.
 static BOOL keepsTitle(void) {
-    return SGRLyricsHideMode() == SGRLyricsHideControls;
+    return SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored()) && SGRLyricsHideMode() == SGRLyricsHideControls;
 }
 
 static BOOL keepsLyricsOnMinimize(void) {
@@ -113,6 +117,7 @@ static BOOL keepsLyricsOnMinimize(void) {
 @property (nonatomic, readonly) UIImageView *cover;
 @property (nonatomic, readonly) UIView *stage;       // holds the lines' view alone
 @property (nonatomic, readonly) SGRKaraokeView *lyrics;
+@property (nonatomic, readonly) SGRLyricsControlsLockView *lockTarget;
 - (void)hideCoverList:(UIView *)list;
 - (void)hideSmallCover:(UIView *)cover;
 - (void)restoreCovers;
@@ -122,6 +127,7 @@ static BOOL keepsLyricsOnMinimize(void) {
     UIView *_thumb, *_stage;
     UIImageView *_cover;
     SGRKaraokeView *_lyrics;
+    SGRLyricsControlsLockView *_lockTarget;
     __weak UIView *_hiddenCoverList;
     __weak UIView *_hiddenSmallCover;
     CGFloat _coverListAlpha;
@@ -144,6 +150,14 @@ static BOOL keepsLyricsOnMinimize(void) {
     _stage = [[UIView alloc] initWithFrame:CGRectZero];
     [self addSubview:_stage];
     [self addSubview:_thumb];
+    _lockTarget = [[SGRLyricsControlsLockView alloc] initWithFrame:CGRectZero];
+    _lockTarget.hidden = YES;
+    __weak SGRPlayerLyricsOverlay *weakSelf = self;
+    _lockTarget.activated = ^{
+        if (!sg_open || sg_moving || weakSelf.superview != sg_host) return;
+        SGRLyricsControlToggle(sg_alone);
+    };
+    [self addSubview:_lockTarget];
     return self;
 }
 
@@ -187,6 +201,7 @@ static BOOL keepsLyricsOnMinimize(void) {
 - (UIView *)thumb { return _thumb; }
 - (UIImageView *)cover { return _cover; }
 - (UIView *)stage { return _stage; }
+- (SGRLyricsControlsLockView *)lockTarget { return _lockTarget; }
 
 // The lines seek when they are tapped and the thumbnail brings the player back, so everywhere else the
 // overlay would only swallow touches: a view that takes them does, even with nothing on it.
@@ -212,7 +227,8 @@ static BOOL keepsLyricsOnMinimize(void) {
         _lyrics = [[SGRKaraokeView alloc] initWithFrame:_stage.bounds];
         _lyrics.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         // Sing's mic stays while the lines are on their own, moving down with them (setAlone).
-        _lyrics.keepsSing = YES;
+        _lyrics.keepsSing = SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored());
+        _lyrics.showsEmptyState=YES;
         _lyrics.pausesWhenPlayerClosed = YES;
     }
     if (_lyrics.superview != _stage) [_stage addSubview:_lyrics];
@@ -374,6 +390,10 @@ BOOL SGRPlayerLyricsAvailable(void) {
     return track != nil && SGKaraokeLinesForTrack(track) != nil;
 }
 
+BOOL SGRPlayerLyricsCanOpen(void) {
+    NSString *uri=SGURIString(SGPlayerState().track.URI);
+    return SGRPlayerLyricsAvailable() || SGLocalFileIs(uri) || [uri hasPrefix:@"spotify:track:"];
+}
 BOOL SGRPlayerLyricsOpen(void) {
     return sg_open;
 }
@@ -452,6 +472,13 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     SGRPlayerShadeCover(plate);
     plate.hidden = l.small != nil;   // Spotify's small cover has no shadow
     overlay.thumb.accessibilityLabel = l.small ? SGL(@"Show the video") : SGL(@"Show the player");
+    // Keep the control attached to the corner as the full stage rotates.
+    if (overlay.lockTarget.hidden == sg_open) overlay.lockTarget.hidden = !sg_open;
+    if (sg_open) {
+        CGRect target = SGRLyricsLockTargetRect(stage);
+        if (!CGRectEqualToRect(overlay.lockTarget.frame, target)) overlay.lockTarget.frame = target;
+        stage = SGRLyricsLockContentRect(stage);
+    }
     overlay.stage.bounds = (CGRect){CGPointZero, stage.size};
     overlay.stage.center = CGPointMake(CGRectGetMidX(stage), CGRectGetMidY(stage));
     overlay.lyrics.anchor = l.anchor - CGRectGetMinY(l.stage);
@@ -593,6 +620,7 @@ BOOL SGRPlayerCoveredBySheet(void) {
 // Whether the clock runs: the lines up with the controls and not under the landscape player, the song playing with the
 // app in front, no finger on the player and VoiceOver off (which keeps the controls up, and starts the clock again when it goes).
 static BOOL mayCount(void) {
+    if (!sg_open || !SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) return NO;
     SPTPlayerState *state = SGPlayerState();
     UIView *host = sg_host;
     return sg_playerVisible && SGRLyricsHideMode() != SGRLyricsHideOff && sg_open && !sg_alone && !sg_touching && host.window && !SGRCoveredByWindow(host) && state && !state.isPaused
@@ -693,12 +721,14 @@ static void restartRest(void) {
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
     SGRKaraokeView *lines = overlay.lyrics;
     for (UIView *v = touch.view; v; v = v.superview) {
+        if ([v isKindOfClass:SGRLyricsControlsLockView.class]) return NO;
         if ([v isKindOfClass:SGRSingButton.class]) return NO;
         if (v == lines) return ![lines tapSeeksAt:[touch locationInView:lines]];
     }
     return YES;
 }
 - (void)sgr_woke {
+    if (!SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) return;
     setAlone(NO, YES);
     restartRest();
 }
@@ -713,14 +743,19 @@ static void setAlone(BOOL alone, BOOL animated) {
     if (alone && !l.ok) return;
     sg_alone = alone;
     SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
+    BOOL automatic = SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored());
+    overlay.lyrics.keepsSing = automatic;
     CGFloat seeksBelow = 0, seeksAbove = 0;
     if (alone) {
         [sg_rest invalidate];
         sg_rest = nil;
-        CGRect stage = l.stage;
+        CGRect stage = SGRLyricsLockContentRect(l.stage);
         l.stage = aloneStage(host, l);
-        seeksBelow = CGRectGetMinY(stage) - CGRectGetMinY(l.stage);
-        seeksAbove = CGRectGetMaxY(stage) - CGRectGetMinY(l.stage);
+        if (automatic) {
+            CGRect inner = SGRLyricsLockContentRect(l.stage);
+            seeksBelow = CGRectGetMinY(stage) - CGRectGetMinY(inner);
+            seeksAbove = CGRectGetMaxY(stage) - CGRectGetMinY(inner);
+        }
     }
     // Alone, the lines seek only where they reached with the controls up. Coming back, nowhere until a turn of
     // the run loop later, then all the way: the tap that brought the controls back is still being handed round,
@@ -747,7 +782,7 @@ static void setAlone(BOOL alone, BOOL animated) {
         if (overlay.superview) overlay.lyrics.extrasHidden = alone;
         fadeControls(alone);
     };
-    sg_wake.enabled = alone;
+    sg_wake.enabled = alone && automatic;
     if (animated) {
         SGRAnimateLayout(host, move, nil);
         // Going, the controls take their time, since nobody waits on them; coming back at a touch, they answer at
@@ -758,6 +793,32 @@ static void setAlone(BOOL alone, BOOL animated) {
         fade();
     }
     SGLog(@"redesign player: the lines %@", alone ? @"on their own" : @"with the controls");
+}
+
+// Apply a saved lock after the opening transition, after a gesture/setting, and
+// after an accessibility or application lifecycle change. Automatic inputs use
+// their own callbacks; they never get to undo a manual lock.
+static void applyControlLock(BOOL animated) {
+    if (!sg_open || sg_moving) return;
+    SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
+    if (!overlay.superview) return;
+    SGRLyricsControlMode mode = SGRLyricsControlModeStored();
+    BOOL automatic = SGRLyricsControlsUseAutomatic(mode);
+    BOOL forceVisible = UIAccessibilityIsVoiceOverRunning() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
+    BOOL changed = mode != sg_appliedControlMode;
+    BOOL desired = SGRLyricsControlsShouldHide(mode, changed && automatic ? NO : sg_alone, forceVisible);
+    [sg_rest invalidate];
+    sg_rest = nil;
+    // The previous automatic mode may have kept the title visible and limited the
+    // seek band. Restore it before entering the full manual hidden state.
+    if (changed && sg_alone && desired) setAlone(NO, NO);
+    sg_appliedControlMode = mode;
+    overlay.lyrics.keepsSing = automatic;
+    if (desired != sg_alone) setAlone(desired, animated);
+    sg_wake.enabled = sg_alone && automatic;
+    [overlay.lockTarget refresh];
+    if (automatic && !forceVisible) restartRest();
 }
 
 static void setOpen(BOOL open, BOOL animated) {
@@ -774,7 +835,11 @@ static void setOpen(BOOL open, BOOL animated) {
     }
     sg_returns = NO;
     NSUInteger transition = ++sg_lyricsTransition;
-    if (!open) setAlone(NO, NO);
+    if (!open) {
+        setAlone(NO, NO);
+        sg_wake.enabled = NO;
+        sg_appliedControlMode = SGRLyricsControlsAutomatic;
+    }
     else if (host.window) sg_playerVisible = YES;
     BOOL styled = SGRPlayerSkinShowing();   // it goes with this change as the lyrics open, and comes with it as they close
     sg_open = open;
@@ -820,7 +885,10 @@ static void setOpen(BOOL open, BOOL animated) {
         // Once a drag, as it starts: the lines resize then and not again under the finger. Scrolling on hides,
         // not under VoiceOver, which keeps the controls up, nor under a sheet; scrolling back brings them back.
         if (!overlay.lyrics.browsingBegan) {
+            __weak SGRLyricsControlsLockView *target = overlay.lockTarget;
             overlay.lyrics.browsingBegan = ^(BOOL onward) {
+                [target revealIndicator];
+                if (!SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) return;
                 if (!onward) setAlone(NO, YES);
                 else if (!UIAccessibilityIsVoiceOverRunning() && !SGRPlayerCoveredBySheet()) setAlone(YES, YES);
             };
@@ -860,7 +928,7 @@ static void setOpen(BOOL open, BOOL animated) {
         sg_moving = NO;
         // The video, its chip and the small cover have left VoiceOver's reach, or are back in it.
         if (l.small) UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
-        if (open) return;
+        if (open) { applyControlLock(NO); return; }
         if (styled) [UIView performWithoutAnimation:^{ placeTitleRow(l); }];
         [overlay restoreCovers];
         [overlay removeFromSuperview];
@@ -898,8 +966,12 @@ static void setOpen(BOOL open, BOOL animated) {
           -l.lift, l.shift, l.stage.size.width, l.stage.size.height);
 }
 
+void SGRPlayerToggleLyricsLock(void) {
+    if (sg_open && !sg_moving && sg_host.window && !coveredBySheet()) SGRLyricsControlToggle(sg_alone);
+}
+
 void SGRPlayerToggleLyrics(void) {
-    if (!sg_open && !SGRPlayerLyricsAvailable()) return;
+    if (!sg_open && !SGRPlayerLyricsCanOpen()) return;
     setOpen(!sg_open, YES);
 }
 
@@ -936,10 +1008,12 @@ static void replace(void) {
     if (!overlay.superview) return;
     if (overlay.superview == host && host.subviews.lastObject != overlay) [host bringSubviewToFront:overlay];
     if (sg_alone) {
-        CGRect stage = l.stage;
+        CGRect stage = SGRLyricsLockContentRect(l.stage);
         l.stage = aloneStage(host, l);
-        overlay.lyrics.seeksBelow = CGRectGetMinY(stage) - CGRectGetMinY(l.stage);
-        overlay.lyrics.seeksAbove = CGRectGetMaxY(stage) - CGRectGetMinY(l.stage);
+        CGRect inner = SGRLyricsLockContentRect(l.stage);
+        BOOL automatic = SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored());
+        overlay.lyrics.seeksBelow = automatic ? CGRectGetMinY(stage) - CGRectGetMinY(inner) : 0;
+        overlay.lyrics.seeksAbove = automatic ? CGRectGetMaxY(stage) - CGRectGetMinY(inner) : 0;
         fadeControls(YES);
     }
     place(overlay, host, l);
@@ -1184,7 +1258,7 @@ static void headerUnitLaidOut(UIViewController *unit) {
 
 // The lines go once the grace is over and nothing is looking for the track's own any more.
 - (void)closeIfNone {
-    if (!_graceOver || !(sg_open || sg_returns) || SGPlayerVoice() || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    if (!_graceOver || !(sg_open || sg_returns) || SGPlayerVoice() || SGRPlayerLyricsCanOpen() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
     sg_returns = NO;
     if (!sg_open) return;
     SGLog(@"redesign player: no lyrics for the track that came on, the cover is back");
@@ -1193,13 +1267,15 @@ static void headerUnitLaidOut(UIViewController *unit) {
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     syncAwake();
-    // A pause brings the controls back and keeps them; playing again starts the clock.
-    if (state.isPaused) {
-        setAlone(NO, YES);
-        [sg_rest invalidate];
-        sg_rest = nil;
-    } else if (!sg_rest && !sg_alone) {
-        restartRest();
+    // A pause wakes the automatic controls, but does not undo the user's lock.
+    if (sg_open && SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) {
+        if (state.isPaused) {
+            setAlone(NO, YES);
+            [sg_rest invalidate];
+            sg_rest = nil;
+        } else if (!sg_rest && !sg_alone) {
+            restartRest();
+        }
     }
     NSString *track = SGURIString(state.track.URI);
     if (!track || ([track isEqualToString:_track] && SGPlayerVoice() == _voice)) return;
@@ -1271,7 +1347,8 @@ static SGRPlayerLyricsWatcher *sg_watcher;
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{
-            if (sg_playerVisible) restartRest();
+            applyControlLock(NO);
+            if (sg_playerVisible && SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) restartRest();
             syncAwake();
             // The lyrics button asked again on the way back and twice after, as the lines can land in the meantime;
             // it stayed dimmed after an instrumental heard in the background.
@@ -1295,9 +1372,12 @@ static SGRPlayerLyricsWatcher *sg_watcher;
     // VoiceOver keeps the controls up: turned on, it brings them back.
     [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{
-            setAlone(NO, YES);
-            restartRest();
+            if (SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored())) setAlone(NO, YES);
+            applyControlLock(YES);
         });
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRLyricsControlLockDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        onMain(^{ applyControlLock(YES); });
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:SGRNowPlayingArtworkDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{

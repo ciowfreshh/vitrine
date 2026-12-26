@@ -4,7 +4,7 @@
 #import "Artist.h"
 
 UIViewController *SGRArtistSettingsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Artists" intro:SGRestartNote sections:@[
+    return [[SGModPage alloc] initWithTitle:SGL(@"Artists") intro:SGRestartNote sections:@[
         SGNotedSection(@"Apple Music", @[
             SGRWithLooks(SGSwitchRow(@"Artist logos", @"In place of the name on an artist's page", SGRKeyArtistLogo), SGRMiniatureArtistName, SGRMiniatureArtistLogo),
         ], @"Only the artist's name is sent to Apple Music."),

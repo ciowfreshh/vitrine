@@ -13,6 +13,9 @@
 // The lyrics engine asks for a local file's imported lines before any source (Shared/Lyrics/KaraokeSource.x).
 #import <UIKit/UIKit.h>
 #import "Shared/LyricsSources/LyricsSources.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Local file URI, or a Spotify track's spotify:track: URI -> the name of the file linked to it.
 #define SGKeyImportedLRCLinks @"spotifyglass.localFiles.lrcLinks"
@@ -29,11 +32,17 @@ NSArray<NSString *> *SGImportedLRCFiles(void);
 // no <tt> element or no timed line is refused, with an error to show), linked to `uri` when that is a local
 // file's or a spotify:track: URI. The name it is kept under, nil on a refusal. Main thread.
 NSString *SGImportLRC(NSURL *url, NSString *uri, NSError **error);
+typedef NS_ENUM(NSInteger, SGLocalLyricsPasteMode) { SGLocalLyricsPlain, SGLocalLyricsTimed, SGLocalLyricsHours };
+NSString *SGImportLocalLyricsText(NSString *text, NSString *uri, SGLocalLyricsPasteMode mode, NSError **error);
+void SGLocalFilePresentLyricsEditor(UIViewController *presenter, NSString *uri);
+NSURL *SGLocalLyricsLinkedURL(NSString *uri);
 // Removes the file and any link to it. Main thread.
 BOOL SGDeleteImportedLRC(NSString *name);
-// The file linked to a local file, by its URI or its lyrics key; nil for none and for any Spotify track.
-// Safe from any thread.
+BOOL SGDeleteLinkedLyrics(NSString *uri);
+NSString *SGImportedLRCDisplayName(NSString *name);
+// The file linked to a local or Spotify track, by URI or lyrics key; nil for none. Safe from any thread.
 NSString *SGImportedLRCLinkedTo(NSString *uri);
+SGLyricsResult *SGPersonalParse(NSString *text, NSString *name, NSString **format);
 // The file that is a track's own, by a local file's URI or lyrics key, a Spotify track's id or its URI:
 // linked to it, or naming it by its Spotify id. It parses nothing: the id is looked up in the index as it
 // is, nil before it is first built. Safe from any thread.
@@ -46,3 +55,7 @@ SGLyricsResult *SGImportedLRCFor(NSString *trackID, NSString *title, NSString *a
 extern NSNotificationName const SGImportedLRCDidChangeNotification;
 
 UIViewController *SGImportedLRCPage(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -469,7 +469,7 @@ static void shape(CAShapeLayer *layer, const float *bands, CGFloat width, CGFloa
 static SGRVisualiserView *sg_view;
 
 BOOL SGRPlayerVisualiserShowing(void) {
-    return SGRPlayerBackground() == SGRPlayerBackgroundVisualiser;
+    return SGREffectiveBackground() == SGRPlayerBackgroundVisualiser;
 }
 
 UIView *SGRPlayerVisualiserPreview(void) {
@@ -520,7 +520,8 @@ void SGRPlayerVisualiserUpdate(void) {
 
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
     SGRPlayerBackgroundKind current = SGRPlayerBackground();
-    if (kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundPhoto || kind == current) return;
+    if (!SGRedesignedUI() || kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundPhoto || kind == current) return;
+    if (kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) SGRPlayerEnsureMotion();
     SGSetInt(SGRKeyPlayerBackground, kind);
     if (!SGRedesignedUI()) return;   // picked before the restart that brings the redesign: there is no player of its own yet
     if (kind == SGRPlayerBackgroundAnimated || current == SGRPlayerBackgroundAnimated) SGRPlayerMotionFollowBackground();

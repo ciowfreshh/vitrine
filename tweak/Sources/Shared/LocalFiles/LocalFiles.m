@@ -14,6 +14,39 @@ NSNotificationName const SGLocalFileEditsDidChangeNotification = @"spotifyglass.
 
 static NSDictionary<NSString *, NSDictionary *> *sg_edits;
 static os_unfair_lock sg_lock = OS_UNFAIR_LOCK_INIT;
+static NSString *const kIdentityAliases=@"spotifyglass.localFiles.identityAliases";
+static NSString *encoded(NSString *s) {
+    static NSCharacterSet *unreserved; static dispatch_once_t once;
+    dispatch_once(&once,^{unreserved=[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];});
+    return [[(s?:@"") stringByAddingPercentEncodingWithAllowedCharacters:unreserved] stringByReplacingOccurrencesOfString:@"%20" withString:@"+"];
+}
+NSString *SGLocalFileCanonicalURI(NSDictionary *tags) {
+    if (![tags[@"title"] isKindOfClass:NSString.class] || ![tags[@"title"] length]) return nil;
+    double seconds=[tags[@"seconds"] doubleValue];
+    if (!(seconds>=0 && seconds<86400)) return nil;
+    return [NSString stringWithFormat:@"spotify:local:%@:%@:%@:%lld",encoded(tags[@"artist"]),encoded(tags[@"album"]),encoded(tags[@"title"]),(long long)seconds];
+}
+NSString *SGLocalFilePersistentURI(NSString *uri) {
+    if (!SGLocalFileIs(uri)) return nil;
+    NSRange mark=[uri rangeOfString:@"#" options:NSBackwardsSearch];
+    NSString *bare=mark.location==NSNotFound?uri:[uri substringToIndex:mark.location];
+    NSString *canonical=SGLocalFileCanonicalURI(SGLocalFileTags(bare));
+    NSDictionary *map=[NSUserDefaults.standardUserDefaults dictionaryForKey:kIdentityAliases];
+    NSString *root=canonical?map[canonical]:nil;
+    if (!SGLocalFileIs(root)) return bare;
+    return root;
+}
+// Register only after the editor has proved a unique actual file. Keep the old key as the stable
+// root (existing R10 cover/lyrics/video keep their identity). Refuse a conflicting stored mapping.
+BOOL SGLocalFileBindIdentity(NSString *currentURI,NSString *canonicalURI) {
+    if (!SGLocalFileIs(canonicalURI)) return NO;
+    NSString *root=SGLocalFilePersistentURI(currentURI)?:canonicalURI;
+    NSMutableDictionary *map=[[NSUserDefaults.standardUserDefaults dictionaryForKey:kIdentityAliases] mutableCopy]?:[NSMutableDictionary dictionary];
+    NSString *previous=map[canonicalURI];
+    if (previous && ![previous isEqual:root]) return NO;
+    if (![previous isEqual:root]) { map[canonicalURI]=root; [NSUserDefaults.standardUserDefaults setObject:map forKey:kIdentityAliases]; }
+    return YES;
+}
 static _Atomic BOOL sg_hasEdits;
 
 BOOL SGLocalFileIs(NSString *uri) {
@@ -69,7 +102,7 @@ NSDictionary<NSString *, NSDictionary *> *SGLocalFileEditsTable(void) {
 
 NSDictionary<NSString *, id> *SGLocalFileEditFor(NSString *uri) {
     if (!SGLocalFileIs(uri)) return nil;
-    id edit = allEdits()[uri];
+    id edit = allEdits()[SGLocalFilePersistentURI(uri)];
     return [edit isKindOfClass:NSDictionary.class] ? edit : nil;
 }
 
@@ -185,7 +218,8 @@ static void changed(NSString *uri) {
 
 void SGLocalFileSaveEdit(NSString *uri, NSDictionary<NSString *, NSString *> *names, NSData *cover, BOOL keepCover) {
     if (!SGLocalFileIs(uri)) return;
-    NSDictionary *tags = SGLocalFileTags(uri), *old = SGLocalFileEditFor(uri);
+    NSString *originalURI=uri; uri=SGLocalFilePersistentURI(uri);
+    NSDictionary *tags = SGLocalFileTags(originalURI), *old = SGLocalFileEditFor(uri);
     NSMutableDictionary<NSString *, id> *edit = [NSMutableDictionary dictionary];
     for (NSString *field in @[@"title", @"artist", @"album"]) {
         NSString *name = [names[field] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -195,7 +229,7 @@ void SGLocalFileSaveEdit(NSString *uri, NSDictionary<NSString *, NSString *> *na
     NSString *newCover = cover ? writeCover(cover) : nil;
     if (newCover) edit[@"cover"] = newCover;
     else if (keepCover && oldCover) edit[@"cover"] = old[@"cover"];
-    if (oldCover && ![edit[@"cover"] isEqual:old[@"cover"]]) [NSFileManager.defaultManager removeItemAtPath:oldCover error:nil];
+
 
     // The lyrics key changes with the names only: a cover alone leaves the lyrics where they are, and the
     // file's own names go back to the bare URI, whose lyrics may still be kept.
@@ -214,6 +248,10 @@ void SGLocalFileSaveEdit(NSString *uri, NSDictionary<NSString *, NSString *> *na
         [edits removeObjectForKey:uri];
     }
     storeEdits(edits);
+    if (oldCover && ![edit[@"cover"] isEqual:old[@"cover"]]) {
+        BOOL used=NO;for(NSDictionary *other in edits.allValues) if([other[@"cover"] isEqual:old[@"cover"]]){used=YES;break;}
+        if(!used)[NSFileManager.defaultManager removeItemAtPath:oldCover error:nil];
+    }
     SGLog(@"local files: a track %@", edit.count ? named ? @"has names of the user's" : @"has a cover of the user's" : @"back to its own tags");
     changed(uri);
 }

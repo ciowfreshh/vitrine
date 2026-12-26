@@ -6,12 +6,14 @@
 // player is told of one, as the signed-in app (SGSpclientHeaders).
 #import "Core/SGLRU.h"
 #import "Core/SGCore.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGSourcesPage.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/SpotifyMetadata/SpotifyMetadata.h"
 #import "AnimatedArtwork.h"
 #import "SGMotionClip.h"
+#import "SGStaticMotion.h"
 
 static NSString *const kCanvas = @"canvas", *const kAppleMusic = @"applemusic";
 
@@ -117,6 +119,14 @@ void SGMotionServiceCanvas(NSString *uri, void (^done)(NSURL *canvas)) {
 
 void SGMotionClipFor(NSString *uri, NSURL *canvas, NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels, BOOL ahead,
                      void (^done)(NSURL *file, NSString *source)) {
+    NSURL *local = SGLocalFileVideoURL(uri);
+    if (local) { done(local, @"Local artwork"); return; }
+    if (SGLocalFileIs(uri)) {
+        NSURL *still=SGLocalFileStaticArtworkURL(uri);
+        if(still) SGStaticMotionFile(still,^(NSURL *file){done(file,file?@"Local artwork":nil);});
+        else done(nil,nil);
+        return;
+    }
     NSArray<NSString *> *order = SGMotionSourceOrder();
     // The walk holds itself until it ends, when it lets go.
     __block void (^ask)(NSUInteger) = nil;
@@ -165,4 +175,26 @@ SGModRow *SGMotionSourcesRow(void) {
         return order.count == 1 ? first : [NSString stringWithFormat:@"%@ +%lu", first, (unsigned long)order.count - 1];
     };
     return SGWithSymbol(row, @"square.stack.3d.down.right");
+}
+
+// Missing means every enabled provider returned an explicit negative answer.
+// No movie is fetched solely to decide whether a menu option is useful.
+BOOL SGMotionConfirmedMissing(NSString *uri, NSString *artist, NSDictionary *metadata) {
+    if (!uri.length || SGLocalFileVideoURL(uri)) return NO;
+    if (SGLocalFileIs(uri)) return !SGLocalFileStaticArtworkURL(uri);
+    if (![uri hasPrefix:@"spotify:track:"]) return NO;
+    NSArray *order = SGMotionSourceOrder();
+    if ([order containsObject:kCanvas] && (SGMotionCanvasIn(metadata) || sg_answers[uri] != NSNull.null)) return NO;
+    if ([order containsObject:kAppleMusic] && !SGMotionAlbumMissing(artist, metadata[@"album_title"], SGMotionTall)) return NO;
+    return YES;
+}
+void SGMotionProbe(NSString *uri, NSString *artist, NSDictionary *metadata) {
+    if (![uri hasPrefix:@"spotify:track:"] || NSProcessInfo.processInfo.lowPowerModeEnabled || SGLocalFileVideoURL(uri)) return;
+    NSArray *order = SGMotionSourceOrder();
+    void (^album)(void) = ^{
+        if ([order containsObject:kAppleMusic]) SGMotionAlbumProbe(artist, metadata[@"album_title"], SGMotionTall, SGMotionPixels());
+    };
+    if ([order containsObject:kCanvas]) {
+        if (!SGMotionCanvasIn(metadata)) canvasFromService(uri, ^(NSURL *url) { if (!url && sg_answers[uri] == NSNull.null) album(); });
+    } else album();
 }

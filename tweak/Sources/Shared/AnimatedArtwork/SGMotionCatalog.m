@@ -678,3 +678,13 @@ void SGMotionSongsWithISRC(NSString *isrc, void (^done)(NSArray *songs)) {
         });
     });
 }
+
+BOOL SGMotionAlbumMissing(NSString *artist, NSString *album, SGMotionShape shape) {
+    NSString *a = SGMotionNameKey(artist), *b = SGMotionNameKey(album);
+    if (!a.length || !b.length) return NO;
+    return sg_kept[[NSString stringWithFormat:@"album\n%ld\n%@\n%@", (long)shape, a, b]] == NSNull.null;
+}
+
+void SGMotionAlbumProbe(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels) {
+    SGMotionAlbumCover(nil, artist, album, shape, pixels, YES, ^(__unused NSURL *file) {});
+}

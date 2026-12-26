@@ -505,3 +505,28 @@ SGModRow *SGSavedLyricsRow(void) {
     });
     return SGWithStyle(SGFormerly(row, @"Saved lyrics"), SGActionStyleErase);
 }
+
+NSArray<NSString *> *SGLyricsCachedTrackIDs(void) {
+    NSMutableArray *trackIDs = [NSMutableArray array];
+    dispatch_sync(queue(), ^{
+        for (NSURL *url in files(folder())) {
+            if ([url.pathExtension isEqual:@"plist"])
+                [trackIDs addObject:url.lastPathComponent.stringByDeletingPathExtension];
+        }
+    });
+    return trackIDs;
+}
+
+SGLyricsResult *SGLyricsCachedResultForTrack(NSString *trackID) {
+    NSURL *url = fileFor(trackID);
+    if (!url) return nil;
+    __block SGLyricsResult *result;
+    dispatch_sync(queue(), ^{
+        NSData *data = [NSData dataWithContentsOfURL:url];
+        id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil] : nil;
+        NSString *order = [plist isKindOfClass:NSDictionary.class] ? plist[@"order"] : nil;
+        if ([order isKindOfClass:NSString.class]) result = resultFrom(plist, trackID, order);
+    });
+    return result;
+}
+

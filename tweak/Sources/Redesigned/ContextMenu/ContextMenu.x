@@ -91,7 +91,7 @@ static SGRMenuSession *sg_pendingSpecial;
 static __weak SGRMenuSession *sg_dispatchingSpecial;
 static CFTimeInterval sg_requestedAt;
 // The session whose sheet is in the mod's own window, and the presentation the mod is making itself.
-static __weak SGRMenuSession *sg_hosted;
+static __weak SGRMenuSession *sg_hosted, *sg_visiblePlayer;
 static BOOL sg_redirecting;
 static __weak UIView *sg_playlistSortSource;
 static CFTimeInterval sg_playlistSortAt;
@@ -846,7 +846,7 @@ static void raiseHost(UIWindow *window) {
     }
     if (!rows.count && _failed) rows = [self unavailable];
     if (!rows.count) {
-        UIAction *pending = [UIAction actionWithTitle:@"Loading options…" image:nil identifier:@"Vitrine.Dropdown.DeferredStatus" handler:^(UIAction *action) {}];
+        UIAction *pending = [UIAction actionWithTitle:SGL(@"Loading options…") image:nil identifier:@"Vitrine.Dropdown.DeferredStatus" handler:^(UIAction *action) {}];
         pending.attributes = UIMenuElementAttributesDisabled;
         rows = @[pending];
     }
@@ -877,11 +877,12 @@ static void raiseHost(UIWindow *window) {
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
     UIMenu *quick = [self quickRow];
     if (quick) [children addObject:quick];
-    NSArray<UIMenuElement *> *ours = [self ownItems];
+    NSArray *parts = SGRPlayerMenuParts(self.items(), rows);
+    NSArray<UIMenuElement *> *ours = parts[0];
     if (ours.count) [children addObject:inlineGroup(ours)];
-    if (rows.count) {
-        UIMenu *more = [UIMenu menuWithTitle:@"More" image:[UIImage systemImageNamed:@"ellipsis.circle"]
-                              identifier:kMoreMenu options:0 children:rows];
+    if ([parts[1] count]) {
+        UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"]
+                              identifier:kMoreMenu options:0 children:parts[1]];
         [children addObject:inlineGroup(@[more])];
     }
     return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
@@ -909,6 +910,7 @@ static void raiseHost(UIWindow *window) {
 }
 
 - (BOOL)showOwnedMenu:(UIMenu *)menu {
+    if (self.items) sg_visiblePlayer = self;
     SGRMenuAnchor *anchor = self.anchor;
     if (!anchor.window || !menu) return NO;
     __weak SGRMenuSession *weakSelf = self;
@@ -1434,11 +1436,11 @@ static BOOL spotifyTimerRuns(void) {
             preview ? @"Vitrine.Dropdown.DJPreview" : nil;
         // The voice row used to borrow the nested play glyph. Its entire
         // width selected the voice, including that misleading picture.
-        UIAction *action = [UIAction actionWithTitle:row.title image:pairedVoice ? nil : row.image identifier:identifier handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:pairedVoice ? nil : row.image identifier:identifier handler:^(UIAction *picked) {
             if (preview) [weakSelf activateDJPreview:row];
             else weakSelf.pick = ^{ [weakSelf firePageRow:row]; };
         }];
-        action.subtitle = row.subtitle;
+        action.subtitle = SGL(row.subtitle);
         if (row.checked) action.state = UIMenuElementStateOn;
         if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
         [actions addObject:action];
@@ -1450,7 +1452,7 @@ static BOOL spotifyTimerRuns(void) {
 - (UIMenu *)livePageMenu {
     __weak SGRMenuSession *weakSelf = self;
     NSString *backID = _djPickerHosted && [self isDJPreviewPage:_pageRow.title] ? SGRDropdownDJBackAction : nil;
-    UIAction *back = [UIAction actionWithTitle:@"Back" image:[UIImage systemImageNamed:@"chevron.backward"] identifier:backID handler:^(UIAction *picked) {
+    UIAction *back = [UIAction actionWithTitle:SGL(@"Back") image:[UIImage systemImageNamed:@"chevron.backward"] identifier:backID handler:^(UIAction *picked) {
         SGRMenuSession *session = weakSelf;
         if (session && session->_djPickerHosted && SGRDropdownReturnHostedRows(session.anchor)) {
             session->_djPickerHosted = NO;
@@ -1661,7 +1663,7 @@ static BOOL spotifyTimerRuns(void) {
 
 // Shown when Spotify's sheet never came, so More is not left loading.
 - (NSArray<UIMenuElement *> *)unavailable {
-    UIAction *none = [UIAction actionWithTitle:@"Spotify's options did not load" image:nil identifier:nil handler:^(UIAction *action) {}];
+    UIAction *none = [UIAction actionWithTitle:SGL(@"Spotify's options did not load") image:nil identifier:nil handler:^(UIAction *action) {}];
     none.attributes = UIMenuElementAttributesDisabled;
     return @[none];
 }
@@ -1812,11 +1814,11 @@ static void rememberPage(NSString *kind) {
     BOOL picker = [self isDJPreviewPage:row.title];
     NSString *identifier = preview ? @"Vitrine.Dropdown.DJPreview" : (picker ? SGRDropdownDJPickerAction : nil);
     if (self.playlistSort) identifier = [SGRDropdownSortOption stringByAppendingFormat:@".%@", row.title];
-    UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:identifier handler:^(UIAction *picked) {
+    UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:identifier handler:^(UIAction *picked) {
         if (preview) [weakSelf activateDJRootPreview:row];
         else if (!picker || ![weakSelf beginDJPickerTransition]) weakSelf.pick = ^{ [weakSelf fire:row]; };
     }];
-    action.subtitle = row.subtitle;
+    action.subtitle = SGL(row.subtitle);
     if (self.playlistSort && row.checked) action.state = UIMenuElementStateOn;
     if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
     return action;
@@ -1840,7 +1842,7 @@ static void rememberPage(NSString *kind) {
         NSString *quick = item[2];
         SGRSheetRow *row = [self rowForQuick:quick];
         if (_groups ? !row : (seen && ![seen containsObject:quick])) continue;
-        UIAction *action = [UIAction actionWithTitle:item[0] image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(item[0]) image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf fireQuick:quick]; };
         }];
         if (row && !row.enabled) action.attributes = UIMenuElementAttributesDisabled;
@@ -2976,4 +2978,9 @@ static void watchPinnedMore(SGRMirrorButton *button) {
         if (session && !session.revealed) [session hide];
     });
     SGRequireClasses(@[kSheetClass]);
+}
+
+void SGRRefreshPlayerDropdown(void) {
+    SGRMenuSession *session = sg_visiblePlayer;
+    if (session.displayed && !session.ended && session.items) SGRDropdownUpdate(session.anchor, [session ownedMenu]);
 }

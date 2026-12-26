@@ -358,7 +358,7 @@ static SGModSearchEntry *renamedEntry(NSArray<SGModSearchEntry *> *catalog, NSAr
 - (void)ensureSearchCatalog {
     if (_catalog) return;
     NSMutableArray *catalog = [NSMutableArray array];
-    collectEntries(_original, @[@"Vitrine"], @[], nil, nil, catalog);
+    collectEntries(_original, @[@"Advanced Features"], @[], nil, nil, catalog);
     _catalog = [catalog copy];
 }
 

@@ -1,3 +1,4 @@
+#import "Shared/LyricsSources/SGPersonal.h"
 // The lyrics over the lock screen's large cover below iOS 26, with a jailbreak (SGKeyLockCoverLyrics): Vitrine Addon
 // draws them in MediaRemoteUI over the Canvas (addons/haptics/MediaRemoteUICanvas.x), with the lines' own code
 // (Shared/Lyrics/KaraokeLines), and from here it gets the song's lines and its clock.
@@ -88,9 +89,9 @@ static NSDictionary *lookFor(NSArray<SGKaraokeLine *> *lines) {
 static void offer(BOOL force) {
     NSString *track = sg_track;
     if (!wanted() || !track) return;
-    NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(track);
+    NSArray<SGKaraokeLine *> *lines = SGPresentationLyrics(track);
     if (!lines) {
-        if (!SGKaraokeLooking(track)) SGKaraokeRequestLyrics(track);
+        if (!SGKaraokeLooking(track)) SGPresentationRequest(track);
         return;
     }
     if (!lines.count || SGKaraokeLinesTiming(lines) == SGKaraokeTimingNone) {
@@ -269,7 +270,7 @@ static void follow(SPTPlayerState *state) {
                 return;
             }
             // Most writes are of something else: the lines are written again only for a look that moved.
-            NSArray<SGKaraokeLine *> *lines = sg_track ? SGKaraokeLinesForTrack(sg_track) : nil;
+            NSArray<SGKaraokeLine *> *lines = sg_track ? SGPresentationLyrics(sg_track) : nil;
             if (lines && sg_written && [lookFor(lines) isEqualToDictionary:sg_written[@"look"]]) return;
             offer(NO);
         });

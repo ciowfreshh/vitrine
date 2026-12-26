@@ -44,6 +44,7 @@
 #import "Shared/Player/SGLastTrack.h"
 #import "Shared/Player/SGVideoSurface.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 #import "Player.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 
@@ -291,6 +292,10 @@ static UIBlurEffect *blurEffect(void) {
     _aspect = poster.size.height / poster.size.width;
     _foot.backgroundColor = footColor(poster.CGImage).CGColor;
     _still.contents = (__bridge id)poster.CGImage;
+    if (!file) {
+        _looper=nil;_player=nil;_clip.player=nil;
+        [self setNeedsLayout];[self measure:nil poster:poster];return;
+    }
     _player = [AVQueuePlayer new];
     _player.muted = YES;
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
@@ -310,6 +315,7 @@ static UIBlurEffect *blurEffect(void) {
     [CATransaction setDisableActions:YES];
     [self updateDim];
     [CATransaction commit];
+    if (!file) return;
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset assetWithURL:file]];
     _generator = generator;
     generator.appliesPreferredTrackTransform = YES;
@@ -742,7 +748,36 @@ static void videoSurface(id unit, id surface, BOOL attached) {
 // walked again (its Canvas came late) keeps its clip until the new one does. Otherwise the clip goes: at
 // once where it cannot be seen, with a fade for Spotify's video, under Reduce Motion or Low Power Mode, and
 // when the background is not Animated.
+static BOOL sg_useFallback;
+
+BOOL SGRNoMotionForCurrentTrack(void) {
+    SPTPlayerTrack *t = SGPlayerState().track;
+    return SGMotionConfirmedMissing(SGURIString(t.URI), t.artistName, t.metadata);
+}
+
+SGRPlayerBackgroundKind SGREffectiveBackground(void) {
+    SGRPlayerBackgroundKind selected = SGRPlayerBackground();
+    if (!sg_useFallback || selected != SGRPlayerBackgroundAnimated) return selected;
+    static const SGRPlayerBackgroundKind choices[] = {SGRPlayerBackgroundStill, SGRPlayerBackgroundColours,
+        SGRPlayerBackgroundFluid, SGRPlayerBackgroundVisualiser, SGRPlayerBackgroundBlack, SGRPlayerBackgroundPhoto};
+    NSInteger i = SGInt(SGRKeyFallback, 2);
+    if (i < 0 || i >= 6 || (i == 5 && !SGRPlayerPhoto())) i = 2;
+    return choices[i];
+}
+
+static void useFallback(BOOL use) {
+    if (sg_useFallback == use) return;
+    sg_useFallback = use;
+    SGRPlayerFieldApplyBackground();
+    SGRPlayerVisualiserUpdate();
+}
+
 static BOOL beginTrack(NSString *track) {
+    useFallback(NO);
+    if (SGFlag(SGRKeyHideMissing, NO) && SGRPlayerBackground() != SGRPlayerBackgroundAnimated) {
+        SPTPlayerTrack *t = SGPlayerState().track;
+        SGMotionProbe(track, t.artistName, t.metadata);
+    }
     sg_track = track;
     sg_begun++;
     // Read on every track, since the ⋯ menu switches it.
@@ -822,9 +857,9 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
 %end
 %end
 
-%ctor {
-    if (!SGRedesignedUI()) return;
-
+// Main thread. A player launched on a still field installs the follower only on demand.
+void SGRPlayerEnsureMotion(void) {
+    if (sg_follower || !SGRedesignedUI()) return;
     sg_videos = [NSMapTable weakToWeakObjectsMapTable];
     // Here rather than on the clip's view, which is gone while they hold it off: the track is walked again
     // as either changes. The power state is reported off the main thread, which must not wait for main
@@ -843,11 +878,30 @@ void SGPlayerMenuSetAnimatedArtwork(BOOL on) {
     sg_follower = [[SGMotionFollower alloc] initWithBegin:^BOOL(NSString *uri, SPTPlayerState *state) {
         return beginTrack(uri);
     } found:^(NSString *uri, NSURL *file) {
-        if (file) show(uri, file);
-        else clear(YES);
+        if (file) show(uri,file);
+        else {
+            NSURL *still=SGLocalFileStaticArtworkURL(uri);
+            UIImage *image=still?[UIImage imageWithContentsOfFile:still.path]:nil;
+            if (![uri isEqual:sg_track]) return;
+            if (!image.CGImage) {
+                clear(YES);
+                useFallback(SGRNoMotionForCurrentTrack());
+                return;
+            }
+            clear(YES);sg_motion=[[SGRPlayerMotionView alloc]initWithFrame:CGRectZero];sg_shown=uri;
+            [sg_motion playFile:nil poster:image];sg_motionPoster=image;layOut();holdField();
+            [sg_motion setBlurred:SGRPlayerLyricsOpen() animated:NO];
+            [sg_motion appear:NO then:^{cover(YES);}];setCoverShown(NO,NO);
+        }
     }];
     // The DJ speaks before the song: its clip waits.
     [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerVoiceDidChangeNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) { [sg_follower restart]; }];
     %init(SGRVideoSurfaces);
+}
+
+%ctor {
+    if (!SGRedesignedUI()) return;
+    SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+    if ((kind >= SGRPlayerBackgroundFluid && kind <= SGRPlayerBackgroundBlack) || SGFlag(SGRKeyHideMissing, NO)) SGRPlayerEnsureMotion();
 }

@@ -1831,15 +1831,13 @@ static CGRect trackFrame(UIView *bar, UIView *card, UIView *strip, CGRect stripF
     return frame.size.height < 30 || frame.size.width < 100 ? CGRectNull : frame;
 }
 
-static void styleNowPlayingBar(UIViewController *container) {
-    if (!container || sg_stylingBar) return;
+static void applyBarStyle(UIViewController *container) {
     if (inPresented(container) || (container.isViewLoaded && inSheet(container.view))) {
         UIVisualEffectView *pane = objc_getAssociatedObject(container.view, &kGlassKey);
         if (pane) SGRStopBehind(pane);
         [pane removeFromSuperview];
         return;
     }
-    sg_stylingBar = YES;
     UIViewController *barVC = container.childViewControllers.firstObject;
     UIView *bar = barVC.viewIfLoaded ?: container.view;
     sg_container = container;
@@ -1915,10 +1913,8 @@ static void styleNowPlayingBar(UIViewController *container) {
         placeTexts(bar);
     }
     CGRect frame = trackFrame(bar, card, strip, stripFrame, container.view, &stripAbove);
-    if (CGRectIsNull(frame)) {
-        sg_stylingBar = NO;
-        return;
-    }
+    if (CGRectIsNull(frame)) return;
+    SGRPlayerAppleMiniConnectIn(bar);
 
     BOOL compactGlass = SGRLegacyTabBarOn() && sg_inline != nil;
     // Preserve artwork and glyph size; the visible pane, film and dim use
@@ -1955,6 +1951,22 @@ static void styleNowPlayingBar(UIViewController *container) {
     // Dark whatever the system is set to: the bar is outside the navigation stacks Spotify makes dark, and
     // took the system's light glass on a phone in light mode (TabBar.x).
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    static char kBlurStyle;
+    if ([glass isKindOfClass:UIVisualEffectView.class]) {
+        UIVisualEffectView *effect = (UIVisualEffectView *)glass;
+        NSInteger style = SGInt(SGRKeyMiniBlur, 0);
+        NSNumber *last = objc_getAssociatedObject(glass, &kBlurStyle);
+        if (!last || !effect.effect || last.integerValue != style) {
+            objc_setAssociatedObject(glass, &kBlurStyle, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            effect.effect = style ? [UIBlurEffect effectWithStyle:style == 1 ? UIBlurEffectStyleSystemThinMaterialDark : UIBlurEffectStyleSystemThickMaterialDark] : SGGlassEffect();
+        }
+        CGFloat alpha = MAX(0, MIN(90, SGInt(SGRKeyMiniOpacity, 35))) / 100.0;
+        if (SGFlag(SGRKeyMiniContrast, YES)) {
+            alpha = MAX(alpha, UIAccessibilityDarkerSystemColorsEnabled() || UIAccessibilityIsReduceTransparencyEnabled() ? 0.84 : 0.54);
+        }
+        UIColor *shade = [UIColor colorWithWhite:0 alpha:alpha];
+        if (![effect.contentView.backgroundColor isEqual:shade]) effect.contentView.backgroundColor = shade;
+    }
     sg_cardGlass = glass;
     glass.frame = frame;
     measureText();
@@ -1990,6 +2002,22 @@ static void styleNowPlayingBar(UIViewController *container) {
         SGLog(@"now playing card in a Jam: %@ at %@, strip %@ at %@ (bar %@)", card.class, NSStringFromCGRect(frame), strip.class,
               NSStringFromCGRect(SGFrameIn(strip, container.view)), NSStringFromCGRect(bar.frame));
     });
+}
+
+// The compact bar can lay out inside its parent's viewDidLoad, before the first
+// active scene. Never force a parent view to load, or style the same bar recursively.
+static __weak UIViewController *sg_pendingBar;
+static void styleNowPlayingBar(UIViewController *container) {
+    if (sg_stylingBar || !container) return;
+    UIView *host = container.viewIfLoaded;
+    UIWindowScene *scene = host.window.windowScene;
+    if (!scene || scene.activationState != UISceneActivationStateForegroundActive) {
+        if (!inPresented(container)) sg_pendingBar = container;
+        return;
+    }
+    if (sg_pendingBar == container) sg_pendingBar = nil;
+    sg_stylingBar = YES;
+    applyBarStyle(container);
     sg_stylingBar = NO;
 }
 
@@ -2154,11 +2182,9 @@ static void chromeLaidOut(void) {
     if (SGBelowiOS26()) {
         Class duration = NSClassFromString(@"NowPlaying_BarImpl.DurationViewController");
         if (duration) %init(SGRLegacyDuration, _TtC18NowPlaying_BarImpl22DurationViewController = duration);
-        [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerTransitionEndedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
-            if (NSThread.isMainThread) restyleAfterPlayer();
-            else dispatch_async(dispatch_get_main_queue(), ^{ restyleAfterPlayer(); });
-        }];
     }
+    [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerTransitionEndedNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) { dispatch_async(dispatch_get_main_queue(), ^{ restyleAfterPlayer(); }); }];
     SGRequireClasses(@[
         @"_TtC18NowPlaying_BarImpl36NowPlayingBarContainerViewController",
         @"_TtC18NowPlaying_BarImpl27NowPlayingBarViewController",

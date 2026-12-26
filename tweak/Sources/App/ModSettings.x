@@ -15,6 +15,7 @@
 //   x 48, 12pt chevron on the right. A pushed page (trees/settings notifications opened.txt) is a
 //   UITableView bg #121212: header with an 11pt gray description at (16, 24), 53pt cells with the
 #import "Core/SGCore.h"
+#import "Shared/LyricsLibrary/SGLibraryScan.h"
 #import "Shared/Haptics/SGHapticRelay.h"
 #import "Shared/Navigation/SafariLinks.h"
 #import "Shared/Navigation/TabIcons.h"
@@ -50,6 +51,8 @@
 #import "Redesigned/Player/Player.h"
 #import "Redesigned/Lyrics/LyricsLook.h"
 #import "Pages.h"
+#import "Shared/MusicTools/SGMusicTools.h"
+#import "Redesigned/Playlist/SGRSwipe.h"
 
 static const CGFloat kRowHeight = 56;
 // The drawer row's pill. Its height leaves 9pt over and under the mark, as much as stands before it, and grows with
@@ -134,6 +137,7 @@ static UIViewController *modSettingsPage(void) {
         screen(pageRow(@"Home", @"house.fill", SGColorRGB(kScreensTile), ^UIViewController *{ return SGRHomeSettingsPage(); }), redesigned),
         nativeHome,
         search,
+        screen(pageRow(@"Song swipes", @"arrow.left.arrow.right", UIColor.systemOrangeColor, ^UIViewController *{ return SGRSwipeSettings(); }), redesigned),
         screen(pageRow(@"Library", @"books.vertical.fill", SGColorRGB(kScreensTile), ^UIViewController *{ return SGRLibrarySettingsPage(); }), redesigned),
         screen(pageRow(@"Library", @"books.vertical.fill", SGColorRGB(kScreensTile), ^UIViewController *{ return SGLibrarySettingsPage(); }), native),
         screen(pageRow(@"Playlists", @"music.note.list", SGColorRGB(kScreensTile), ^UIViewController *{ return SGPlaylistSettingsPage(); }), native),
@@ -194,6 +198,7 @@ static UIViewController *modSettingsPage(void) {
             pageRow(@"All flags", @"flag.fill", SGColorRGB(kGrayTile), ^UIViewController *{ return SGAllFlagsPage(); }),
         ]),
         SGSection(@"More", @[
+            pageRow(@"Experimental features", @"flask.fill", UIColor.systemPinkColor, ^UIViewController *{ return SGMusicExperimentsPage(); }),
             pageRow(@"Listening stats", @"chart.bar.fill", SGColorRGB(kGrayTile), ^UIViewController *{ return SGListeningStatsPage(); }),
             about,
         ]),
@@ -217,7 +222,7 @@ static UIViewController *modSettingsPage(void) {
             row.searchAliases = @[@"Background", @"Fluid", @"Animated", @"Visualizer", @"Black", @"Still", @"Colors"];
         }
     }
-    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:@"Vitrine" intro:nil sections:sections footer:nil];
+    SGModPage *page = [[SGModSearchPage alloc] initWithTitle:SGL(@"Advanced Features") intro:nil sections:sections footer:nil];
     page.tiles = YES;
     return page;
 }
@@ -702,10 +707,35 @@ static void attachDrawerRow(UICollectionView *list) {
 %end
 
 %ctor {
+    // Copy once. Preserve the R15 settings for a possible downgrade.
+    @autoreleasepool {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSDictionary *renamed = @{
+            @"synatify.cover.square": @"spotifyglass.synatify.cover.square",
+            @"spotifyglass.redesign.sing.buttonAutoHide": @"spotifyglass.sing.buttonAutoHide",
+            @"spotifyglass.redesign.lyrics.backingTranslationScale": @"spotifyglass.lyrics.backingTranslationScale",
+            @"spotifyglass.redesign.lyrics.showBackingTranslation": @"spotifyglass.lyrics.showBackingTranslation",
+        };
+        if (![defaults boolForKey:@"spotifyglass.synatify.preferences.r16"]) {
+            for (NSString *old in renamed) {
+                id value = [defaults objectForKey:old];
+                if (value && ![defaults objectForKey:renamed[old]]) [defaults setObject:value forKey:renamed[old]];
+            }
+            [defaults setBool:YES forKey:@"spotifyglass.synatify.preferences.r16"];
+            SGPrefsChanged();
+        }
+    }
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{ SGMusicPlaybackStart(); });
+    }];
     sg_drawerList = NSClassFromString(kDrawerList);
     %init;
     SGRequireClasses(@[@"_TtC21Settings_PlatformImpl26SettingsListViewController", @"_TtC23SideDrawer_ListPageImpl18ListViewController"]);
     SGRegisterPages();
     SGCheckSigningOnce();
     SGWatchForUpdates();
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [SGLibraryScanner.shared resumeIfNeeded]; });
+        }];
 }

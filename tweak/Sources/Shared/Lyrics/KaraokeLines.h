@@ -59,7 +59,7 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 @interface SGKaraokeStyle : NSObject
 @property (nonatomic, readonly) NSArray<NSNumber *> *order;   // SGKaraokeText, largest first, shown ones only
 @property (nonatomic, readonly) UIFont *lyrics, *pronunciation, *translation;   // nil for a text not shown
-@property (nonatomic, readonly) SGKaraokeStyle *backing;   // the backing row's: smaller, its translation read with the line's
+@property (nonatomic, readonly) SGKaraokeStyle *backing;   // the backing row's: smaller, its translation follows its own cue
 // The line again in Latin letters (Shared/Lyrics' romanized lyrics), at the pronunciation's place in the
 // order, since it is one (the second place's while that is the first); nil while the Lyrics page has
 // it off. A backing row has none.
@@ -74,8 +74,11 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 // How each line's kanji read, set small over them (Lyrics.h's SGLyricsFurigana); nil for none shown. A row with a reading
 // is taller by it, so this is set before the lines are measured.
 @property (nonatomic, strong) NSMapTable<SGKaraokeLine *, NSArray<SGLyricsReading *> *> *readings;
+@property (nonatomic) BOOL translationOnCue;
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised;
+- (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
+                   romanised:(BOOL)romanised lyricsScale:(CGFloat)lyricsScale translationScale:(CGFloat)translationScale;
 @end
 
 // Where each line starts in a stack of `lines` as wide as `width`, `gap` apart, and one more: where the stack
@@ -83,6 +86,9 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 // style with backingOnCue, how much taller each line is with its backing row shown, 0 without one; else nil.
 NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
                                        NSArray<NSNumber *> **rooms);
+// Independent heights for main translations and backing pairs, in line order.
+NSArray<NSNumber *> *SGKaraokeCueTops(NSArray<SGKaraokeLine *> *lines, CGFloat width, SGKaraokeStyle *style, CGFloat gap,
+                                      NSArray<NSNumber *> **rooms, NSArray<NSNumber *> **translationRooms);
 
 @interface SGKaraokeLineView : UIView
 @property (nonatomic, readonly) SGKaraokeLine *line;
@@ -98,6 +104,7 @@ NSArray<NSNumber *> *SGKaraokeLineTops(NSArray<SGKaraokeLine *> *lines, CGFloat 
 // Under a style with backingOnCue: the backing row shown and the line that much taller, NO at first. Set inside an
 // animation, the row grows out from under its line and the height goes with it. Nothing under any other style.
 @property (nonatomic) BOOL backingShown;
+@property (nonatomic) BOOL translationShown;
 // The views of the line's own words, in order, each centered on the word: for a mark a column draws by them.
 @property (nonatomic, readonly) NSArray<UIView *> *lyricWords;
 // under: the line a backing row hangs under, nil for a line of its own. sweepsEstimates: the words of a

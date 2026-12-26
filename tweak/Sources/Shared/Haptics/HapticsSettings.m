@@ -126,9 +126,9 @@ static NSArray<NSString *> *followsNames(void) {
 }
 
 static NSArray<NSString *> *followsNotes(void) {
-    return @[@"A tap on each kick and snare, and a rumble under the bass",
-             @"A tap on each kick and snare, no rumble",
-             @"A tap on each kick, and a rumble under the bass"];
+    return @[SGL(@"A tap on each kick and snare, and a rumble under the bass"),
+             SGL(@"A tap on each kick and snare, no rumble"),
+             SGL(@"A tap on each kick, and a rumble under the bass")];
 }
 
 static void strengthRange(NSString *key, NSInteger *minimum, NSInteger *maximum) {
@@ -307,7 +307,7 @@ static NSArray<SGModSection *> *sections(SGVibrationsPreview *(^preview)(void), 
 UIViewController *SGVibrationsSettingsPage(void) {
     __block __weak SGVibrationsPage *weakPage;
     NSArray<SGModSection *> *cards = sections(^SGVibrationsPreview *{ return weakPage.preview; }, ^{ [weakPage explainBackground]; });
-    SGVibrationsPage *page = [[SGVibrationsPage alloc] initWithTitle:@"Vibrations" intro:nil sections:cards footer:nil];
+    SGVibrationsPage *page = [[SGVibrationsPage alloc] initWithTitle:SGL(@"Vibrations") intro:nil sections:cards footer:nil];
     weakPage = page;
     return page;
 }
