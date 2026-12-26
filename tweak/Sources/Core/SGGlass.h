@@ -31,4 +31,4 @@ void SGShapeGlass(UIView *glass, CGFloat radius, BOOL capsule);
 
 // Dark whatever the system is set to, for a controller the mod presents. A sheet's glass is its presentation's,
 // which the controller's own override does not reach. Call it after modalPresentationStyle is set.
-void SGPresentDark(UIViewController *controller);
+FOUNDATION_EXPORT void SGPresentDark(UIViewController *controller);
