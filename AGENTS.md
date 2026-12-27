@@ -1,3 +1,7 @@
+## Synatify Remake R3 · Vitrine Beta 29
+
+[Project handoff, settings, changes and device checks](docs/Synatify/README.md). Preserve R18 data paths, manual edits and saved choices. Keep app bundles, signing materials and private user data out of this repository.
+
 # Vitrine
 
 A Theos tweak (Objective-C + Logos) injected into the decrypted Spotify iOS app. The full guide is

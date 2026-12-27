@@ -354,7 +354,7 @@ SGModSection *SGRLyricsControlsLockSection(void) {
     fade.changed=^(__unused BOOL on){SGRLyricsControlLockChanged();};
     fade.waitsOn=SGRKeyLyricsControlIndicator;
     return SGNotedSection(@"Lyrics control lock", @[mode, gesture, indicator, fade],
-        @"Use the full strip above the lyrics. Seeking, scrolling and sharing lines still work. Landscape keeps its own always-visible options.");
+        @"Use the upper-right corner of the lyrics. Seeking and scrolling still work.");
 }
 
 NSString *const SGRKeyLandscapeCenteredCover = @"spotifyglass.redesign.landscape.centeredCover";

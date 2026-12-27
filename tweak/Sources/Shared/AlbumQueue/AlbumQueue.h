@@ -37,4 +37,5 @@ extern NSString *const SGNoticeWorking;
 void SGAlbumQueueMarkSource(UIView *view);
 void SGAlbumQueueInstall(UIViewController *menu);
 // Resolves the album, then uses Spotify's bulk queue command. Completion is on main.
+void SGQueueTrackURIs(NSArray<NSString *> *uris, void (^done)(NSUInteger count, NSString *error));
 void SGAlbumQueueAdd(NSString *uri, void (^done)(NSUInteger count, NSString *error));

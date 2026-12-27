@@ -1,3 +1,4 @@
+#import "Shared/Player/PlayerState.h"
 #import "Shared/LyricsTranslation/SGRemake.h"
 #import <UIKit/UIKit.h>
 #import "SGChatGPTBatch.h"
@@ -23,7 +24,8 @@ __attribute__((constructor)) static void watchLibraryResume(void) {
                 expirationHandler:^{
                     [SGChatGPTBatch.shared suspendForBackground];
                     [SGLibraryScanner.shared suspendForBackground];
-                    SGChatGPTSuspendPlayerJobs();
+                    SPTPlayerState *state = SGPlayerState();
+                    if (!state.isPlaying || state.isPaused) SGChatGPTSuspendPlayerJobs();
                     endLibraryTask();
                 }];
         }];

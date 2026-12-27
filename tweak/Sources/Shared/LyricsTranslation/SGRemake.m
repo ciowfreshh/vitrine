@@ -5,6 +5,8 @@
 #import "Shared/MusicTools/SGMusicTools.h"
 #import "Shared/LyricsSources/SGPersonal.h"
 #import "Shared/LyricsLibrary/SGLibraryModel.h"
+#import "Shared/LyricsLibrary/SGLibraryStore.h"
+#import "Shared/LyricsLibrary/SGLyricsLibrary.h"
 #import "SGChatGPTAccount.h"
 #import "SGChatGPTTranslation.h"
 #import "SGVietnameseLyrics.h"
@@ -16,7 +18,11 @@ static NSMutableDictionary<NSString *,NSString *> *failures;
 static NSString *observed, *requested;
 static id lastLines;
 static NSString *lastKey;
-static BOOL pending;
+static BOOL pending, reading;
+static NSString *libraryTrack;
+static NSArray *libraryLines;
+static BOOL libraryTranslated;
+static NSUInteger revision;
 
 BOOL SGRemakeOnline(void) { return online; }
 BOOL SGRemakeAutoNetwork(void) { return online && (wifi || !SGFlag(SGRemakeWiFiKey, NO)); }
@@ -40,12 +46,33 @@ static void evaluate(void) {
     NSString *track = SGKaraokeTrackIn(state);
     if (![observed isEqual:track]) {
         observed = [track copy]; requested = nil; lastLines = nil; lastKey = nil;
+        libraryTrack = nil; libraryLines = nil; libraryTranslated = NO; reading = NO; revision++;
     }
     if (!state.isPlaying || state.isPaused || !SGChatGPTAutoEnabled() ||
         !SGLibraryTrackID(track) || SGLyricsOff(track)) return;
     NSString *language = SGLyricsTranslationTarget();
     if (!language.length || SGRemakeLocked(track,language)) return;
+    BOOL automaticSource = !SGLyricsChosenSource(track);
+    if (automaticSource && ![libraryTrack isEqual:track]) {
+        libraryTrack = track; reading = YES;
+        NSUInteger request = ++revision;
+        dispatch_async(SGLibraryQueue(), ^{
+            NSDictionary *record = [SGLibraryLocalStore() track:track error:nil];
+            NSArray *imported = SGLibraryTranslationLines(record,NULL);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (request != revision || ![track isEqual:observed]) return;
+                reading = NO;
+                libraryTranslated = [record[@"status"] isEqual:@"translated"] && imported.count;
+                libraryLines = imported;
+                SGRemakeCheck();
+            });
+        });
+        return;
+    }
+    if (automaticSource && reading) return;
+    if (automaticSource && libraryTranslated && !SGLyricsHasSavedTranslation(track,language)) return;
     NSArray *lines = SGPresentationLyrics(track);
+    if (!lines.count && automaticSource) lines = libraryLines;
     if (!lines.count) {
         if (![requested isEqual:track] && !SGKaraokeLooking(track) && online) {
             requested = track;
@@ -81,7 +108,11 @@ void SGRemakeCheck(void) {
 @interface SGRemakeListener : NSObject <SGPlayerStateObserver>
 @end
 @implementation SGRemakeListener
-- (void)playerStateDidChange:(SPTPlayerState *)state { SGRemakeCheck(); }
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    if (state.isPlaying && !state.isPaused && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground &&
+        SGRemakeAutoNetwork() && SGChatGPTAutoEnabled()) SGChatGPTResumePlayerJobs();
+    SGRemakeCheck();
+}
 @end
 static SGRemakeListener *listener;
 void SGRemakeStart(void) {

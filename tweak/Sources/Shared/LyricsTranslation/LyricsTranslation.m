@@ -1,3 +1,4 @@
+#import "Core/SGLanguage.h"
 #import "Core/SGLRU.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <NaturalLanguage/NaturalLanguage.h>
@@ -563,7 +564,12 @@ NSString *SGLyricsSongName(NSString *trackID) {
 }
 
 NSString *SGLyricsTranslationTarget(void) {
-    return SGLyricsTranslationLanguage() ?: NSLocale.preferredLanguages.firstObject ?: @"en";
+    NSString *selected = SGLyricsTranslationLanguage();
+    if (selected.length) return selected;
+    NSString *device = NSLocale.preferredLanguages.firstObject;
+    // Keep the original locale tag for existing records when the device already uses Vietnamese.
+    if ([SGLanguageInUse() isEqual:@"vi"] && ![device.lowercaseString hasPrefix:@"vi"]) return @"vi";
+    return device ?: @"en";
 }
 
 NSURLRequest *SGAITranslationRequest(NSString *provider, NSString *modelID, NSString *prompt, NSString *key, BOOL plain) {

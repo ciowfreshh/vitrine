@@ -848,6 +848,7 @@ static id<SPTPlayer> player(void) {
 - (void)makeLyrics {
     _lyrics = [[SGRKaraokeView alloc] initWithFrame:_stage.bounds];
     _lyrics.keepsSing = YES;
+    _lyrics.showsEmptyState = YES;
     __weak SGRLandscapeLyricsController *weakSelf = self;
     _lyrics.browsingBegan = ^(BOOL onward) {
         if (onward) [weakSelf rest];

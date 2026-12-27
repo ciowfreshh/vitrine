@@ -1232,7 +1232,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         NSArray<NSNumber *> *tops = SGKaraokeCueTops(lines, width, style, gap, &rooms, &gloss);
         if (rhyming) style.rhymes = SGLyricsRhymes(lines);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (build != self->_build) return;   // the song or the width moved on meanwhile
+            if (build != self->_build || !lines.count || tops.count != lines.count) return;   // the song or the width moved on meanwhile
             self->_translationRooms = gloss;
             done(tops, rooms);
         });
@@ -1822,7 +1822,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 // The view of a line, made the first time it is asked for and placed where the stack has it.
 - (SGKaraokeLineView *)viewForLine:(NSInteger)index {
     __block SGKaraokeLineView *view = _shown[@(index)];
-    if (view || !_tops || index < 0 || index >= (NSInteger)_tops.count) return view;
+    if (view || !_tops || index < 0 || index >= (NSInteger)_tops.count || index >= (NSInteger)_lines.count) return view;
     // Made where it belongs even inside an animation of the page's (a new height), not flown in from the corner.
     [UIView performWithoutAnimation:^{
         view = [[SGKaraokeLineView alloc] initWithLine:self->_lines[index] width:self->_builtWidth - 2 * self->_margin style:self->_style under:nil
@@ -1947,7 +1947,9 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _translatedCount = _translationRooms ? _sungCount : 0;
     if (_translatedCount) memcpy(_translated, _sung, sizeof(_sung));
     if (_translationRooms && SGRReduceMotion()) animated = NO;
-    _focusTop = _tops[(NSUInteger)MAX(_focus, 0)].doubleValue + [self roomBefore:MAX(_focus, 0)];
+    if (!_tops.count || _tops.count != _lines.count) return;
+    NSInteger anchorIndex = MIN(MAX(_focus, 0),(NSInteger)_tops.count-1);
+    _focusTop = _tops[(NSUInteger)anchorIndex].doubleValue + [self roomBefore:anchorIndex];
     [self placeShownLinesAnimated:animated];
     [self leaveRoom];
 }
@@ -1992,7 +1994,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 // The dots, at the anchor for as long as a break is open, against the edge the line after it is on.
 // They are only ever where they belong: they come and go by their own timeline, not by moving.
 - (void)placeBreak {
-    if (_openBreak < 0) {
+    if (_openBreak < 0 || (NSUInteger)_openBreak >= _lines.count || !_breaks) {
         [_dots removeFromSuperview];
         return;
     }
@@ -2192,12 +2194,14 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
             _waiting = kept;
         }
     }
+    if (_lines && !_sample && !kept && track.length && SGLyricsOff(track)) [self dropLines];
     if (!_lines && track.length && (_lines = [self linesFor:track])) {
         SGLog(@"karaoke: showing %lu lines of %@", (unsigned long)_lines.count, track);
         [self timeLines];
         [self setNeedsLayout];
     }
     BOOL empty=self.showsEmptyState && !_sample && track.length && !_lines.count;
+    if (empty) _extrasBox.hidden = YES;
     if (empty && !_emptyNotice) {
         _emptyNotice=[UILabel new];
         _emptyNotice.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
