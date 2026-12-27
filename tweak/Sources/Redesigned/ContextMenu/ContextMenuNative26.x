@@ -795,15 +795,29 @@ static void openAnchorMenu(SGR26MenuAnchor *anchor, BOOL (^up)(void)) {
 - (UIMenu *)menu {
     if (!self.items) return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:@[[self deferredRows]]];
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
-    UIMenu *quick = [self quickRow];
+    UIMenu *quick = [self quickRow], *go = [self goGroup];
+    NSArray *ours = [self ownItems];
+    NSArray *rows = _groups ? [self rowElements] : [self storedElements];
+    NSArray *allRows = [(go.children ?: @[]) arrayByAddingObjectsFromArray:rows ?: @[]];
+    NSArray *parts = SGRPlayerMenuParts(ours,allRows,quick.children);
+    if (SGRPlayerHasLayout()) {
+        NSArray *top = parts[2], *main = parts[0], *inside = parts[1];
+        if (top.count) {
+            UIMenu *tiles = [UIMenu menuWithTitle:@"" image:nil identifier:kQuickMenu options:UIMenuOptionsDisplayInline children:top];
+            tiles.preferredElementSize = UIMenuElementSizeMedium;
+            [children addObject:tiles];
+        }
+        if (main.count) [children addObject:inlineGroup(main)];
+        if (!_groups && !rows.count) inside = [inside arrayByAddingObject:[self deferredRows]];
+        if (inside.count) [children addObject:inlineGroup(@[[UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:inside]])];
+        if (children.count) return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
+    }
     if (quick) [children addObject:quick];
-    UIMenu *go = [self goGroup];
     if (go) [children addObject:go];
-    NSArray<UIMenuElement *> *ours = [self ownItems];
     if (ours.count) [children addObject:[UIMenu menuWithTitle:@"" image:nil identifier:kOwnMenu options:UIMenuOptionsDisplayInline children:ours]];
     // More opens Spotify's rows as a submenu over the menu: as a section of the menu itself they made a long menu that
     // scrolled badly.
-    UIMenu *more = [UIMenu menuWithTitle:@"More" image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:@[[self deferredRows]]];
+    UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:@[[self deferredRows]]];
     [children addObject:inlineGroup(@[more])];
     return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
 }
@@ -1173,10 +1187,10 @@ static BOOL spotifyTimerRuns(void) {
     __weak SGR26MenuSession *weakSelf = self;
     NSMutableArray<UIMenuElement *> *actions = [NSMutableArray array];
     for (SGRSheetRow *row in _pageRows) {
-        UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:nil handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf firePageRow:row]; };
         }];
-        action.subtitle = row.subtitle;
+        action.subtitle = row.subtitle.length ? SGL(row.subtitle) : nil;
         if (row.checked) action.state = UIMenuElementStateOn;
         if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
         [actions addObject:action];
@@ -1496,6 +1510,17 @@ static void rememberPage(NSString *kind) {
         }];
         return;
     }
+    if (SGRPlayerHasLayout()) {
+        [self.anchor.contextMenuInteraction updateVisibleMenuWithBlock:^UIMenu *(UIMenu *visible) {
+            if ([visible.identifier isEqualToString:kTopMenu]) return [self menu];
+            if ([visible.identifier isEqualToString:kMoreMenu]) {
+                NSArray *all = [([self goGroup].children ?: @[]) arrayByAddingObjectsFromArray:live ?: @[]];
+                return [visible menuByReplacingChildren:SGRPlayerMenuParts([self ownItems],all,[self quickRow].children)[1]];
+            }
+            return visible;
+        }];
+        return;
+    }
     // More is a section of the menu up now, so the menu up is the top one: its More child is put right.
     [self.anchor.contextMenuInteraction updateVisibleMenuWithBlock:^UIMenu *(UIMenu *visible) {
         if ([visible.identifier isEqualToString:kMoreMenu]) return [visible menuByReplacingChildren:live];
@@ -1512,10 +1537,10 @@ static void rememberPage(NSString *kind) {
 
 - (UIAction *)actionFor:(SGRSheetRow *)row {
     __weak SGR26MenuSession *weakSelf = self;
-    UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:nil handler:^(UIAction *picked) {
+    UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:nil handler:^(UIAction *picked) {
         weakSelf.pick = ^{ [weakSelf fire:row]; };
     }];
-    action.subtitle = row.subtitle;
+    action.subtitle = row.subtitle.length ? SGL(row.subtitle) : nil;
     // The mod's own rows alone: a row of Spotify's counts as checked for any glyph at its end.
     if (row.control && row.checked) action.state = UIMenuElementStateOn;
     if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
@@ -1540,7 +1565,7 @@ static void rememberPage(NSString *kind) {
         NSString *quick = item[2];
         SGRSheetRow *row = [self rowForQuick:quick];
         if (_groups ? !row : (seen && ![seen containsObject:quick])) continue;
-        UIAction *action = [UIAction actionWithTitle:item[0] image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(item[0]) image:[UIImage systemImageNamed:item[1]] identifier:[@"quick." stringByAppendingString:quick] handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf fireQuick:quick]; };
         }];
         if (row && !row.enabled) action.attributes = UIMenuElementAttributesDisabled;
@@ -1611,6 +1636,7 @@ static void putGroup(NSMutableArray<UIMenuElement *> *children, NSString *identi
 
 // The rows came in while the menu is up: the quick row, and Go to Album and Go to Artist, are put right if they changed them.
 - (void)refreshQuickRow {
+    if (SGRPlayerHasLayout()) return;
     if (!self.items || !self.displayed || self.ended) return;
     NSString *before = _quickShown, *goBefore = _goShown;
     UIMenu *quick = [self quickRow], *go = [self goGroup];
@@ -1629,6 +1655,7 @@ static void putGroup(NSMutableArray<UIMenuElement *> *children, NSString *identi
 
 // The same for the lyrics switch among the mod's items.
 - (void)refreshOwnItems {
+    if (SGRPlayerHasLayout()) return;
     if (!self.items || !self.displayed || self.ended || _switchShown == ([self rowForQuick:kLyricsRow] != nil)) return;
     NSArray<UIMenuElement *> *ours = [self ownItems];
     [self.anchor.contextMenuInteraction updateVisibleMenuWithBlock:^UIMenu *(UIMenu *visible) {

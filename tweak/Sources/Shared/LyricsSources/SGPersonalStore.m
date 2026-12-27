@@ -1,3 +1,4 @@
+#import "Shared/LyricsTranslation/SGRemake.h"
 #import "SGPersonal.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
@@ -57,7 +58,7 @@ void SGPersonalChange(NSArray *(^transform)(NSArray *rows), void (^completion)(B
                 [data writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
             if (ok) { @synchronized (writer()) { snapshot = [next copy]; } }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (ok) SGRemakeScheduleBackup(); completion(ok); });
     });
 }
 

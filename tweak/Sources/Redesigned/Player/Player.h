@@ -63,6 +63,9 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
 };
 // Applies at once (SGRPlayerMenuSetBackground).
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
+SGRPlayerBackgroundKind SGREffectiveBackground(void);
+#define SGRKeyKeepMenu @"spotifyglass.redesign.player.keepMenu"
+#define SGRKeyFallback @"spotifyglass.redesign.player.motionFallback"
 // The names of the choices, in order.
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 // A small drawing of one, filling `size`, into the current context.
@@ -143,6 +146,8 @@ void SGRPlayerSetCoverHidden(BOOL hidden);
 #pragma mark - the lyrics in the player (PlayerLyrics.x)
 
 BOOL SGRPlayerLyricsAvailable(void);
+BOOL SGRPlayerLyricsCanOpen(void);
+void SGRPlayerToggleLyricsLock(void);
 // None yet, but they are being looked for: the button works, and the page says so until they are here.
 BOOL SGRPlayerLyricsComing(void);
 BOOL SGRPlayerLyricsOpen(void);

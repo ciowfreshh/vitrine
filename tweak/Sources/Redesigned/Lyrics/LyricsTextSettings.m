@@ -129,6 +129,10 @@ SGModSection *SGRLyricsTextSection(void) {
       ^(double value){ [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"spotifyglass.lyrics.backingTranslationScale"];
         [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil]; },
       ^NSString *(double value){ return [NSString stringWithFormat:SGL(@"%.0f%%"), value * 100]; });
-    return SGSection(SGL(@"Lyric text size"), @[order, sizeRow(SGL(@"Original lyrics size"), SGRLyricsTextLyrics),
+    SGModRow *tint = SGPickRow(@"Translation color",nil,@"synatify.lyrics.tint",@[@"White",@"Yellow",@"Mint",@"Pink",@"Teal"],0);
+    tint.chosen = ^(NSInteger index){ [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsDisplayDidChangeNotification object:nil]; };
+    SGModRow *focus = SGOptionRow(@"Focused reading", @"Dim surrounding lines without blurring them", @"synatify.focus");
+    focus.changed = backing.changed;
+    return SGSection(SGL(@"Lyric text size"), @[order, tint, focus, sizeRow(SGL(@"Original lyrics size"), SGRLyricsTextLyrics),
         sizeRow(SGL(@"Translation size"), SGRLyricsTextTranslation), backing, size, popup, light, reset]);
 }

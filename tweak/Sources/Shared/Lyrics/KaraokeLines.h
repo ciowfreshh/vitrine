@@ -74,6 +74,7 @@ BOOL SGKaraokeAlignsRight(SGKaraokeLine *line);
 // How each line's kanji read, set small over them (Lyrics.h's SGLyricsFurigana); nil for none shown. A row with a reading
 // is taller by it, so this is set before the lines are measured.
 @property (nonatomic, strong) NSMapTable<SGKaraokeLine *, NSArray<SGLyricsReading *> *> *readings;
+@property (nonatomic, copy) NSDictionary<NSValue *,NSString *> *secondaryLines;
 @property (nonatomic) BOOL translationOnCue;
 - (instancetype)initWithSize:(CGFloat)size order:(NSArray<NSNumber *> *)order pronunciation:(BOOL)pronunciation translation:(BOOL)translation
                    romanised:(BOOL)romanised;

@@ -216,6 +216,7 @@ BOOL SGPrefsKeyIsInstallState(NSString *key) {
     dispatch_once(&once, ^{
         // The phone's own, whoever is signed in.
         NSArray<NSString *> *phones = @[
+            @"spotifyglass.redesign.player.menuCatalogR8",
             @"spotifyglass.localFiles.identityAliases", @"spotifyglass.lyrics.sourceByTrack", @"spotifyglass.lyrics.legacyCopies",
             // Counters and what they add up.
             @"spotifyglass.adblock.counts", @"spotifyglass.privacy.counts",

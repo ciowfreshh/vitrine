@@ -1,3 +1,5 @@
+#import "Shared/LyricsSources/SGPersonal.h"
+#import "Shared/LyricsTranslation/SGRemake.h"
 #import "SGLyricsLibrary.h"
 #import "SGLibraryModel.h"
 #import "SGLibraryOriginal.h"
@@ -772,8 +774,9 @@ UIViewController *SGLyricsLibraryPage(void) { return [[SGLibraryPage alloc] init
 @end
 
 void SGLibraryEditPlayingTranslation(NSString *track) {
+    if (SGRemakeLocked(track,SGLyricsTranslationTarget())) { SGShowNotice(SGTopController(),SGL(@"Translation"),SGL(@"Unlock this translation first.")); return; }
     if (![track isEqual:SGKaraokePlayingTrack()]) return;
-    NSArray *lines = SGKaraokeLinesForTrack(track);
+    NSArray *lines = SGPresentationLyrics(track);
     NSDictionary *record = [SGLibraryLocalStore() track:track error:nil];
     if (!lines.count) lines = SGLibraryTranslationLines(record, NULL);
     if (!lines.count) return;
@@ -796,7 +799,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
     NSDictionary *_song;
     NSArray<SGKaraokeLine *> *_lines;
     NSInteger _active;
-    NSString *_autoTrack, *_translatingTrack;
+    NSString *_translatingTrack;
     NSUInteger _revision;
 }
 
@@ -929,14 +932,7 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
             [self updateToggle];
             [self.tableView reloadData];
             [self tick];
-            if (track.length && self.viewIfLoaded.window && self->_lines.count && ![self->_autoTrack isEqual:track] &&
-                SGChatGPTAutoEnabled() &&
-                SGChatGPTPlayerState(track, language) == SGChatGPTPlayerIdle &&
-                (SGKaraokeInAnotherLanguage(self->_lines, language) || SGVietnameseTranslationTarget(language) || SGHidden(SGKeyLyricsTranslateEverySong)) &&
-                SGChatGPTAutoNeedsTranslation(track, self->_lines, language)) {
-                self->_autoTrack = track;
-                [self translate:SGChatGPTAutomatic];
-            }
+            SGRemakeCheck();
         });
     });
 }
@@ -945,7 +941,6 @@ void SGLibraryEditPlayingTranslation(NSString *track) {
     NSString *current = SGKaraokePlayingTrack();
     if (current != _track && ![current isEqual:_track]) {
         _track = current;
-        _autoTrack = nil;
         _song = nil;
         _lines = nil;
         [self.tableView reloadData];

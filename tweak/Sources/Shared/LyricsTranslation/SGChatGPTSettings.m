@@ -1,3 +1,4 @@
+#import "SGRemake.h"
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
@@ -225,7 +226,13 @@ static NSString *reasoningName(NSString *effort) {
     }
     if (_previewing) [configuration addObject:SGActionRow(@"Cancel translation", nil, ^{ SGChatGPTCancelTranslation(nil); })];
     [configuration addObject:SGSwitchRow(@"Full song context", @"Include the entire original song in each request", SGChatGPTFullContextKey)];
-    [configuration addObject:SGOptionRow(@"Translate automatically", @"Send eligible lyrics when opened", SGChatGPTAutoKey)];
+    SGModRow *autoPlay = SGSwitchRow(@"Translate automatically", @"Send eligible lyrics when playback starts", SGChatGPTAutoKey);
+    autoPlay.defaultOn = YES;
+    SGModRow *wifi = SGOptionRow(@"Auto-translate on Wi-Fi only",nil,SGRemakeWiFiKey);
+    autoPlay.changed = wifi.changed = ^(BOOL on) { SGRemakeCheck(); SGChatGPTResumePlayerJobs(); };
+    [configuration addObjectsFromArray:@[autoPlay,wifi,
+        SGActionRow(@"Prompt collection",nil,^{ SGRemakePrompts(); }),
+        SGActionRow(@"Automatic lyrics backup",nil,^{ SGRemakeBackupSettings(); })]];
     [configuration addObject:SGSwitchRow(SGL(@"Prefer my AI translations"), SGL(@"Do not treat the lyrics provider's translation as an AI translation"), SGChatGPTPreferAIKey)];
     [configuration addObject:SGSwitchRow(SGL(@"Automatically fill missing lines"), SGL(@"Only resend IDs without content"), SGChatGPTRepairKey)];
     [configuration addObject:SGSwitchRow(SGL(@"Translate backing vocals"), SGL(@"Send backing vocals separately with their own IDs and timings"), SGChatGPTBackingKey)];

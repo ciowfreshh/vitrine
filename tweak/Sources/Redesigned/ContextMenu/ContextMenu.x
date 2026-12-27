@@ -875,14 +875,26 @@ static void raiseHost(UIWindow *window) {
         return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
     }
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray array];
-    UIMenu *quick = [self quickRow];
+    UIMenu *quick = [self quickRow], *go = [self goGroup];
+    NSArray *ours = [self ownItems];
+    NSArray *allRows = [(go.children ?: @[]) arrayByAddingObjectsFromArray:rows ?: @[]];
+    NSArray *parts = SGRPlayerMenuParts(ours,allRows,quick.children);
+    if (SGRPlayerHasLayout()) {
+        NSArray *top = parts[2], *main = parts[0], *inside = parts[1];
+        if (top.count) {
+            UIMenu *tiles = [UIMenu menuWithTitle:@"" image:nil identifier:kQuickMenu options:UIMenuOptionsDisplayInline children:top];
+            tiles.preferredElementSize = UIMenuElementSizeMedium;
+            [children addObject:tiles];
+        }
+        if (main.count) [children addObject:inlineGroup(main)];
+        if (inside.count) [children addObject:inlineGroup(@[[UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"] identifier:kMoreMenu options:0 children:inside]])];
+        if (children.count) return [UIMenu menuWithTitle:@"" image:nil identifier:kTopMenu options:0 children:children];
+    }
     if (quick) [children addObject:quick];
-    UIMenu *go = [self goGroup];
     if (go) [children addObject:go];
-    NSArray<UIMenuElement *> *ours = [self ownItems];
     if (ours.count) [children addObject:inlineGroup(ours)];
     if (rows.count) {
-        UIMenu *more = [UIMenu menuWithTitle:@"More" image:[UIImage systemImageNamed:@"ellipsis.circle"]
+        UIMenu *more = [UIMenu menuWithTitle:SGL(@"More") image:[UIImage systemImageNamed:@"ellipsis.circle"]
                               identifier:kMoreMenu options:0 children:rows];
         [children addObject:inlineGroup(@[more])];
     }
@@ -1436,11 +1448,11 @@ static BOOL spotifyTimerRuns(void) {
             preview ? @"Vitrine.Dropdown.DJPreview" : nil;
         // The voice row used to borrow the nested play glyph. Its entire
         // width selected the voice, including that misleading picture.
-        UIAction *action = [UIAction actionWithTitle:row.title image:pairedVoice ? nil : row.image identifier:identifier handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:pairedVoice ? nil : row.image identifier:identifier handler:^(UIAction *picked) {
             if (preview) [weakSelf activateDJPreview:row];
             else weakSelf.pick = ^{ [weakSelf firePageRow:row]; };
         }];
-        action.subtitle = row.subtitle;
+        action.subtitle = row.subtitle.length ? SGL(row.subtitle) : nil;
         if (row.checked) action.state = UIMenuElementStateOn;
         if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
         [actions addObject:action];
@@ -1816,11 +1828,11 @@ static void rememberPage(NSString *kind) {
     BOOL picker = [self isDJPreviewPage:row.title];
     NSString *identifier = preview ? @"Vitrine.Dropdown.DJPreview" : (picker ? SGRDropdownDJPickerAction : nil);
     if (self.playlistSort) identifier = [SGRDropdownSortOption stringByAppendingFormat:@".%@", row.title];
-    UIAction *action = [UIAction actionWithTitle:row.title image:row.image identifier:identifier handler:^(UIAction *picked) {
+    UIAction *action = [UIAction actionWithTitle:SGL(row.title) image:row.image identifier:identifier handler:^(UIAction *picked) {
         if (preview) [weakSelf activateDJRootPreview:row];
         else if (!picker || ![weakSelf beginDJPickerTransition]) weakSelf.pick = ^{ [weakSelf fire:row]; };
     }];
-    action.subtitle = row.subtitle;
+    action.subtitle = row.subtitle.length ? SGL(row.subtitle) : nil;
     if (self.playlistSort && row.checked) action.state = UIMenuElementStateOn;
     if (!row.enabled) action.attributes = UIMenuElementAttributesDisabled;
     return action;
@@ -1844,7 +1856,7 @@ static void rememberPage(NSString *kind) {
         NSString *quick = item[2];
         SGRSheetRow *row = [self rowForQuick:quick];
         if (_groups ? !row : (seen && ![seen containsObject:quick])) continue;
-        UIAction *action = [UIAction actionWithTitle:item[0] image:[UIImage systemImageNamed:item[1]] identifier:nil handler:^(UIAction *picked) {
+        UIAction *action = [UIAction actionWithTitle:SGL(item[0]) image:[UIImage systemImageNamed:item[1]] identifier:[@"quick." stringByAppendingString:quick] handler:^(UIAction *picked) {
             weakSelf.pick = ^{ [weakSelf fireQuick:quick]; };
         }];
         if (row && !row.enabled) action.attributes = UIMenuElementAttributesDisabled;

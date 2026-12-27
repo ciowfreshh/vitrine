@@ -46,3 +46,7 @@ BOOL SGROpenLegacyPlaylistSort(UIView *anchor, UIView *nativeSource);
 // of its own. Nil while `host` has no size.
 static const CGFloat SGRMenuDim = 0.42;
 UIView *SGRMenuGlass(UIView *host, const void *key, CGFloat dim);
+
+BOOL SGRPlayerHasLayout(void);
+NSArray *SGRPlayerMenuParts(NSArray *ours, NSArray *native, NSArray *quick);
+UIViewController *SGRPlayerMenuLayoutSettings(void);

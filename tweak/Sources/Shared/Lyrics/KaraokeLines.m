@@ -1080,7 +1080,7 @@ static SGKaraokeLayout *layOut(SGKaraokeLine *line, CGFloat width, SGKaraokeStyl
     layout.translation = layout.romanised = CGRectNull;
     NSArray<SGKaraokeWord *> *spoken = (style.pronunciation && !style.romanisedReplace) ? line.pronunciation.words : nil;
     layout.spokenWords = spoken;
-    NSString *translation = style.translation ? activeLine.translation : nil;
+    NSString *translation = style.translation ? (style.secondaryLines ? style.secondaryLines[[NSValue valueWithNonretainedObject:line]] : activeLine.translation) : nil;
     // A translator hands back a line already in the language as it was; the line says it once. It stays
     // translated, so it is not asked again.
     NSString *lineText = translation.length || (style.romanised && !style.romanisedReplace) ? SGKaraokeLineText(line) : nil;
@@ -1386,6 +1386,11 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _lyricWords = sung.words;
 
     if (!CGRectIsNull(layout.translation)) _translation = [self asideAt:layout.translation font:style.translation text:layout.translationRows];
+    if (_translation) {
+        NSInteger tint = [NSUserDefaults.standardUserDefaults integerForKey:@"synatify.lyrics.tint"];
+        NSArray *colors = @[UIColor.whiteColor,UIColor.systemYellowColor,UIColor.systemMintColor,UIColor.systemPinkColor,UIColor.systemTealColor];
+        if (tint > 0 && tint < (NSInteger)colors.count) _translation.textColor = colors[tint];
+    }
     if (!CGRectIsNull(layout.romanised)) _romanised = [self asideAt:layout.romanised font:style.romanised text:layout.romanisedRows];
     _translationRoom = layout.translationRoom;
     if (_translationRoom) {
@@ -1421,7 +1426,7 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
         [self addSubview:_backing];
     }
     NSMutableArray<NSString *> *asides = [NSMutableArray array];
-    if (_translation.text.length) [asides addObject:activeLine.translation];
+    if (_translation.text.length) [asides addObject:_translation.text];
     if (_romanised.text.length) [asides addObject:layout.romanisedText];
     if (layout.spokenFrames.count && line.pronunciation && !style.romanisedReplace) [asides addObject:SGKaraokeLineText(line.pronunciation) ?: @""];
     if (activeLine.backing) [asides addObject:SGKaraokeLineText(activeLine.backing) ?: @""];

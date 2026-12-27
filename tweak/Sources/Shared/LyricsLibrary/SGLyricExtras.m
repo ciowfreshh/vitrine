@@ -1,3 +1,4 @@
+#import "Shared/MusicTools/SGMusicTools.h"
 #import "SGLyricExtras.h"
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
@@ -13,17 +14,7 @@ static void presentPage(UIViewController *page) {
     SGPresentDark(nav);
     [SGTopController() presentViewController:nav animated:YES completion:nil];
 }
-static void openMoment(NSString *track, NSInteger ms) {
-    if (!SGPersonalValidTrack(track)) return;
-    if ([track isEqual:SGPersonalTrack(SGKaraokePlayingTrack())] && ms >= 0) { SGKaraokeSeek(ms); return; }
-    if ([track hasPrefix:@"spotify:local:"]) {
-        SGShowNotice(SGTopController(),SGL(@"Saved lyrics"),SGL(@"Open the local song first, then tap this result again."));
-        return;
-    }
-    if (!SGOpenSpotifyURI([NSURL URLWithString:[@"spotify:track:" stringByAppendingString:track]])) {
-        SGShowNotice(SGTopController(),SGL(@"Saved lyrics"),SGL(@"Spotify could not open this track."));
-    }
-}
+static void openMoment(NSString *track, NSInteger ms) { SGMusicOpenMoment(track, ms); }
 
 @interface SGMomentList : UITableViewController <UISearchResultsUpdating>
 @property(nonatomic,strong) UISearchController *finder;

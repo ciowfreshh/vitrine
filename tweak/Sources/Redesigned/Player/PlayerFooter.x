@@ -187,7 +187,11 @@ void SGRPlayerLyricsButtonFollow(SGRGlyphButton *glyph) {
     if (!glyph) return;
     BOOL episode = playingEpisode() != nil;
     glyph.accessibilityLabel = glyph.largeContentTitle = SGL(episode ? @"Transcript" : @"Lyrics");
-    BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsComing() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
+    BOOL enabled = SGRPlayerLyricsCanOpen() || SGRPlayerLyricsComing() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
+    BOOL empty = enabled && !episode && !SGRPlayerLyricsAvailable() && !SGRPlayerLyricsComing();
+    CGFloat opacity = empty ? .44 : 1;
+    if (glyph.glyph.alpha != opacity) glyph.glyph.alpha = opacity;
+    glyph.accessibilityHint = empty ? SGL(@"This song has no lyrics.") : nil;
     BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
     if (glyph.enabled == enabled && wasOpen == open) return;
     // Lyrics turn up once the player has fetched them, well after the footer laid out: a fade, not a pop.

@@ -1,3 +1,4 @@
+#import "SGRemake.h"
 // Translations kept on disk, whichever way they were made: one small JSON file a song and language in
 // Application Support/Vitrine/Translations, each line's text to its translation under "lines" with who made it ("by",
 // "model") and when ("made", seconds since 1970), so a song comes back translated after
@@ -283,6 +284,7 @@ static NSUInteger changesFor(NSString *track) {
 // and take their translations off.
 // Called on main after a successful write, including edits outside the AI request pipeline.
 static void savedForTrack(NSString *track) {
+    SGRemakeScheduleBackup();
     if (!sg_savedFor) sg_savedFor = [NSMutableDictionary dictionary];
     if (track.length) sg_savedFor[track] = @(sg_savedFor[track].unsignedIntegerValue + 1);
     else sg_filesChanged++;
@@ -317,9 +319,35 @@ static dispatch_queue_t writes(void) {
 
 static BOOL safeTrack(NSString *track);
 
+// History lives beside the active folder. Legacy readers and ZIP manifests see only the selected version.
+static NSURL *historyFor(NSURL *url) {
+    return [[[folder() URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"SynatifyVersions" isDirectory:YES]
+        URLByAppendingPathComponent:url.lastPathComponent isDirectory:YES];
+}
+static NSString *lockKey(NSURL *url) {
+    return [@"synatify.protected." stringByAppendingString:SGChatGPTHash([url.lastPathComponent dataUsingEncoding:NSUTF8StringEncoding])];
+}
+static BOOL protectedFile(NSURL *url) { return [NSUserDefaults.standardUserDefaults boolForKey:lockKey(url)]; }
+BOOL SGRemakeLocked(NSString *track, NSString *language) {
+    return safeTrack(track) && language.length && protectedFile(fileFor(track,language));
+}
+static BOOL archivePrevious(NSURL *url, NSData *replacement, NSError **error) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if (![fm fileExistsAtPath:url.path]) return YES;
+    NSData *prior = [NSData dataWithContentsOfURL:url options:0 error:error];
+    if (!prior.length) return NO;
+    if ([prior isEqual:replacement]) return YES;
+    NSURL *directory = historyFor(url);
+    if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+    NSString *name = [NSString stringWithFormat:@"%013lld-%@.json",(long long)(NSDate.date.timeIntervalSince1970*1000),NSUUID.UUID.UUIDString];
+    return [prior writeToURL:[directory URLByAppendingPathComponent:name] options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:error];
+}
 static BOOL writeTranslation(NSDictionary *entry, NSURL *url, NSError **error) {
+    if (protectedFile(url)) {
+        SGLibraryError(error,SGL(@"Unlock this translation first.")); return NO;
+    }
     NSData *data = SGLibraryJSON(entry, error);
-    return data && [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:error] &&
+    return data && archivePrevious(url,data,error) && [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:error] &&
         [data writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:error];
 }
 
@@ -587,7 +615,10 @@ BOOL SGLyricsHasSavedTranslation(NSString *track, NSString *language) {
 // After any write still queued, so it cannot bring a file back.
 static void deleteQueued(NSURL *url, NSString *what) {
     dispatch_async(writes(), ^{
-        [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+        NSArray *targets = [url isEqual:folder()] ? files() : @[url];
+        for (NSURL *file in targets) {
+            if (!protectedFile(file) && archivePrevious(file,nil,nil)) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             sg_filesChanged++;
             sg_summary = nil;
@@ -599,6 +630,7 @@ static void deleteQueued(NSURL *url, NSString *what) {
 
 void SGLyricsDeleteSavedTranslation(NSString *track, NSString *language) {
     if (!track.length || !language.length) return;
+    if (SGRemakeLocked(track,language)) return;
     SGLyricsForgetAITranslation(track, language);
     SGChatGPTForgetJobs(track, language);
     deleteQueued(fileFor(track, language), [NSString stringWithFormat:@"%@ in %@", track, language]);
@@ -672,3 +704,49 @@ long long SGLyricsKeepNewestFiles(NSURL *directory, long long most) {
     return bytes;
 }
 
+
+void SGRemakeVersions(NSString *track, NSString *language) {
+    if (!safeTrack(track) || !language.length) return;
+    NSURL *url = fileFor(track,language);
+    dispatch_async(writes(), ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSArray *versions = [[fm contentsOfDirectoryAtPath:historyFor(url).path error:nil] sortedArrayUsingSelector:@selector(compare:)];
+        BOOL current = [fm fileExistsAtPath:url.path];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL locked = protectedFile(url);
+            UIAlertController *sheet = [UIAlertController alertControllerWithTitle:SGL(@"Translation versions")
+                message:SGL(@"The current version is saved before each change.") preferredStyle:UIAlertControllerStyleActionSheet];
+            if (current || locked) [sheet addAction:[UIAlertAction actionWithTitle:SGL(locked ? @"Unlock translation" : @"Protect translation")
+                style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    [NSUserDefaults.standardUserDefaults setBool:!locked forKey:lockKey(url)];
+                    if (!locked) SGChatGPTCancelPlayerJob(track,language);
+                    [NSNotificationCenter.defaultCenter postNotificationName:SGChatGPTPlayerJobDidChange object:track];
+                }]];
+            if (!locked) for (NSString *name in versions.reverseObjectEnumerator) {
+                if (![name.pathExtension isEqual:@"json"] || name.length < 14) continue;
+                NSDate *date = [NSDate dateWithTimeIntervalSince1970:[name substringToIndex:13].longLongValue/1000.0];
+                NSString *stamp = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle];
+                [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ · %@",SGL(@"Restore"),stamp]
+                    style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                        SGChatGPTForgetJobs(track,language);
+                        SGLyricsForgetAITranslation(track,language);
+                        dispatch_async(writes(), ^{
+                            NSData *data = [NSData dataWithContentsOfURL:[historyFor(url) URLByAppendingPathComponent:name]];
+                            NSDictionary *entry = SGChatGPTDictionary(SGChatGPTJSON(data));
+                            BOOL ok = entry && SGSavedTranslationLines(entry,NULL) && writeTranslation(entry,url,nil);
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                if (!ok) { SGShowNotice(SGTopController(),SGL(@"Restore"),SGL(@"Restore failed")); return; }
+                                savedForTrack(track);
+                                [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsTranslationsDidChangeNotification object:track];
+                            });
+                        });
+                    }]];
+            }
+            [sheet addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+            UIViewController *host = SGTopController();
+            sheet.popoverPresentationController.sourceView = host.view;
+            sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(host.view.bounds),CGRectGetMaxY(host.view.bounds)-50,1,1);
+            SGPresentDark(sheet); [host presentViewController:sheet animated:YES completion:nil];
+        });
+    });
+}

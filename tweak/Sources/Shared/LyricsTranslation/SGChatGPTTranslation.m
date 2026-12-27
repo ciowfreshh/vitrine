@@ -1,3 +1,4 @@
+#import "SGRemake.h"
 #import "Core/SGCore.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -19,7 +20,7 @@ BOOL SGChatGPTChosen(void) {
 }
 
 BOOL SGChatGPTAutoEnabled(void) {
-    return SGChatGPTChosen() && [NSUserDefaults.standardUserDefaults boolForKey:SGChatGPTAutoKey] &&
+    return SGChatGPTChosen() && SGFlag(SGChatGPTAutoKey, YES) &&
         SGChatGPTAccount.shared.planGranted && !SGChatGPTAccount.shared.limited;
 }
 
@@ -289,6 +290,7 @@ static void startNextPlayerJob(void);
     [_task cancel];
     _task = nil;
     if (currentJob == self) currentJob = nil;
+    if (_mode <= SGChatGPTAutomatic) SGRemakeReport(_track,error);
     if (_playerKey) playerFinished(self, error);
     NSArray *completions = [_completions copy];
     [_completions removeAllObjects];
@@ -325,6 +327,9 @@ static void startNextPlayerJob(void);
 
 - (void)startTranslation {
     if (_finished) return;
+    if (_mode == SGChatGPTAutomatic && (!SGChatGPTAutoEnabled() || !SGRemakeAutoNetwork())) {
+        [self finish:nil source:nil error:SGChatGPTError(SGChatGPTConnection)]; return;
+    }
     if (![self configurationStillMatches]) {
         [self finish:nil source:nil error:SGChatGPTError(SGChatGPTChanged)];
         return;
@@ -420,6 +425,9 @@ static void startNextPlayerJob(void);
 
 - (void)nextReplacing:(NSString *)rejected {
     if (_finished) return;
+    if (_mode == SGChatGPTAutomatic && (!SGChatGPTAutoEnabled() || !SGRemakeAutoNetwork())) {
+        [self finish:nil source:nil error:SGChatGPTError(SGChatGPTConnection)]; return;
+    }
     if (![self configurationStillMatches]) {
         [self finish:nil source:nil error:SGChatGPTError(SGChatGPTChanged)];
         return;
@@ -663,7 +671,7 @@ static NSDictionary *playerSummary(NSDictionary *entry) {
     if (!SGLibraryTrackID(track) || !language.length || account.length != 64 || execution.length != 36 ||
         ![entry[@"created"] isKindOfClass:NSNumber.class] || ![entry[@"schema"] isEqual:@1] ||
         ![entry[@"mode"] isKindOfClass:NSNumber.class] || [entry[@"mode"] unsignedIntegerValue] > SGChatGPTAutomatic) return nil;
-    return @{@"track": track, @"language": language, @"account": account, @"execution": execution, @"created": entry[@"created"]};
+    return @{@"track": track, @"language": language, @"account": account, @"execution": execution, @"created": entry[@"created"], @"mode":entry[@"mode"]};
 }
 
 static void announcePlayer(NSString *track) {
@@ -686,7 +694,17 @@ static void playerFinished(SGChatGPTJob *job, NSError *error) {
     BOOL keep = (playerSuspended && code == SGChatGPTCancelled) || code == SGChatGPTConnection || code == SGChatGPTTimeout ||
         code == SGChatGPTUsageLimit || code == SGChatGPTRateLimit || code == SGChatGPTUnavailable ||
         code == SGChatGPTSignIn || code == SGChatGPTConsent || code == SGChatGPTChanged || code == SGChatGPTStorage;
-    if (keep && playerIndex[job.playerKey]) [playerDeferred addObject:job.playerKey];
+    if (keep && playerIndex[job.playerKey]) {
+        [playerDeferred addObject:job.playerKey];
+        if (job.mode == SGChatGPTAutomatic && (code == SGChatGPTConnection || code == SGChatGPTTimeout || code == SGChatGPTUnavailable)) {
+            NSString *key = job.playerKey, *execution = job.executionID;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+                if (!playerSuspended && SGRemakeAutoNetwork() && [playerIndex[key][@"execution"] isEqual:execution]) {
+                    [playerDeferred removeObject:key]; startNextPlayerJob();
+                }
+            });
+        }
+    }
     else {
         removePlayer(job.playerKey);
         NSURL *checkpoint = job.checkpoint;
@@ -748,6 +766,7 @@ static void startNextPlayerJob(void) {
     for (NSString *candidate in playerIndex) {
         NSDictionary *entry = playerIndex[candidate];
         if ([playerDeferred containsObject:candidate] || [playerWriting containsObject:candidate] || ![entry[@"account"] isEqual:binding]) continue;
+        if ([entry[@"mode"] unsignedIntegerValue] == SGChatGPTAutomatic && (!SGChatGPTAutoEnabled() || !SGRemakeAutoNetwork())) continue;
         if (!key || [entry[@"created"] compare:playerIndex[key][@"created"]] == NSOrderedAscending) key = candidate;
     }
     if (!key) return;
@@ -771,6 +790,9 @@ static void startNextPlayerJob(void) {
             }
             if (currentJob || playerSuspended || ![binding isEqual:SGChatGPTAccount.shared.accountBinding] ||
                 !SGChatGPTChosen() || !SGChatGPTSaveEnabled()) return;
+            if ([entry[@"mode"] unsignedIntegerValue] == SGChatGPTAutomatic && (!SGChatGPTAutoEnabled() || !SGRemakeAutoNetwork())) {
+                startNextPlayerJob(); return;
+            }
             SGChatGPTJob *job = newJob(summary[@"track"], summary[@"language"], SGChatGPTDictionary(entry[@"song"]) ?: @{},
                 rows, [entry[@"mode"] unsignedIntegerValue], SGChatGPTArray(entry[@"retained"]), playerReplies[key]);
             [playerReplies removeObjectForKey:key];
@@ -893,6 +915,9 @@ SGChatGPTPlayerJobState SGChatGPTPlayerState(NSString *track, NSString *language
 
 void SGChatGPTTranslate(NSString *track, NSArray<SGKaraokeLine *> *lines, NSString *language, NSDictionary *song,
                       SGChatGPTTranslationMode mode, SGChatGPTTranslationDone done) {
+    if (track.length && mode != SGChatGPTPreview && SGRemakeLocked(track,language)) {
+        done(nil,nil,SGChatGPTError(SGChatGPTStorage)); return;
+    }
     if (!lines.count || !language.length) { done(nil, nil, SGChatGPTError(SGChatGPTNoLyrics)); return; }
     if (lines.count > 4000) { done(nil, nil, SGChatGPTError(SGChatGPTContextLimit)); return; }
     NSArray *rows = SGChatGPTExpandedRows(lines);

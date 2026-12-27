@@ -1,12 +1,13 @@
-name: Synatify Beta 29 R18
+name: Synatify Remake R3
 on:
   push:
-    branches: [build/syna-vitrine-beta29-r18]
+    branches: [build/synatify-remake-r3-beta29]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: synatify-r18-build
+  group: synatify-remake-r3-build
   cancel-in-progress: true
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -112,7 +113,7 @@ jobs:
           wait "$install_pid" || status=1
           test "$status" = 0
           echo 'Source checks, SDK, extension, tests and build tools passed'
-      - name: Compile the complete Vitrine and R18 arm64 modules
+      - name: Compile the complete Vitrine and Remake R3 arm64 modules
         run: |
           set -euo pipefail
           env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
@@ -126,7 +127,7 @@ jobs:
           test -n "$dylib"
           xcrun lipo "$dylib" -verify_arch arm64
           strings -a "$dylib" > "$RUNNER_TEMP/strings"
-          for tag in 'Synatify Beta 29 R18' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
+          for tag in 'Synatify Remake R3' 'SGRemakeListener' 'SGPracticeObserver' 'SGRPlayerMenuLayoutPage' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
             grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
           done
           (cd out && zip -qr components.zip components)
@@ -139,7 +140,7 @@ jobs:
           shasum -a 256 out/components.zip.cms
       - uses: actions/upload-artifact@v5
         with:
-          name: Synatify_R18_components_encrypted
+          name: Synatify_Remake_R3_components_encrypted
           path: out/components.zip.cms
           compression-level: 0
           retention-days: 2

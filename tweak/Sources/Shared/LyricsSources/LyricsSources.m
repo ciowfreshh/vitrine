@@ -505,7 +505,9 @@ void SGLyricsSetFailure(NSString *track, BOOL failure) {
 BOOL SGLyricsRequestFailed(NSString *track) { return track && [sg_failedTracks containsObject:track]; }
 
 NSArray<NSNumber *> *SGTimingOrder(void) {
-    return @[@0,@1,@2];
+    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:SGTimingOrderKey];
+    NSArray *fallback = @[@0,@1,@2];
+    return stored.count == 3 && [[NSSet setWithArray:stored] isEqual:[NSSet setWithArray:fallback]] ? stored : fallback;
 }
 
 NSUInteger SGTimingRank(NSUInteger timing) {

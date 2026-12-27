@@ -1,3 +1,4 @@
+#import "Shared/LyricsTranslation/SGChatGPTTranslation.h"
 #import "Shared/LyricsSources/SGPersonal.h"
 // Where the karaoke page gets its lines and its clock. The color-lyrics body is copied as it passes
 // the same URLSession delegates AdBlock/AdNetwork.x reads, untouched, and kept per track, since the
@@ -991,7 +992,7 @@ static SGKaraokeTrackWatcher *sg_trackWatcher;
 // Canvas add-on's lyrics switch alone keeps the player caught (the %ctor), not the fetches: a user who never picks the
 // lyrics pays nothing.
 static BOOL linesShown(void) {
-    return SGRedesignedUI() || SGFlag(SGKeyLockScreenLyrics, NO) || SGLyricsEnabled()
+    return SGRedesignedUI() || SGChatGPTChosen() || SGFlag(SGKeyLockScreenLyrics, NO) || SGLyricsEnabled()
         || SGLockArtworkShowsLyrics(SGLockScreenArtwork()) || (SGLockCoverLyricsWanted() && SGLockCoverLyricsPicked())
         || (SGSingOn() && SGSingFollowsLyrics());
 }
@@ -1020,7 +1021,7 @@ static void askForPlaying(void) {
     // The sources that search by name learn the name from the player, so the player is caught
     // whenever one is on, not only for the redesign's lyrics and the lock screen. Karaoke reads the lines too when it
     // follows them, and asks for them itself.
-    if (!SGRedesignedUI() && !SGFlag(SGKeyLockScreenLyrics, NO) && !SGLyricsEnabled() && !SGSingFollowsLyrics()
+    if (!SGRedesignedUI() && !SGChatGPTChosen() && !SGFlag(SGKeyLockScreenLyrics, NO) && !SGLyricsEnabled() && !SGSingFollowsLyrics()
         && !SGLockArtworkShowsLyrics(SGLockScreenArtwork()) && !SGLockCoverLyricsWanted()) {
         %init(SGSpclientHeadersOnly);
         return;

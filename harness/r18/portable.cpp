@@ -1,3 +1,4 @@
+#include "Shared/MusicTools/SGMusicPolicy.h"
 #include "Shared/LocalFiles/SGLRCStamp.h"
 #include "Shared/LocalFiles/SGLocalZIP.hpp"
 #include "Shared/LyricsSources/SGPersonalPolicy.h"
@@ -8,6 +9,13 @@
 int main(int argc,char **argv) {
     assert(argc==2);
     std::string prefix=std::string(argv[1])+"/";
+    assert(!SGMusicInterval(-1, 0, 5000));
+    assert(!SGMusicInterval(200, 1199, 5000));
+    assert(!SGMusicInterval(200, 5001, 5000));
+    assert(SGMusicInterval(200, 1200, 5000));
+    assert(!SGMusicShouldLoop(1200,200,1200,5000,false));
+    assert(SGMusicShouldLoop(1200,200,1200,5000,true));
+    assert(SGTimingPriority(2,0,1,2)==0);
     uint32_t sec=0;
     assert(SGLRCHourStamp("01:02:03",8,&sec) && sec==3723);
     assert(!SGLRCHourStamp("00:60:01",8,&sec));

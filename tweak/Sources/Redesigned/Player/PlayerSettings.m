@@ -1,3 +1,5 @@
+#import "Redesigned/ContextMenu/ContextMenu.h"
+#import "Shared/LocalFiles/LocalFiles.h"
 // The redesign's Player page in Mod Settings (App/Pages.m opens it in place of the native look's).
 //
 // It leads with a card of the player as the now playing track shows on it: the background chosen on the
@@ -38,6 +40,8 @@
 #import "PlayerChorus.h"
 #import "PlayerQuality.h"
 #import "Redesigned/Theme/PlayerSkin.h"
+#import "SGRLyricsControlsLock.h"
+#import "Redesigned/Playlist/SGRSwipe.h"
 
 // The card's height as a share of its width, kept between the two bounds.
 static const CGFloat kCardAspect = 0.5, kCardMinHeight = 168, kCardMaxHeight = 220;
@@ -332,11 +336,50 @@ static SGModRow *fluidSlider(NSString *title, SGRFluidSetting setting, NSString 
 SGModRow *SGRLyricsHideRow(void) {
     SGModRow *row = SGPickRow(@"Hide the controls", @"A few seconds after the last touch, the lyrics take the room",
                                 SGRKeyLyricsAutoHide, @[@"Off", @"Everything", @"Keep the title"], SGRLyricsHideMode());
-    row.choiceNotes = @[@"The controls stay", @"The lyrics take the whole player", @"The cover, the title and the top row stay; in landscape, the title"];
+    row.choiceNotes = @[SGL(@"The controls stay"), SGL(@"The lyrics take the whole player"), SGL(@"The cover, the title and the top row stay; in landscape, the title")];
+    row.visible = ^BOOL { return SGRLyricsControlsUseAutomatic(SGRLyricsControlModeStored()); };
     return row;
 }
 
+SGModSection *SGRLyricsControlsLockSection(void) {
+    SGModRow *mode = SGPickRow(@"Control visibility", nil, SGRKeyLyricsControlLock,
+        @[@"Automatic", @"Always visible", @"Lyrics only"], SGRLyricsControlsAutomatic);
+    SGModRow *gesture = SGPickRow(@"Lock gesture", nil, SGRKeyLyricsControlGesture,
+        @[@"Tap twice", @"Tap three times", @"Press and hold", @"Tap once"], SGRLyricsLockTripleTap);
+    SGModRow *indicator = SGSwitchRow(@"Show lock icon", @"The lock area remains active even when the icon is hidden.", SGRKeyLyricsControlIndicator);
+    mode.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
+    gesture.chosen = ^(__unused NSInteger index) { SGRLyricsControlLockChanged(); };
+    indicator.changed = ^(__unused BOOL on) { SGRLyricsControlLockChanged(); };
+    SGModRow *fade=SGOptionRow(@"Auto-hide lock icon",nil,SGRKeyLyricsControlAutoHide);
+    fade.changed=^(__unused BOOL on){SGRLyricsControlLockChanged();};
+    fade.waitsOn=SGRKeyLyricsControlIndicator;
+    return SGNotedSection(@"Lyrics control lock", @[mode, gesture, indicator, fade],
+        @"Use the full strip above the lyrics. Seeking, scrolling and sharing lines still work. Landscape keeps its own always-visible options.");
+}
+
+NSString *const SGRKeyLandscapeCenteredCover = @"spotifyglass.redesign.landscape.centeredCover";
+NSString *const SGRKeyLandscapeKeepTitle = @"spotifyglass.redesign.landscape.keepTitle";
+NSString *const SGRKeyLandscapeKeepArtist = @"spotifyglass.redesign.landscape.keepArtist";
+NSString *const SGRKeyLandscapeKeepClose = @"spotifyglass.redesign.landscape.keepClose";
+NSString *const SGRKeyLandscapeKeepPlayback = @"spotifyglass.redesign.landscape.keepPlayback";
+NSString *const SGRKeyLandscapeKeepExtras = @"spotifyglass.redesign.landscape.keepExtras";
+
+SGModSection *SGRLandscapeLyricsSection(void) {
+    return SGSection(SGL(@"Landscape layout"), @[
+        SGPickRow(SGL(@"Cover position"), nil, SGRKeyLandscapeCenteredCover, @[SGL(@"At the top"), SGL(@"Centered in left column")], 0),
+        SGPickRow(SGL(@"Title"), nil, SGRKeyLandscapeKeepTitle, @[SGL(@"Auto hide"), SGL(@"Always visible")], 1),
+        SGPickRow(SGL(@"Artist name"), nil, SGRKeyLandscapeKeepArtist, @[SGL(@"Auto hide"), SGL(@"Always visible")], 1),
+        SGPickRow(SGL(@"Exit full screen button"), nil, SGRKeyLandscapeKeepClose, @[SGL(@"Auto hide"), SGL(@"Always visible")], 0),
+        SGPickRow(SGL(@"Translation and microphone buttons"), nil, SGRKeyLandscapeKeepExtras, @[SGL(@"Auto hide"), SGL(@"Always visible")], 0),
+    ]);
+}
+
 UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NSArray *more) {
+    SGModRow *keep = SGOptionRow(@"Keep menu open", @"Try several options before closing the menu", SGRKeyKeepMenu);
+    keep.defaultOn = YES;
+    SGModRow *fallback = SGPickRow(@"Background without video", @"Your main choice returns on the next supported song",
+        SGRKeyFallback, @[@"Still", @"Colors", @"Fluid", @"Music visualizer", @"Black", @"Personal photo"], 2);
+    fallback.chosen = ^(NSInteger i) { SGRPlayerFieldApplyBackground(); SGRPlayerVisualiserUpdate(); };
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
     lowData.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
     SGModRow *sources = SGMotionSourcesRow();
@@ -350,8 +393,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NS
         });
     });
     NSArray<SGModRow *> *fluid = @[
-        fluidSlider(@"Speed", SGRFluidSpeed, @"%"), fluidSlider(@"Warp", SGRFluidWarp, @"%"), fluidSlider(@"Blur", SGRFluidBlur, @""),
-        fluidSlider(@"Saturation", SGRFluidSaturation, @"%"), fluidSlider(@"Brightness", SGRFluidBrightness, @"%"), reset,
+        fluidSlider(@"Speed", SGRFluidSpeed, @"%"), fluidSlider(SGL(@"Warp"), SGRFluidWarp, @"%"), fluidSlider(SGL(@"Blur"), SGRFluidBlur, @""),
+        fluidSlider(SGL(@"Saturation"), SGRFluidSaturation, @"%"), fluidSlider(SGL(@"Brightness"), SGRFluidBrightness, @"%"), reset,
     ];
     // Animated and the Visualizer are over the same Fluid, with the same values.
     for (SGModRow *row in fluid) row.visible = ^BOOL {
@@ -366,7 +409,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NS
     SGModRow *choosePhoto = SGActionRow(@"Choose photo", @"Shown behind the whole player", ^{
         SGRPlayerPickPhoto(^{ [[(SGRPlayerPage *)weakPage showcase] reloadBackgroundAnimated:YES]; });
     });
-    choosePhoto.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundPhoto; };
+    choosePhoto.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundPhoto || SGInt(SGRKeyFallback, 2) == 5; };
     SGModRow *choruses = SGSwitchRow(@"Show choruses", nil, SGRKeyPlayerChoruses);
     choruses.info = @"Marks each chorus on the progress bar and adds a button that goes to the next one, only for songs whose lyrics name the chorus.";
     choruses.changed = ^(BOOL on) { SGRChorusRead(); };
@@ -389,7 +432,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NS
         row.visible = ^BOOL { return SGRPlayerStylePicked() == SGRPlayerStyleStandard && (!fits || fits()); };
     }
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
-        SGSection(nil, @[SGRPlayerBackgroundRow(^{ [(SGRPlayerPage *)weakPage backgroundPicked]; }), covered, SGMotionRow(smooth), choosePhoto, sources, lowData]),
+        SGSection(nil, @[SGRPlayerBackgroundRow(^{ [(SGRPlayerPage *)weakPage backgroundPicked]; }), covered, SGMotionRow(smooth), fallback, choosePhoto, sources, lowData]),
         SGNotedSection(@"Adjust background", fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                                    @"background still. Animated and Visualizer use these where they show Fluid."),
         SGSection(nil, @[SGRPlayerStyleRow(), SGSwitchRow(@"Landscape player", @"Turn the phone with the player open", SGRKeyLyricsLandscape)]),
@@ -407,6 +450,13 @@ UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NS
                        @"Streaming quality shows nothing while Lossless files is on."),
         onPlayer,
     ]];
+    [sections addObject:SGRLyricsControlsLockSection()];
+    [sections addObject:SGSection(@"Synatify", @[
+        SGPageRow(@"Customize song menu", ^UIViewController *{ return SGRPlayerMenuLayoutSettings(); }),
+        keep, SGPageRow(@"Song swipes", ^UIViewController *{ return SGRSwipeSettings(); }),
+        SGOptionRow(@"Hide microphone with controls", nil, @"synatify.mic.hide"),
+        SGOptionRow(@"Share Lyrics", @"In the translation menu", @"synatify.share.text"),
+        SGOptionRow(@"Share as image", @"In the translation menu", @"synatify.share.image")])];
     [sections addObjectsFromArray:more];
     // The background applies at once (SGRPlayerMenuSetBackground).
     SGRPlayerPage *page = [[SGRPlayerPage alloc] initWithTitle:@"Player" intro:nil sections:sections footer:nil];
