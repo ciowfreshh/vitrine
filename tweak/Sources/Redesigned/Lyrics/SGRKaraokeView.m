@@ -40,6 +40,10 @@
 #import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRTokens.h"
 #import "Shared/Lyrics/KaraokeLines.h"
+#import "Shared/Lyrics/SGCueGeometry.h"
+
+typedef void (^SGRCueMeasurement)(NSArray<NSNumber *> *tops, NSArray<NSNumber *> *rooms,
+                                 NSArray<NSNumber *> *translationRooms);
 
 // The size of the words and the room between lines are the Lyrics page's (LyricsLook.h); the column's margins, anchor,
 // fade and blur are Shared/Lyrics/KaraokeLines.h's, which draws the lines.
@@ -1215,14 +1219,14 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     if (_builtWidth <= 2 * _margin) return;
     _font = [UIFont systemFontOfSize:_fontSize weight:UIFontWeightBold];
     _style = [self styleNow];
-    [self measure:_lines in:_style then:^(NSArray<NSNumber *> *tops, NSArray<NSNumber *> *rooms) {
-        [self takeTops:tops rooms:rooms];
+    [self measure:_lines in:_style then:^(NSArray *tops, NSArray *rooms, NSArray *gloss) {
+        [self takeTops:tops rooms:rooms translationRooms:gloss];
         [self placeLinesAnimated:NO];
     }];
 }
 
 // Measures the lines in the style, and finds their rhymes and their kanji's readings, off the main thread, then hands the answer over.
-- (void)measure:(NSArray<SGKaraokeLine *> *)lines in:(SGKaraokeStyle *)style then:(void (^)(NSArray<NSNumber *> *tops, NSArray<NSNumber *> *rooms))done {
+- (void)measure:(NSArray<SGKaraokeLine *> *)lines in:(SGKaraokeStyle *)style then:(SGRCueMeasurement)done {
     CGFloat width = _builtWidth - 2 * _margin, gap = _lineGap;
     NSUInteger build = _build;
     BOOL rhyming = SGFlag(SGKeyLyricsRhymes, NO), furigana = SGFlag(SGKeyLyricsFurigana, NO);
@@ -1232,9 +1236,8 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         NSArray<NSNumber *> *tops = SGKaraokeCueTops(lines, width, style, gap, &rooms, &gloss);
         if (rhyming) style.rhymes = SGLyricsRhymes(lines);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (build != self->_build || !lines.count || tops.count != lines.count) return;   // the song or the width moved on meanwhile
-            self->_translationRooms = gloss;
-            done(tops, rooms);
+            if (!SGAcceptCueMeasurement(build, self->_build, lines.count, tops.count)) return;
+            done(tops, rooms, gloss);
         });
     });
 }
@@ -1282,11 +1285,17 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 // new ones crossfade over them where they were, so nothing blinks and nothing is lost of the place.
 - (void)restyle {
     [self offerExtras];
-    if (!_lines || !_tops || _builtWidth <= 0) return;   // the next build picks the style up
+    if (!_lines.count || _builtWidth <= 2 * _margin) return;
+    // A saved translation can arrive while the first layout is still in flight.
+    // Its old style would otherwise win, leaving the translation invisible.
+    if (!_tops.count) {
+        [self rebuild];
+        return;
+    }
     SGKaraokeStyle *style = [self styleNow];
     _build++;
-    [self measure:_lines in:style then:^(NSArray<NSNumber *> *tops, NSArray<NSNumber *> *rooms) {
-        [self showStyle:style tops:tops rooms:rooms];
+    [self measure:_lines in:style then:^(NSArray *tops, NSArray *rooms, NSArray *gloss) {
+        [self showStyle:style tops:tops rooms:rooms translationRooms:gloss];
     }];
 }
 
@@ -1302,7 +1311,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     SGKaraokeStyle *style = [self styleFor:lines spoken:spoken translated:translated];
     _coming = lines;
     _comingBuild = ++_build;
-    [self measure:lines in:style then:^(NSArray<NSNumber *> *tops, NSArray<NSNumber *> *rooms) {
+    [self measure:lines in:style then:^(NSArray *tops, NSArray *rooms, NSArray *gloss) {
         self->_coming = nil;
         // Taken by hand since, being translated, or other lines are kept: the next tick looks again.
         if ([self isHeld] || isTranslating(self->_track) || [self linesFor:self->_track] != lines) return;
@@ -1312,7 +1321,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
         [self forgetSung];
         self->_dotsLine = -1;
         self->_style = style;
-        [self takeTops:tops rooms:rooms];
+        [self takeTops:tops rooms:rooms translationRooms:gloss];
         self->_focus = -10;   // far from any line, so the first arrangement places and does not move
         [self creditTo:SGLyricsCreditFor(self->_track)];
         [self arrangeAt:[self clockMs] glide:NO];
@@ -1340,18 +1349,20 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _sightArrangement = NSUIntegerMax;
 }
 
-// SGKaraokeLineTops' answer: the lines' tops, and the stack's end apart from them.
-- (void)takeTops:(NSArray<NSNumber *> *)tops rooms:(NSArray<NSNumber *> *)rooms {
+// Commit both sets of heights only once the caller accepts the measured source.
+- (void)takeTops:(NSArray<NSNumber *> *)tops rooms:(NSArray<NSNumber *> *)rooms translationRooms:(NSArray<NSNumber *> *)gloss {
     _rooms = rooms;
+    _translationRooms = gloss;
     _cueUntil = -INFINITY;   // the rows on cue are looked for again
     _stackEnd = tops.lastObject.doubleValue;
-    _tops = tops.count ? [tops subarrayWithRange:NSMakeRange(0, tops.count - 1)] : tops;
+    _tops = [tops subarrayWithRange:NSMakeRange(0, tops.count - 1)];
 }
 
-- (void)showStyle:(SGKaraokeStyle *)style tops:(NSArray<NSNumber *> *)tops rooms:(NSArray<NSNumber *> *)rooms {
+- (void)showStyle:(SGKaraokeStyle *)style tops:(NSArray<NSNumber *> *)tops rooms:(NSArray<NSNumber *> *)rooms
+ translationRooms:(NSArray<NSNumber *> *)gloss {
     [self crossfade];
     _style = style;
-    [self takeTops:tops rooms:rooms];
+    [self takeTops:tops rooms:rooms translationRooms:gloss];
     [self placeLinesAnimated:NO];
     [self showLinesInSight];   // placing stands still while the page is scrolled by hand; the views do not
     // The new views come in as the old ones were: the lines being sung lit, and every blur where it
@@ -1934,7 +1945,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
 // below, lit; the stack moves on to it once the line at the anchor is sung out.
 - (void)placeLinesAnimated:(BOOL)animated {
     [self stir];
-    if (!_tops.count) return;
+    if (!_tops.count || _tops.count != _lines.count) return;
     if (_browsing) {
         // The stack stands still, but it may be another one: the text's size or a translation changed its height.
         [self placeCreditAnimated:NO];
@@ -1947,7 +1958,6 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _translatedCount = _translationRooms ? _sungCount : 0;
     if (_translatedCount) memcpy(_translated, _sung, sizeof(_sung));
     if (_translationRooms && SGRReduceMotion()) animated = NO;
-    if (!_tops.count || _tops.count != _lines.count) return;
     NSInteger anchorIndex = MIN(MAX(_focus, 0),(NSInteger)_tops.count-1);
     _focusTop = _tops[(NSUInteger)anchorIndex].doubleValue + [self roomBefore:anchorIndex];
     [self placeShownLinesAnimated:animated];

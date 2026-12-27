@@ -4,12 +4,26 @@
 #include "Shared/LocalFiles/SGLRCStamp.h"
 #include "Shared/LocalFiles/SGLocalZIP.hpp"
 #include "Shared/LyricsSources/SGPersonalPolicy.h"
+#include "Shared/Lyrics/SGCueGeometry.h"
 #include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iostream>
 int main(int argc,char **argv) {
     assert(argc==2);
+
+    // The last position is the stack end. Test both the initial layout and
+    // its replacement when a translation arrives before it has been shown.
+    assert(!SGAcceptCueMeasurement(1, 1, 0, 0));
+    assert(!SGAcceptCueMeasurement(1, 1, 0, 1));
+    for (size_t n : {1u, 2u, 10u, 63u, 512u, 4096u}) {
+        assert(SGAcceptCueMeasurement(1, 1, n, n + 1));
+        assert(!SGAcceptCueMeasurement(1, 1, n, n));
+        assert(!SGAcceptCueMeasurement(1, 1, n, n + 2));
+        assert(!SGAcceptCueMeasurement(1, 2, n, n + 1));
+        assert(SGAcceptCueMeasurement(2, 2, n, n + 1));
+    }
+    puts("PASS lyric positions including stack end, empty and stale measurements");
 
  for(int w=0; w<=1200;w+=4)for(int h=0;h<=1200;h+=4){
   SGRLyricsLockRect rect{15,7,(double)w,(double)h};

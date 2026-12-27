@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## Remake R3 HF1
+
+- Sửa lỗi màn hình lời trống dù đã có lời. Trình phát tách điểm cuối khỏi vị trí từng dòng trước khi hiển thị.
+- Cập nhật bố cục nếu bản dịch đến trong lúc mở lời. Khi đổi bài hoặc nguồn lời, kết quả cũ không còn làm thay đổi khoảng cách giữa các dòng.
+
 ## Remake R3
 
 - Tách tự dịch khỏi vòng đời của trang lời. Trình phát và nguồn lời cùng báo cho bộ theo dõi dùng chung. Hàng đợi lưu trên máy khi bật lưu bản dịch. Tôn trọng lựa chọn ngôn ngữ, mạng và các dòng đã sửa.
