@@ -1,13 +1,13 @@
-name: Synatify Remake R3 HF1 - Spotify 9.2.10
+name: Synatify Remake R4 - Spotify 9.2.10
 on:
   push:
-    branches: [build/synatify-remake-r3-hf1-9.2.10]
+    branches: [build/synatify-remake-r4-beta30-9.2.10]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: synatify-remake-r3-hf1-9210
+  group: synatify-remake-r4-beta30-9210
   cancel-in-progress: true
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -39,11 +39,110 @@ jobs:
           ref: 740d3716dcd98c20c000f12cdb88f1f0b2a533a4
           path: signing-tools
           persist-credentials: false
+      - name: Combine the public SYNA and Beta 30 revisions in the temporary runner
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/My-Name-Is-Jeff/vitrine.git refs/tags/v1.0.0-beta.30
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 9d512da100ac87426542fb3554a1a7c029ad2de7
+          git merge-base --is-ancestor cb35241b4b3f80a20d7e8d69ae217158d65b8d0b HEAD
+          python3 - <<'PY'
+          # Merge the two pinned public versions in the temporary build directory only.
+          import json, os, re, tempfile, subprocess as sp
+          from pathlib import Path
+          def git(*a):
+              return sp.check_output(['git',*a])
+          old='cd98a197c2706cc744967bf62894f271e0e70fd9'
+          up='9d512da100ac87426542fb3554a1a7c029ad2de7'
+          local='cb35241b4b3f80a20d7e8d69ae217158d65b8d0b'
+          def changed(ref):
+              return set(git('diff','--name-only','--no-renames',old,ref,'--','tweak','scripts','harness','addons','version.txt','CHANGELOG.md').decode().splitlines())
+          def choose(name,n,o,t):
+              if name=='SGRKaraokeView.m':
+                  if n in (0,2,5,6): return t
+                  if n==7: return t+o.splitlines(True)[-1]
+                  if n==3: return o[:o.rfind('\n',0,-1)+1]+t.splitlines(True)[-1]
+                  if n==4: return o.replace('Unknown date','Date unknown')
+              if name=='PlayerLyrics.x':
+                  return ''.join(t.splitlines(True)[:4])+''.join('    '+s for s in o.splitlines(True)[3:5])+''.join(t.splitlines(True)[6:])+''.join(o.splitlines(True)[7:])
+              if name=='PlayerMenu.m' and n in (0,4): return t
+              if name=='BatchTranslation.x': return ''.join(o.splitlines(True)[:-1])+t
+              if name in ('LyricsTranslation.m','SavedTranslations.m'): return o.splitlines(True)[0]+t.splitlines(True)[1]
+              return o
+          def merge(p,paths):
+              r=sp.run(['git','merge-file','--diff3','-p',*paths],capture_output=True)
+              if not 0<=r.returncode<=8: raise ValueError(p)
+              parts=re.split(r'^<<<<<<< .*?\n(.*?)^\|{7} .*?\n.*?^=======\n(.*?)^>>>>>>> [^\n]*\n',r.stdout.decode(),flags=re.S|re.M)
+              assert len(parts)==1+3*r.returncode,p
+              text=parts[0]
+              for i in range(r.returncode):
+                  a,b,c=parts[1+3*i:4+3*i]
+                  text+=choose(p.name,i,a,b)+c
+              if p.name=='PlayerLyrics.x': text=text.replace('UIAccessibilityIsVoiceOverRunning()', 'SGKeepsControlsUp()')
+              return text
+          if __name__=='__main__':
+              changes=changed(up)
+              common=changed(local)&changes
+              rest=sorted(changes-common)
+              sp.run(['git','restore','--source',up,'--staged','--worktree','--',*rest],check=True)
+              assert len(common)==19
+              with tempfile.TemporaryDirectory() as work:
+                  for f in sorted(common):
+                      p=Path(f)
+                      if f=='tweak/Sources/App/Pages.m': continue
+                      a,b=Path(work)/'base',Path(work)/'release'
+                      a.write_bytes(git('show',old+':'+f))
+                      b.write_bytes(git('show',up+':'+f))
+                      p.write_text(merge(p,[p,a,b]))
+              print('Checked both public revisions and applied the Beta 30 changes in the build directory')
+              table='tweak/Sources/Core/Languages/vi.m'
+              rows=json.loads(Path('scripts/synatify-vi.json').read_text())
+              for line in git('show',old+':'+table).decode().splitlines():
+                  if line.startswith(('    "Could not import the file",','    "Delete saved lyrics?",','    "Turn on the redesign?",','    "Put FLAC or ALAC files in Files')):
+                      key,value=json.loads('['+line.strip().rstrip(',')+']')
+                      rows.setdefault(key,value)
+              Path('scripts/synatify-vi.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2,sort_keys=True)+'\n')
+              for f in ('harness/r18/sdk.sh','tweak/Sources/Core/SGRelease.h'):
+                  p=Path(f)
+                  p.write_text(p.read_text().replace('1.0.0-beta.29','1.0.0-beta.30').replace('Remake R3 HF1 (Beta 29)','Remake R4 (Beta 30)'))
+          PY
+          cat > "$RUNNER_TEMP/recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIELTCCApWgAwIBAgIUOimJdT72UsBdQplSbu7Shf5DezEwDQYJKoZIhvcNAQEL
+          BQAwJjEkMCIGA1UEAwwbU3luYXRpZnkgUjQgbG9jYWwgcGFja2FnaW5nMB4XDTI2
+          MTIyODE2MzkzOFoXDTI3MDEwMTE2MzkzOFowJjEkMCIGA1UEAwwbU3luYXRpZnkg
+          UjQgbG9jYWwgcGFja2FnaW5nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
+          AYEA625u2lSI7ipmjRa7+Ut8iu+UpTK7aLEySl734CzbTgpnMJqy+Mm/uaFH7PUT
+          sMFu75eFNs+V7H3pS/kpb1nv/zI6JE085CyKZxp+G7e+4iQ5phelyVug9VngLT0h
+          5kMdi43uDCWZCfp5ewnbDCJZvnQItxMefpIw/9IxoATP+/mhsL4fnup4I+LoVJrl
+          nJ0V46/gEYyO3XaFgOGqJ1qBz3hbDJMrAIGPKaW7gX+dTsOyACAICJRmKtTANbCG
+          +a6b3hBgHknXJGfnn4fbjhGSLQZQ3W5dawsCz16BQ1tMAWfieVQCh7yIOCBkrhTt
+          mLG4T4LIF6vhiXtb2zKXuiv8OzFAbzz2JTR3Jj7keHd0mvKZZ79+n/pKnazYLzjH
+          Q4tAkNSj1pht7PBpvh2M2QFKKyXgFvrTyvWctC6q9T1snbLamTwuBajqKd1QAaLB
+          /pG5pCfOljKGZG8EdXhyt8r9mNOJmK8fGog8EjBg3Izg9yACdKcCIQLka7vEtpyj
+          eKIHAgMBAAGjUzBRMB0GA1UdDgQWBBQLAtAz0rgTz9lpWwihpZeh0gzdszAfBgNV
+          HSMEGDAWgBQLAtAz0rgTz9lpWwihpZeh0gzdszAPBgNVHRMBAf8EBTADAQH/MA0G
+          CSqGSIb3DQEBCwUAA4IBgQBmQwNcMezJsmf2YTeB01mmC4YkRPzSlNGibLnqkSz+
+          brr/Rh7afsLt2eN9ZqusKiv4SjNgM9jkfzTrqHBYw86hhP9ubko5V7W7zmLt1qGL
+          XSD0rcDGoTFbAjqKtoEvmeB4fECHNfiuWN5/icXmdO3mqFgGL8r0eM9SoOb/s3La
+          i/DbXZlPiYLKIlfbONKLtnMXuZTE7lDh2R8zQv6Qp8X7yymez+UEsNgFo75U8zI2
+          5wLWaS83iT8bRiGPI9phCUy17rXjUVQWWYg/xrEqBcSoDSDBfnoe1Pvl2vla8k+b
+          tWZTqVUX7tL482ZWiW90c5kdkY7zaCfMlFEd+JwzoceNjk56lQGCDuyNfDkR2Gxp
+          3Xy3OdbqxjQLNfpO2kBxLbXQRp40Hiq8McRPVBdn+0eVwugq2ATTjyWN7Dwgdm27
+          1sjkjF7bXIMA4SmJMkdOfKmeMxZYE8BAZWNlkiwaoi6oqKyPiIDxNZwwwRwMn7az
+          gROQ7kvZ9GjALeLkqAG6v/0=
+          -----END CERTIFICATE-----
+          PEM
       - name: Check base, generate localized strings and host flag resource reader
         run: |
           set -euo pipefail
-          test "$(cat version.txt)" = 1.0.0-beta.29
-          mkdir -p out/components
+          test "$(cat version.txt)" = 1.0.0-beta.30
+          mkdir -p out/components/tools
+          git merge-base --is-ancestor cb35241b4b3f80a20d7e8d69ae217158d65b8d0b HEAD
+          grep -Fq 'return round ?' tweak/Sources/Redesigned/Theme/SkinWater.m
+          grep -Fq 'SwiftUI.AppSceneDelegate' tweak/Sources/Shared/SceneSession/SceneSession.x
+          grep -Fq 'SGAcceptCueMeasurement(' tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m
+          test "$(git hash-object signing-tools/cyan/tools/Linux/x86_64/ldid)" = d6a8c1667213218ab76a3dff0234a99bcb43ecf4
+          cp signing-tools/cyan/tools/Linux/x86_64/ldid out/components/tools/
           python3 - <<'PY'
           import plistlib
           with open('out/host-info.plist','wb') as f:
@@ -78,6 +177,7 @@ jobs:
           source_tests() (
             set -euo pipefail
             # Upstream tool removes only entries whose known issue is no longer present; any new issue still fails.
+            python3 scripts/tests/check-nullable-test.py
             python3 scripts/check-mistakes.py tweak/Sources --fixed
             if ! scripts/check.sh sources > "$RUNNER_TEMP/checks.log" 2>&1; then
               grep -v 'check-languages: warning:' "$RUNNER_TEMP/checks.log" || true
@@ -98,8 +198,8 @@ jobs:
             export FRAMEWORKS="$(dirname "$substrate")"
             export CHECKS="$RUNNER_TEMP/r18-sdk"
             mkdir -p "$CHECKS"
-            git diff --name-only cd98a197c2706cc744967bf62894f271e0e70fd9 HEAD -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
-            echo tweak/Sources/Shared/Flags/SGFlagList.m >> "$CHECKS/list"
+            git diff --diff-filter=ACMRT --name-only 9d512da100ac87426542fb3554a1a7c029ad2de7 -- tweak/Sources | grep -E '\.(x|mm?|cpp)$' > "$CHECKS/list"
+            printf '%s\n' tweak/Sources/Shared/Flags/SGFlagList.m tweak/Sources/Shared/SceneSession/SceneSession.x tweak/Sources/Redesigned/Theme/SkinWater.m >> "$CHECKS/list"
             xargs -P 4 -n 1 bash harness/r18/sdk.sh < "$CHECKS/list"
           )
           install_tools & install_pid=$!
@@ -113,7 +213,7 @@ jobs:
           wait "$install_pid" || status=1
           test "$status" = 0
           echo 'Source checks, SDK, extension, tests and build tools passed'
-      - name: Compile the complete Vitrine and Remake R3 arm64 modules
+      - name: Compile the complete Vitrine and Remake R4 arm64 modules
         run: |
           set -euo pipefail
           env -u MAKELEVEL gmake -C tweak -k package SG_DRIVER=0 SG_FLAG_RESOURCE=1 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
@@ -127,7 +227,7 @@ jobs:
           test -n "$dylib"
           xcrun lipo "$dylib" -verify_arch arm64
           strings -a "$dylib" > "$RUNNER_TEMP/strings"
-          for tag in 'Synatify Remake R3 HF1 (Beta 29)' 'SYNAFlagTable' '9.2.10' 'SGRemakeListener' 'SGPracticeObserver' 'SGRPlayerMenuLayoutPage' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
+          for tag in 'Synatify Remake R4 (Beta 30)' 'SwiftUI.AppSceneDelegate' 'SYNAFlagTable' '9.2.10' 'SGRemakeListener' 'SGPracticeObserver' 'SGRPlayerMenuLayoutPage' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
             grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
           done
       - name: Verify Spotify 9.2.10 build 921003040 and record source provenance
@@ -157,6 +257,7 @@ jobs:
           icons = plistlib.loads((root / 'icons/Info.plist').read_bytes())
           assert len(icons['CFBundleIcons']['CFBundleAlternateIcons']) >= 6
           data = {'commit': os.environ['GITHUB_SHA'], 'run': os.environ['GITHUB_RUN_ID'],
+                  'upstream': '9d512da100ac87426542fb3554a1a7c029ad2de7', 'synatify': 'cb35241b4b3f80a20d7e8d69ae217158d65b8d0b',
                   'version': pathlib.Path('version.txt').read_text().strip(),
                   'host': plistlib.loads(pathlib.Path('out/host-info.plist').read_bytes()),
                   'files': {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -169,11 +270,11 @@ jobs:
       - name: Encrypt compiled modules for private assembly
         run: |
           set -euo pipefail
-          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER -in out/components.zip -out out/components.zip.cms harness/r18/recipient.pem
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER -in out/components.zip -out out/components.zip.cms "$RUNNER_TEMP/recipient.pem"
           shasum -a 256 out/components.zip.cms
       - uses: actions/upload-artifact@v5
         with:
-          name: Synatify_R3_HF1_9210_components_encrypted
+          name: Synatify_R4_Beta30_9210_components_encrypted
           path: out/components.zip.cms
           compression-level: 0
           retention-days: 2
