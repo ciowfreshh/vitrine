@@ -1,13 +1,13 @@
-name: Synatify Remake R3
+name: Synatify Remake R3 HF1 - Spotify 9.2.10
 on:
   push:
-    branches: [build/synatify-remake-r3-beta29]
+    branches: [build/synatify-remake-r3-hf1-9.2.10]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: synatify-remake-r3-build
+  group: synatify-remake-r3-hf1-9210
   cancel-in-progress: true
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -47,7 +47,7 @@ jobs:
           python3 - <<'PY'
           import plistlib
           with open('out/host-info.plist','wb') as f:
-              plistlib.dump(dict(CFBundleIdentifier='com.spotify.client',CFBundleShortVersionString='9.2.4',CFBundleVersion='920402656'),f)
+              plistlib.dump(dict(CFBundleIdentifier='com.spotify.client',CFBundleShortVersionString='9.2.10',CFBundleVersion='921003040'),f)
           PY
           cp scripts/SGFlagResource.m tweak/Sources/Shared/Flags/SGFlagList.m
           python3 scripts/synatify-language.py
@@ -127,9 +127,42 @@ jobs:
           test -n "$dylib"
           xcrun lipo "$dylib" -verify_arch arm64
           strings -a "$dylib" > "$RUNNER_TEMP/strings"
-          for tag in 'Synatify Remake R3' 'SGRemakeListener' 'SGPracticeObserver' 'SGRPlayerMenuLayoutPage' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
+          for tag in 'Synatify Remake R3 HF1 (Beta 29)' 'SYNAFlagTable' '9.2.10' 'SGRemakeListener' 'SGPracticeObserver' 'SGRPlayerMenuLayoutPage' 'SGPersonalLibrary' 'SGChatGPTAccount' 'SGR18Favorites' 'spotify:lyrics:fullscreen' 'Vitrine/PersonalLyrics/versions.json' 'synatify.r18.migration.Translations'; do
             grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
           done
+      - name: Verify Spotify 9.2.10 build 921003040 and record source provenance
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib, shutil
+          root = pathlib.Path('out/components')
+          expected = plistlib.loads(pathlib.Path('out/host-info.plist').read_bytes())
+          live = plistlib.loads((root / 'extension/SpotifyGlassLiveActivity.appex/Info.plist').read_bytes())
+          for key in ('CFBundleVersion', 'CFBundleShortVersionString'):
+              assert live[key] == expected[key], key
+          assert live['CFBundleIdentifier'] == expected['CFBundleIdentifier'] + '.liveactivity'
+          print("Spotify host", expected, "and Live Activity versions verified")
+          icons = root / 'icons'
+          icons.mkdir()
+          (icons / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIcons': {}, 'CFBundleIcons~ipad': {}}))
+          for framework in pathlib.Path('signing-tools').rglob('CydiaSubstrate.framework'):
+              if (framework / 'CydiaSubstrate').is_file() and (framework / 'Info.plist').is_file():
+                  shutil.copytree(framework, root / 'CydiaSubstrate.framework')
+                  break
+          PY
+          bash scripts/add-icons.sh out/components/icons
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib
+          root = pathlib.Path('out/components')
+          icons = plistlib.loads((root / 'icons/Info.plist').read_bytes())
+          assert len(icons['CFBundleIcons']['CFBundleAlternateIcons']) >= 6
+          data = {'commit': os.environ['GITHUB_SHA'], 'run': os.environ['GITHUB_RUN_ID'],
+                  'version': pathlib.Path('version.txt').read_text().strip(),
+                  'host': plistlib.loads(pathlib.Path('out/host-info.plist').read_bytes()),
+                  'files': {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                            for p in sorted(root.rglob('*')) if p.is_file()}}
+          (root / 'build.json').write_text(json.dumps(data, sort_keys=True, indent=2) + '\n')
+          PY
           (cd out && zip -qr components.zip components)
           unzip -tq out/components.zip
           shasum -a 256 out/components.zip
@@ -140,7 +173,7 @@ jobs:
           shasum -a 256 out/components.zip.cms
       - uses: actions/upload-artifact@v5
         with:
-          name: Synatify_Remake_R3_components_encrypted
+          name: Synatify_R3_HF1_9210_components_encrypted
           path: out/components.zip.cms
           compression-level: 0
           retention-days: 2

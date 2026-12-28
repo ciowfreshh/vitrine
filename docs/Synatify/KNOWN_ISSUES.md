@@ -1,6 +1,6 @@
 # Giới hạn và cách kiểm tra
 
-- Kiểm tra mã, biên dịch và kiểm tra IPA không thay thế việc mở ứng dụng trên thiết bị thật. Spotify 9.2.4 nằm ngoài hai phiên bản Vitrine Beta 29 kiểm thử chính thức.
+- Kiểm tra mã, biên dịch và kiểm tra IPA không thay thế việc mở ứng dụng trên thiết bị thật. Vitrine Beta 29 hỗ trợ Spotify 9.2.10. Cần thử các tính năng riêng của R3 HF1 trên iPhone sau khi ký.
 - Giao diện trình phát mới có các nút tùy chỉnh và bảng lời riêng. Giao diện Spotify gốc dùng chung dữ liệu và cơ chế tự dịch. Chia sẻ qua Spotify và Karaoke tùy khả năng của bài, tài khoản và đầu ra âm thanh.
 - Tự dịch cần tài khoản ChatGPT đã được cấp quyền, hạn mức còn đủ, nguồn lời và kết nối phù hợp. iOS có thể tạm dừng công việc nền. Mở lại ứng dụng để tiếp tục. Nên bật lưu bản dịch để có hàng đợi bền vững.
 - Bản dịch và lịch sử nằm trong vùng dữ liệu ứng dụng. ZIP thư viện chứa bản đang dùng. Lịch sử, khóa, prompt riêng và tài khoản không chuyển qua ZIP. Giới hạn lưu trữ vẫn phụ thuộc dung lượng máy. Cài lại ứng dụng hoặc đổi định danh khi ký có thể tách vùng dữ liệu.
