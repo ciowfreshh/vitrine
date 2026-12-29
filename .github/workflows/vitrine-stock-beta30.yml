@@ -1,0 +1,187 @@
+name: Vitrine Beta 30 - stock components for 9.2.10
+on:
+  push:
+    branches: [build/vitrine-stock-beta30-spotify-9.2.10]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vitrine-stock-beta30-9210
+  cancel-in-progress: true
+env:
+  THEOS: ${{ github.workspace }}/theos
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ANALYTICS: 1
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: My-Name-Is-Jeff/vitrine
+          ref: 9d512da100ac87426542fb3554a1a7c029ad2de7
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: latest-stable
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          ref: cdc3404953920f96877a4701ed083f64616d7d4c
+          path: theos
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: asdfzxcvbn/pyzule-rw
+          ref: 740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+          path: signing-tools
+          persist-credentials: false
+      - name: Verify release and prepare the upstream build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 9d512da100ac87426542fb3554a1a7c029ad2de7
+          test "$(cat version.txt)" = 1.0.0-beta.30
+          test "$(git hash-object signing-tools/cyan/tools/Linux/x86_64/ldid)" = d6a8c1667213218ab76a3dff0234a99bcb43ecf4
+          mkdir -p out/components/tools
+          cp signing-tools/cyan/tools/Linux/x86_64/ldid out/components/tools/
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 - <<'PY'
+          import pathlib, plistlib
+          with open('out/host-info.plist','wb') as f:
+              plistlib.dump(dict(CFBundleIdentifier='com.spotify.client',CFBundleShortVersionString='9.2.10',CFBundleVersion='921003040'),f)
+          # Only the layout of the generated const table is needed here.
+          # Supply all names, types and defaults from the local IPA before signing.
+          p = pathlib.Path('tweak/Sources/Shared/Flags/SGFlagList.m')
+          assert not p.exists()
+          lines = ['#import "Flags.h"', '_Static_assert(sizeof(SGFlagDef)==40, "flag record");',
+                   'const SGFlagDef SGFlagTable[] = {']
+          for i in range(2547):
+              slot = f'vitrine-local-key-{i:04d}'.ljust(127,'_')
+              lines.append(f'    {{"{slot}", SGFlagUnknown, {i}, 111222333, 444555666}},')
+          lines.extend(['};', 'const NSUInteger SGFlagCount = sizeof(SGFlagTable) / sizeof(*SGFlagTable);', ''])
+          p.write_text('\n'.join(lines))
+          PY
+      - name: Prepare tools and compile the Live Activity and App Group helper
+        run: |
+          set -euo pipefail
+          install_tools() (
+            set -euo pipefail
+            # The upstream pinned ldid needs no Python installation or external git clone.
+            command -v gmake >/dev/null || brew install make
+            ldid_file="signing-tools/cyan/tools/Darwin/$(uname -m)/ldid"
+            test "$(git hash-object "$ldid_file")" = 0c8968ec7045ac5fff299f3fc267a8468178037a
+            install -m 755 "$ldid_file" /usr/local/bin/ldid
+            command -v gmake; command -v ldid
+            test -x "$THEOS/bin/dm.pl" || test -x "$THEOS/vendor/dm.pl/dm.pl"
+            command -v ar; command -v tar; command -v gzip
+          )
+          make_extension() (
+            set -euo pipefail
+            scripts/build-extension.sh out/host-info.plist out/components/extension
+            xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security -install_name @rpath/SpotifyGlassAppGroups.dylib -o out/components/SpotifyGlassAppGroups.dylib extension/AppGroups/AppGroups.m
+            test -f out/components/extension/app/Metadata.appintents/extract.actionsdata
+            xcrun lipo out/components/extension/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity -verify_arch arm64
+          )
+          install_tools &
+          install_pid=$!
+          make_extension
+          wait "$install_pid"
+      - name: Compile Vitrine from the unmodified public release and package the haptics addon
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- tweak extension addons
+          env -u MAKELEVEL gmake -C tweak clean package SG_DRIVER=0 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
+          cp "$(ls -t tweak/packages/*.deb | head -1)" out/components/Vitrine.deb
+          env -u MAKELEVEL gmake -C addons/haptics clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
+          cp "$(ls -t addons/haptics/packages/*.deb | head -1)" out/components/VitrineAddon.deb
+          mkdir -p "$RUNNER_TEMP/check-stock"
+          ar -p out/components/Vitrine.deb data.tar.gz | tar -xzf - -C "$RUNNER_TEMP/check-stock"
+          dylib="$(find "$RUNNER_TEMP/check-stock" -name spotifyglass.dylib -print -quit)"
+          test -n "$dylib"
+          xcrun lipo "$dylib" -verify_arch arm64
+          strings -a "$dylib" > "$RUNNER_TEMP/strings"
+          for tag in '1.0.0-beta.30' 'SwiftUI.AppSceneDelegate' '9.2.10' 'vitrine-local-key-2546'; do
+            grep -Fq "$tag" "$RUNNER_TEMP/strings" || { echo "Missing $tag"; exit 1; }
+          done
+          git diff --exit-code -- tweak extension addons
+      - name: Verify Spotify 9.2.10 build 921003040 and record source provenance
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib, shutil
+          root = pathlib.Path('out/components')
+          expected = plistlib.loads(pathlib.Path('out/host-info.plist').read_bytes())
+          live = plistlib.loads((root / 'extension/SpotifyGlassLiveActivity.appex/Info.plist').read_bytes())
+          for key in ('CFBundleVersion', 'CFBundleShortVersionString'):
+              assert live[key] == expected[key], key
+          assert live['CFBundleIdentifier'] == expected['CFBundleIdentifier'] + '.liveactivity'
+          print("Spotify host", expected, "and Live Activity versions verified")
+          icons = root / 'icons'
+          icons.mkdir()
+          (icons / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIcons': {}, 'CFBundleIcons~ipad': {}}))
+          for framework in pathlib.Path('signing-tools').rglob('CydiaSubstrate.framework'):
+              if (framework / 'CydiaSubstrate').is_file() and (framework / 'Info.plist').is_file():
+                  shutil.copytree(framework, root / 'CydiaSubstrate.framework')
+                  break
+          PY
+          test -f out/components/CydiaSubstrate.framework/CydiaSubstrate
+          bash scripts/add-icons.sh out/components/icons
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib
+          root = pathlib.Path('out/components')
+          icons = plistlib.loads((root / 'icons/Info.plist').read_bytes())
+          assert len(icons['CFBundleIcons']['CFBundleAlternateIcons']) >= 6
+          data = {'commit': os.environ['GITHUB_SHA'], 'run': os.environ['GITHUB_RUN_ID'],
+                  'upstream': '9d512da100ac87426542fb3554a1a7c029ad2de7',
+                  'version': pathlib.Path('version.txt').read_text().strip(),
+                  'host': plistlib.loads(pathlib.Path('out/host-info.plist').read_bytes()),
+                  'files': {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                            for p in sorted(root.rglob('*')) if p.is_file()}}
+          (root / 'build.json').write_text(json.dumps(data, sort_keys=True, indent=2) + '\n')
+          PY
+          (cd out && zip -qr components.zip components)
+          unzip -tq out/components.zip
+          shasum -a 256 out/components.zip
+      - name: Wrap the build for local assembly
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEGzCCAoOgAwIBAgIUUfOFCDxiSwDhqecvX1oJpRpyOwEwDQYJKoZIhvcNAQEL
+          BQAwHTEbMBkGA1UEAwwST25lLVRpbWUgUGFja2FnaW5nMB4XDTI2MTIyOTEzNDEw
+          OFoXDTI3MDEwODEzNDEwOFowHTEbMBkGA1UEAwwST25lLVRpbWUgUGFja2FnaW5n
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtEs9fH5qg7QtdPARqFgs
+          04ik6sC37sC6dUqAhH6oFmyd6ev4PiYWvAGEOUBLw4GJ3FO5/QQbGcQyRgHLrDOj
+          CjRnR0KxHDxTAEImR442izmnlQ7oxvx2hCi5+p6t6bHa0+MrNcJ4NWme5yIRAiBa
+          qtdTPrT8b25brpFc5soRwxNdfOhZ15Odc43QcjGPTYZn5KoNzaWqJ0CeMD05ygPE
+          ywdoxOKW1rJr70RwLq1Vbhgin34A76U/4IZYMlIPMpCDMUi6wsgovRpiYdFnujMU
+          VYkDKyVhNUQ/5Ooq+6SiC/7nzUERp4Yck7GbLsN6uiulIgsTyd47gEo4S7kJu+36
+          RQGZIBix97X9YDC52HL8MqPdBcwdVRtn7N4rTqmOPNy1iLrf76L/C2Wzw4yamZyY
+          WFXhGaps1jg76uWr0U74HhNPVMV0uQ6XgJv/E9eT41W6r0fRgIZHLy/mlMn9mJWz
+          tqNR4QYX1aQm9RffNEX6raMPOtA7565L79WyWu7YXLelAgMBAAGjUzBRMB0GA1Ud
+          DgQWBBQ2IcvZ7dcBUaTrL0C3QZZ0i2UX4DAfBgNVHSMEGDAWgBQ2IcvZ7dcBUaTr
+          L0C3QZZ0i2UX4DAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAR
+          nvGMFhPwiDdhxvlD/S2wKF+tcLxuOndwJ87eCpoQ6fUbNwD7aGDfSCkjloG3Ylhq
+          T4612sI8YPmIWawgYvGubqvUKO3YkmwADJXKYfDk7QkKVqaOn++udhm2eVAKodxw
+          ng5xD7e2aaKsUpTl+pmd+f7GhTekQ+EP6wybHnuHfVy1gGyA/rWqsczcIoFJVYb3
+          jUZMtUWsD4adPp0JWLJVzr26kXxquIXO912Dtrp7C1Wd+cDqTZKgogMVNnEGV7fB
+          hFgbD6UkRIHpIKf8oCLN7HBN4AAk3rjGtQip8i+21U95PN/SHlPRHveVYRm7x1Xf
+          93J3e0BaTThOP7uSD8qBC7rEZvQtfQKACCig0+bMcSykRL6a5mZWQwHbikQPmcKc
+          UsaClhp15MnrvtVy9MagOsVRlrsGvr7sax/Wwt42CnOtZVYB2lwrUHVyzlfRozOp
+          ze222hPQa+pOFgOho+I96JwPxwnxPf9TFHn4DA1Xop4QVoBpTcXdZgVyEc6bL0E=
+          -----END CERTIFICATE-----
+          CERT
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -aes-256-gcm -binary -stream -outform DER -in out/components.zip -out out/components.zip.cms "$RUNNER_TEMP/recipient.pem"
+          shasum -a 256 out/components.zip.cms
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Vitrine_stock_beta30_9210_components_encrypted
+          path: out/components.zip.cms
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
